@@ -67,10 +67,10 @@ body.panels-hidden #showPanel{display:block}
 <h2>🎀 キャラクター</h2>
 <div class="slots" id="slots"></div>
 <div class="row" style="margin-top:9px"><button class="primary" id="clearBtn">選択キャラを外す</button><button id="resetBtn">配置リセット</button></div>
-<p class="small">VRM 0.x / 1.0 対応。4人には最大4人まで読み込めるよ。v16では待機・停止が自動移動に上書きされないように修正したよ。</p>
+<p class="small">VRM 0.x / 1.0 対応。4人には最大4人まで読み込めるよ。v17では歩行アニメーションに合わせて移動距離を調整したよ。</p>
 </section>
 <section class="panel">
-<h2>🎞️ モーション v16</h2>
+<h2>🎞️ モーション v17</h2>
 <div class="small" style="margin-bottom:8px">Idle・Walk・Waveを読み込むよ。歩行は自動移動と連動。ボタンでも各モーションを確認できるよ。</div>
 <div class="row"><button class="primary" id="testWave">👋 手を振る</button><button id="testWalk">🚶 歩行テスト</button></div>
 <div class="row" style="margin-top:7px"><button id="testIdle">待機に戻る</button><button id="testStop">停止</button></div>
@@ -215,10 +215,10 @@ for(let i=0;i<48;i++){
 for(let i=0;i<11;i++){const l=new THREE.PointLight(i%2?0xffd8e8:0xd9e3ff,.45,3);l.position.set(-4.5+i*.9,4.6,-3.8);scene.add(l);sphere(-4.5+i*.9,4.55,-3.8,.055,i%2?0xffd8e8:0xd9e3ff)}
 // floor grid subtly
 const personalities=[
- {label:'おっとり',speed:.0042,lines:['このクッション、ふかふかだねぇ…','ここでみんなを見てると安心するなぁ','お花、きれいに咲いてるね','ちょっとひと休みしよっか']},
- {label:'元気いっぱい',speed:.008,lines:['やっほー！探検しようよ！','次はあっちに行ってみよう！','みんなー！集まってー！','このお部屋、だーいすき！']},
- {label:'おしゃべり',speed:.006,lines:['ねえねえ、聞いて聞いて！','さっき面白いもの見つけたよ','今日は何して遊ぶ？','あのね、ちょっと相談があるの']},
- {label:'恥ずかしがり',speed:.0035,lines:['…そばにいてもいい？','えへへ、見つかっちゃった','みんなといると楽しいな','あんまり見つめないで…'] }
+ {label:'おっとり',speed:.0068,lines:['このクッション、ふかふかだねぇ…','ここでみんなを見てると安心するなぁ','お花、きれいに咲いてるね','ちょっとひと休みしよっか']},
+ {label:'元気いっぱい',speed:.012,lines:['やっほー！探検しようよ！','次はあっちに行ってみよう！','みんなー！集まってー！','このお部屋、だーいすき！']},
+ {label:'おしゃべり',speed:.009,lines:['ねえねえ、聞いて聞いて！','さっき面白いもの見つけたよ','今日は何して遊ぶ？','あのね、ちょっと相談があるの']},
+ {label:'恥ずかしがり',speed:.0058,lines:['…そばにいてもいい？','えへへ、見つかっちゃった','みんなといると楽しいな','あんまり見つめないで…'] }
 ];
 const slots=Array.from({length:4},(_,i)=>({vrm:null,root:null,name:`キャラ ${i+1}`,personality:personalities[i],pos:[-2.3+i*1.5,0,1.25],pose:{arms:0,spread:0,head:0,body:0},expr:'',target:null,nextWander:0,phase:Math.random()*Math.PI*2,blinkAt:performance.now()+2500,mixer:null,actions:{},currentAction:null,animState:'idle',movementMode:'auto'}));
 let selected=0, drag=null, pointerStart=null; const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2(), ground=new THREE.Plane(new THREE.Vector3(0,1,0),0), hit=new THREE.Vector3();
@@ -291,7 +291,7 @@ function playAction(slot,key,fade=.25){
   if(!next){document.querySelector('#animStatus').textContent=`${key} モーションが未準備だよ`;return;}
   if(slot.currentAction===next && next.isRunning())return;
   if(slot.currentAction && slot.currentAction!==next)slot.currentAction.fadeOut(Math.max(0,fade));
-  next.reset(); next.enabled=true; next.setEffectiveTimeScale(1); next.setEffectiveWeight(1);
+  next.reset(); next.enabled=true; next.setEffectiveTimeScale(key==='walk'?0.9:1); next.setEffectiveWeight(1);
   if(fade>0)next.fadeIn(fade);
   next.play(); slot.currentAction=next; slot.animState=key;
   const names={idle:'待機',walk:'歩行',wave:'手を振る'};
@@ -467,7 +467,7 @@ document.querySelector('#testStop').onclick=()=>{
   s.animState='stopped';
   document.querySelector('#animStatus').textContent='停止中。移動・アニメーションを停止したよ';
 };
-renderSlots();select(0);status.textContent='v16：Idle・Walk・Wave対応。待機・停止の移動制御を修正したよ';
+renderSlots();select(0);status.textContent='v17：歩行速度と歩幅のバランスを調整したよ';
 const animationClock=new THREE.Clock();
 function animate(now=performance.now()){requestAnimationFrame(animate);const delta=Math.min(animationClock.getDelta(),0.05);controls.update();updateCharacters(now);sparkles.forEach((m,i)=>{m.position.y=m.userData.baseY+Math.sin(now*.0012+m.userData.phase)*.12;m.rotation.y+=.008;m.rotation.x+=.004});slots.forEach(s=>{s.mixer?.update(delta);s.vrm?.update(delta)});renderer.render(scene,camera)}animate();
 </script>
