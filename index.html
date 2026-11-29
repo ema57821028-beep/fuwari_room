@@ -302,7 +302,7 @@ function updateCharacters(now){
       s.target=null;s.nextWander=now+THREE.MathUtils.randFloat(2800,5200);
       const h=s.vrm.humanoid, l=h.getNormalizedBoneNode('leftUpperLeg'),r=h.getNormalizedBoneNode('rightUpperLeg');
       if(l)l.rotation.x=0;if(r)r.rotation.x=0;
-      const h=s.vrm.humanoid;for(const n of ['leftLowerLeg','rightLowerLeg','leftFoot','rightFoot']){const b=h.getNormalizedBoneNode(n);if(b)b.rotation.x=0;}
+      for(const n of ['leftLowerLeg','rightLowerLeg','leftFoot','rightFoot']){const b=h.getNormalizedBoneNode(n);if(b)b.rotation.x=0;}
       s.root.position.y=(Math.hypot(p.x,p.z-.25)<2.58) ? 0.085 : 0;
     }
     // gentle idle sway and occasional blink
