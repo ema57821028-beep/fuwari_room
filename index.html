@@ -67,10 +67,10 @@ body.panels-hidden #showPanel{display:block}
 <h2>🎀 キャラクター</h2>
 <div class="slots" id="slots"></div>
 <div class="row" style="margin-top:9px"><button class="primary" id="clearBtn">選択キャラを外す</button><button id="resetBtn">配置リセット</button></div>
-<p class="small">VRM 0.x / 1.0 対応。4人には最大4人まで読み込めるよ。v17では歩行アニメーションに合わせて移動距離を調整したよ。</p>
+<p class="small">VRM 0.x / 1.0 対応。4人には最大4人まで読み込めるよ。v18では歩行速度を少し落とし、歩行アニメーションのテンポとのバランスを再調整したよ。</p>
 </section>
 <section class="panel">
-<h2>🎞️ モーション v17</h2>
+<h2>🎞️ モーション v18</h2>
 <div class="small" style="margin-bottom:8px">Idle・Walk・Waveを読み込むよ。歩行は自動移動と連動。ボタンでも各モーションを確認できるよ。</div>
 <div class="row"><button class="primary" id="testWave">👋 手を振る</button><button id="testWalk">🚶 歩行テスト</button></div>
 <div class="row" style="margin-top:7px"><button id="testIdle">待機に戻る</button><button id="testStop">停止</button></div>
@@ -291,7 +291,7 @@ function playAction(slot,key,fade=.25){
   if(!next){document.querySelector('#animStatus').textContent=`${key} モーションが未準備だよ`;return;}
   if(slot.currentAction===next && next.isRunning())return;
   if(slot.currentAction && slot.currentAction!==next)slot.currentAction.fadeOut(Math.max(0,fade));
-  next.reset(); next.enabled=true; next.setEffectiveTimeScale(key==='walk'?0.9:1); next.setEffectiveWeight(1);
+  next.reset(); next.enabled=true; next.setEffectiveTimeScale(key==='walk'?0.72:1); next.setEffectiveWeight(1);
   if(fade>0)next.fadeIn(fade);
   next.play(); slot.currentAction=next; slot.animState=key;
   const names={idle:'待機',walk:'歩行',wave:'手を振る'};
@@ -358,7 +358,7 @@ function pickWanderTarget(s){
   if(!s.target||isBlocked(s.target.x,s.target.z))s.target=new THREE.Vector3(-2.8,0,2.7);
   s.nextWander=performance.now()+THREE.MathUtils.randFloat(4500,8500);
 }
-function updateCharacters(now){
+function updateCharacters(now,delta){
   autonomousChat(now);
   slots.forEach((s,i)=>{
     if(!s.vrm||!s.root||drag?.idx===i)return;
@@ -388,7 +388,7 @@ function updateCharacters(now){
     if(!s.target || now>s.nextWander) pickWanderTarget(s);
     const p=s.root.position, dx=s.target.x-p.x,dz=s.target.z-p.z,dist=Math.hypot(dx,dz);
     if(dist>.12){
-      const step=Math.min(dist,s.personality.speed);
+      const step=Math.min(dist,s.personality.speed*60*Math.min(delta||1/60,0.05)*0.90);
       const nx=p.x+dx/dist*step,nz=p.z+dz/dist*step;
       if(!isBlocked(nx,nz)){p.x=nx;p.z=nz;}else{s.target=null;s.nextWander=now+500;}
       s.root.rotation.y=Math.atan2(dx,dz);
@@ -467,8 +467,8 @@ document.querySelector('#testStop').onclick=()=>{
   s.animState='stopped';
   document.querySelector('#animStatus').textContent='停止中。移動・アニメーションを停止したよ';
 };
-renderSlots();select(0);status.textContent='v17：歩行速度と歩幅のバランスを調整したよ';
+renderSlots();select(0);status.textContent='v18：歩行速度を少しスローにし、足運びとの同期を調整したよ';
 const animationClock=new THREE.Clock();
-function animate(now=performance.now()){requestAnimationFrame(animate);const delta=Math.min(animationClock.getDelta(),0.05);controls.update();updateCharacters(now);sparkles.forEach((m,i)=>{m.position.y=m.userData.baseY+Math.sin(now*.0012+m.userData.phase)*.12;m.rotation.y+=.008;m.rotation.x+=.004});slots.forEach(s=>{s.mixer?.update(delta);s.vrm?.update(delta)});renderer.render(scene,camera)}animate();
+function animate(now=performance.now()){requestAnimationFrame(animate);const delta=Math.min(animationClock.getDelta(),0.05);controls.update();updateCharacters(now,delta);sparkles.forEach((m,i)=>{m.position.y=m.userData.baseY+Math.sin(now*.0012+m.userData.phase)*.12;m.rotation.y+=.008;m.rotation.x+=.004});slots.forEach(s=>{s.mixer?.update(delta);s.vrm?.update(delta)});renderer.render(scene,camera)}animate();
 </script>
 </body></html>
