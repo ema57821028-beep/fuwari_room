@@ -10,7 +10,7 @@
 header{padding:13px 16px;background:linear-gradient(100deg,#f9dce9,#e3dcff 55%,#d9efff);display:flex;align-items:center;justify-content:space-between;gap:8px}
 h1{font-size:18px;margin:0;font-weight:800}header small{display:block;font-size:11px;opacity:.75;margin-top:3px}
 main{max-width:1100px;margin:auto;padding:12px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px}
-#stageWrap{position:relative;min-height:390px;height:min(67vh,680px);background:#dceafa;border-radius:22px;overflow:hidden;box-shadow:0 8px 25px #7f85a522;border:1px solid #ffffff}
+#stageWrap{position:sticky;top:8px;align-self:start;z-index:8;min-height:300px;height:min(76vh,720px);background:#dceafa;border-radius:22px;overflow:hidden;box-shadow:0 8px 25px #7f85a522;border:1px solid #ffffff}
 #stage{width:100%;height:100%;display:block;touch-action:none}
 .hint{position:absolute;left:12px;bottom:10px;padding:7px 10px;border-radius:12px;background:#ffffffd9;font-size:11px;pointer-events:none}
 #status{position:absolute;top:10px;left:12px;background:#ffffffdc;padding:7px 10px;border-radius:12px;font-size:11px}
@@ -29,8 +29,23 @@ input[type=file]{display:none}
 .small{font-size:10px;color:#778096;line-height:1.5}
 .control{display:flex;align-items:center;gap:8px}.control span{width:66px;font-size:11px}.control input{flex:1}.control output{width:34px;text-align:right;font-size:10px;color:#659bd2}
 #selectedName{font-size:12px;color:#6c6a83;margin-bottom:7px}
+#speech{position:absolute;left:50%;top:14px;transform:translateX(-50%);max-width:82%;padding:10px 14px;border-radius:18px;background:#ffffffed;border:1px solid #f3c9dd;box-shadow:0 5px 18px #75658b22;font-size:12px;text-align:center;display:none;z-index:2}
+#speech:after{content:"";position:absolute;left:50%;bottom:-7px;width:12px;height:12px;background:#fff;border-right:1px solid #f3c9dd;border-bottom:1px solid #f3c9dd;transform:translateX(-50%) rotate(45deg)}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#39445b;color:#fff;padding:10px 15px;border-radius:14px;font-size:12px;opacity:0;transition:.2s;pointer-events:none;z-index:5}
-@media(max-width:760px){main{grid-template-columns:1fr;padding:9px}#stageWrap{height:52vh;min-height:320px}.stack{grid-template-columns:1fr}.panel{padding:11px}header{padding:11px 13px}}
+@media(max-width:760px){
+  main{grid-template-columns:1fr;padding:8px;gap:9px}
+  #stageWrap{position:sticky;top:0;height:42dvh;min-height:235px;max-height:420px;border-radius:0 0 18px 18px;margin:0 -8px}
+  .stack{grid-template-columns:1fr;gap:8px}
+  .panel{padding:9px;background:rgba(255,255,255,.88);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  .panel h2{font-size:13px;margin-bottom:7px}
+  .small{font-size:9px}
+  header{padding:9px 13px}
+  .slot{padding:7px}
+  .slot button{padding:6px!important}
+  .control{gap:5px;margin:3px 0}
+  .control span{width:58px;font-size:10px}
+  .row button{padding:7px 8px}
+}
 </style>
 </head>
 <body>
@@ -38,7 +53,7 @@ input[type=file]{display:none}
 <main>
 <section id="stageWrap">
 <canvas id="stage"></canvas>
-<div id="status">3Dエンジンを起動中…</div>
+<div id="status">3Dエンジンを起動中…</div><div id="speech"></div>
 <div class="hint">キャラをタップして選択・ドラッグで移動 ／ 背景ドラッグで視点回転</div>
 </section>
 <aside class="stack">
@@ -46,7 +61,7 @@ input[type=file]{display:none}
 <h2>🎀 キャラクター</h2>
 <div class="slots" id="slots"></div>
 <div class="row" style="margin-top:9px"><button class="primary" id="clearBtn">選択キャラを外す</button><button id="resetBtn">配置リセット</button></div>
-<p class="small">VRM 0.x / 1.0 に対応。ファイルはこのブラウザ内で読み込みます。</p>
+<p class="small">VRM 0.x / 1.0 対応。4人にはそれぞれ性格があり、自動で散歩したり会話したりするよ。</p>
 </section>
 <section class="panel">
 <h2>💗 ポーズ・表情</h2>
@@ -119,14 +134,112 @@ sphere(-3.99,.68,-1.08,.035,0x554b5d);sphere(-4.18,.68,-1.08,.035,0x554b5d);
 // plant
 const pot=new THREE.Mesh(new THREE.CylinderGeometry(.23,.3,.42,20),mat(0xf4c2d7));pot.position.set(4.8,.22,1.8);scene.add(pot);
 for(let i=0;i<7;i++){const leaf=new THREE.Mesh(new THREE.SphereGeometry(.25,16,12),mat(0x8fc9a5));leaf.scale.set(.65,1.4,.6);leaf.position.set(4.8+Math.cos(i)*.32,.65+Math.sin(i*.8)*.28,1.8+Math.sin(i)*.25);scene.add(leaf)}
+// fluffy upgrades: cloud garland, poufs, cushions, heart wall art, extra plushies
+function cloud(x,y,z,scale=1){
+  const g=new THREE.Group();
+  [[0,0,0,.34],[.28,.05,0,.27],[-.27,.04,0,.25],[.08,.18,0,.25]].forEach(([a,b,c,r])=>{
+    const m=new THREE.Mesh(new THREE.SphereGeometry(r,18,14),mat(0xffffff));m.position.set(a,b,c);g.add(m);
+  });
+  g.position.set(x,y,z);g.scale.setScalar(scale);scene.add(g);return g;
+}
+cloud(-4.9,4.0,-3.75,.8);cloud(4.6,4.1,-3.8,.65);cloud(0,4.45,-3.9,.55);
+for(const [x,z,c] of [[-2.6,1.4,0xf7c5dd],[2.8,1.2,0xd5c8fa],[-3.4,-.5,0xffe2a8],[3.5,.1,0xc6e9fb]]){
+  const pouf=new THREE.Mesh(new THREE.SphereGeometry(.48,24,16),mat(c));pouf.scale.y=.55;pouf.position.set(x,.25,z);pouf.castShadow=true;scene.add(pouf);
+  const button=new THREE.Mesh(new THREE.SphereGeometry(.07,12,10),mat(0xffffff));button.position.set(x,.5,z);scene.add(button);
+}
+for(let i=0;i<5;i++){
+  const heart= new THREE.Mesh(new THREE.SphereGeometry(.18,16,12),mat(i%2?0xf6b8d0:0xc9b9f5));
+  heart.scale.set(1,.8,.22);heart.position.set(-1.4+i*.7,3.7,-4.12);heart.rotation.z=Math.PI/4;scene.add(heart);
+}
+for(const [x,z,c] of [[-4.5,1.5,0xf5d3e4],[-4.1,1.8,0xcbbcf1],[4.4,2.3,0xf6dfac]]){
+  const plush=new THREE.Mesh(new THREE.SphereGeometry(.32,20,16),mat(c));plush.position.set(x,.34,z);plush.scale.y=1.1;plush.castShadow=true;scene.add(plush);
+  sphere(x-.12,.58,z+.17,.055,0xffffff);sphere(x+.12,.58,z+.17,.055,0xffffff);
+}
+
 // ceiling fairy lights
 for(let i=0;i<11;i++){const l=new THREE.PointLight(i%2?0xffd8e8:0xd9e3ff,.45,3);l.position.set(-4.5+i*.9,4.6,-3.8);scene.add(l);sphere(-4.5+i*.9,4.55,-3.8,.055,i%2?0xffd8e8:0xd9e3ff)}
 // floor grid subtly
-const slots=Array.from({length:4},(_,i)=>({vrm:null,root:null,name:`キャラ ${i+1}`,pos:[-2.3+i*1.5,0,1.25],pose:{arms:0,spread:0,head:0,body:0},expr:''}));
-let selected=0, drag=null; const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2(), ground=new THREE.Plane(new THREE.Vector3(0,1,0),0), hit=new THREE.Vector3();
+const personalities=[
+ {label:'おっとり',speed:.0042,lines:['このクッション、ふかふかだねぇ…','ここでみんなを見てると安心するなぁ','お花、きれいに咲いてるね','ちょっとひと休みしよっか']},
+ {label:'元気いっぱい',speed:.008,lines:['やっほー！探検しようよ！','次はあっちに行ってみよう！','みんなー！集まってー！','このお部屋、だーいすき！']},
+ {label:'おしゃべり',speed:.006,lines:['ねえねえ、聞いて聞いて！','さっき面白いもの見つけたよ','今日は何して遊ぶ？','あのね、ちょっと相談があるの']},
+ {label:'恥ずかしがり',speed:.0035,lines:['…そばにいてもいい？','えへへ、見つかっちゃった','みんなといると楽しいな','あんまり見つめないで…'] }
+];
+const slots=Array.from({length:4},(_,i)=>({vrm:null,root:null,name:`キャラ ${i+1}`,personality:personalities[i],pos:[-2.3+i*1.5,0,1.25],pose:{arms:0,spread:0,head:0,body:0},expr:'',target:null,nextWander:0,phase:Math.random()*Math.PI*2,blinkAt:performance.now()+2500}));
+let selected=0, drag=null, pointerStart=null; const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2(), ground=new THREE.Plane(new THREE.Vector3(0,1,0),0), hit=new THREE.Vector3();
 const loader=new GLTFLoader();loader.register(p=>new VRMLoaderPlugin(p));
 function toast(t){const e=document.querySelector('#toast');e.textContent=t;e.style.opacity=1;setTimeout(()=>e.style.opacity=0,1800)}
-function renderSlots(){const el=document.querySelector('#slots');el.innerHTML='';slots.forEach((s,i)=>{const d=document.createElement('div');d.className='slot';d.innerHTML=`<b>${i+1}人目 ${s.vrm?'● 読込済':'○ 空き'}</b><button style="width:100%;padding:6px" data-load="${i}">${s.vrm?'選択 / 入れ替え':'＋ VRMを読み込む'}</button><input type="file" accept=".vrm,model/gltf-binary" data-file="${i}">`;el.append(d);});el.querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>{const i=+b.dataset.load;select(i);el.querySelector(`[data-file="${i}"]`).click()});el.querySelectorAll('[data-file]').forEach(inp=>inp.onchange=e=>{if(e.target.files[0])loadVRM(+inp.dataset.file,e.target.files[0]);});}
+const greetings=[
+  ["こんにちはっ。ゆっくりしていってね","呼んでくれてうれしいなぁ","ここ、落ち着くでしょう？"],
+  ["やっほー！いっしょに遊ぼう！","ねえねえ、探検しよっ！","呼んだー？今行くね！"],
+  ["ねえ聞いて！今日ね…","あっ、ちょうど話したかったの！","新しい発見があったんだよ"],
+  ["あ…呼んでくれたの？","えへへ、ちょっとうれしい…","もう少し一緒にいてもいい？"]
+];
+const pairTalk=[
+ ['ここ、ふかふかだね','うん！ずっと座っていたいな'],
+ ['何して遊ぶ？','かくれんぼはどう？'],
+ ['あのお花、かわいいね','ほんとだ。色もすてき！'],
+ ['おやつの時間かな？','わぁ、楽しみ！'],
+ ['こっちにおいでよ','今行くねー！']
+];
+function sayToCharacter(i){
+  const s=slots[i]; if(!s.vrm)return;
+  selected=i;select(i);
+  const msg=greetings[i][Math.floor(Math.random()*greetings[i].length)];
+  const bubble=document.querySelector('#speech');bubble.textContent=`${s.name}：「${msg}」`;bubble.style.display='block';
+  clearTimeout(speechTimer);speechTimer=setTimeout(()=>bubble.style.display='none',3600);
+  const em=s.vrm.expressionManager;
+  if(em){for(const n of ['happy','relaxed','surprised','blink']){try{em.setValue(n,0)}catch{}}try{em.setValue('happy',.85)}catch{}}
+  // Optional spoken greeting. Browser support and voice availability vary.
+  if('speechSynthesis' in window){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(msg);u.lang='ja-JP';u.rate=1.03;u.pitch=1.18;speechSynthesis.speak(u)}catch{}}
+}
+let speechTimer=null, nextPairTalk=performance.now()+9000;
+function autonomousChat(now){
+  const ready=slots.map((s,i)=>({s,i})).filter(x=>x.s.vrm&&x.s.root);
+  if(ready.length<2||now<nextPairTalk)return;
+  nextPairTalk=now+THREE.MathUtils.randFloat(12000,22000);
+  const a=ready[Math.floor(Math.random()*ready.length)];
+  let b=ready.find(x=>x.i!==a.i);
+  if(!b)return;
+  const lines=pairTalk[Math.floor(Math.random()*pairTalk.length)];
+  const bubble=document.querySelector('#speech');
+  bubble.textContent=`${a.s.name}（${a.s.personality.label}）：「${lines[0]}」 　${b.s.name}：「${lines[1]}」`;
+  bubble.style.display='block';
+  clearTimeout(speechTimer);speechTimer=setTimeout(()=>bubble.style.display='none',4600);
+  // Gently bring the two characters closer to each other.
+  if(!a.s.target&&!b.s.target){a.s.target=b.s.root.position.clone().add(new THREE.Vector3(-.65,0,0));b.s.target=a.s.root.position.clone().add(new THREE.Vector3(.65,0,0));a.s.nextWander=b.s.nextWander=now+7000;}
+}
+
+function pickWanderTarget(s){
+  s.target=new THREE.Vector3(THREE.MathUtils.randFloat(-4.2,4.2),0,THREE.MathUtils.randFloat(-1.1,3.0));
+  s.nextWander=performance.now()+THREE.MathUtils.randFloat(4500,8500);
+}
+function updateCharacters(now){
+  autonomousChat(now);
+  slots.forEach((s,i)=>{
+    if(!s.vrm||!s.root||drag?.idx===i)return;
+    if(!s.target||now>s.nextWander)pickWanderTarget(s);
+    const p=s.root.position, dx=s.target.x-p.x,dz=s.target.z-p.z,dist=Math.hypot(dx,dz);
+    if(dist>.12){
+      const step=Math.min(dist,s.personality.speed);
+      p.x+=dx/dist*step;p.z+=dz/dist*step;
+      s.root.rotation.y=Math.atan2(dx,dz)+Math.PI;
+      const h=s.vrm.humanoid;
+      const l=h.getNormalizedBoneNode('leftUpperLeg'),r=h.getNormalizedBoneNode('rightUpperLeg');
+      const swing=Math.sin(now*.009+s.phase)*.22;
+      if(l)l.rotation.x=swing;if(r)r.rotation.x=-swing;
+    }else{
+      s.target=null;s.nextWander=now+THREE.MathUtils.randFloat(2800,5200);
+      const h=s.vrm.humanoid, l=h.getNormalizedBoneNode('leftUpperLeg'),r=h.getNormalizedBoneNode('rightUpperLeg');
+      if(l)l.rotation.x=0;if(r)r.rotation.x=0;
+    }
+    // gentle idle sway and occasional blink
+    const spine=s.vrm.humanoid.getNormalizedBoneNode('spine');
+    if(spine)spine.rotation.z=Math.sin(now*.0015+s.phase)*.018;
+    if(now>s.blinkAt){const em=s.vrm.expressionManager;if(em){try{em.setValue('blink',1);setTimeout(()=>{try{em.setValue('blink',0)}catch{}},130)}catch{}}s.blinkAt=now+THREE.MathUtils.randFloat(2400,5200)}
+  });
+}
+function renderSlots(){const el=document.querySelector('#slots');el.innerHTML='';slots.forEach((s,i)=>{const d=document.createElement('div');d.className='slot';d.innerHTML=`<b>${i+1}人目 ${s.vrm?'● 読込済':'○ 空き'}</b><div style="font-size:10px;color:#8b7ca5;margin:0 0 5px">性格：${s.personality.label}</div><button style="width:100%;padding:6px" data-load="${i}">${s.vrm?'選択 / 入れ替え':'＋ VRMを読み込む'}</button><input type="file" accept=".vrm,model/gltf-binary" data-file="${i}">`;el.append(d);});el.querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>{const i=+b.dataset.load;select(i);el.querySelector(`[data-file="${i}"]`).click()});el.querySelectorAll('[data-file]').forEach(inp=>inp.onchange=e=>{if(e.target.files[0])loadVRM(+inp.dataset.file,e.target.files[0]);});}
 function select(i){selected=i;document.querySelector('#selectedName').textContent=slots[i].vrm?(slots[i].vrm.meta?.metaVersion||'VRM')+' / '+slots[i].name:slots[i].name+'（未読み込み）';let p=slots[i].pose;['arms','spread','head','body'].forEach(k=>{let el=document.querySelector('#'+k);el.value=p[k];el.nextElementSibling.value=p[k]+'°'});document.querySelector('#expression').value=slots[i].expr||'';}
 async function loadVRM(i,file){status.textContent='VRM読み込み中…';try{const url=URL.createObjectURL(file);const gltf=await loader.loadAsync(url);URL.revokeObjectURL(url);const vrm=gltf.userData.vrm;if(!vrm)throw new Error('VRMデータが見つかりません');VRMUtils.removeUnnecessaryVertices(gltf.scene);VRMUtils.removeUnnecessaryJoints(gltf.scene);vrm.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});const root=new THREE.Group();root.add(vrm.scene);root.position.set(...slots[i].pos);root.scale.setScalar(1);scene.add(root);if(slots[i].root)scene.remove(slots[i].root);slots[i].vrm=vrm;slots[i].root=root;slots[i].name=file.name.replace(/\.vrm$/i,'');vrm.scene.rotation.y=Math.PI;select(i);renderSlots();status.textContent='読み込み完了 ✨';toast(slots[i].name+' を読み込んだよ！');}catch(e){console.error(e);status.textContent='読み込み失敗';toast('読み込み失敗：'+e.message)}}
 function setPose(){const s=slots[selected];if(!s.vrm)return;const h=s.vrm.humanoid;const get=n=>h.getNormalizedBoneNode(n);const arm=get('leftUpperArm'),armR=get('rightUpperArm'),head=get('head'),spine=get('spine'),chest=get('chest');const p=s.pose; if(arm)arm.rotation.z=THREE.MathUtils.degToRad(70-p.arms*.75-p.spread*.5);if(armR)armR.rotation.z=THREE.MathUtils.degToRad(-70+p.arms*.75+p.spread*.5);if(head)head.rotation.z=THREE.MathUtils.degToRad(p.head);if(spine)spine.rotation.y=THREE.MathUtils.degToRad(p.body);if(chest)chest.rotation.y=THREE.MathUtils.degToRad(p.body*.5); }
@@ -144,10 +257,10 @@ document.querySelector('#jsonFile').onchange=async e=>{try{const data=JSON.parse
 document.querySelector('#exportShot').onclick=()=>{renderer.render(scene,camera);const a=document.createElement('a');a.href=renderer.domElement.toDataURL('image/png');a.download='fuwari-room.png';a.click()};
 function download(content,name,type){const a=document.createElement('a'),u=URL.createObjectURL(new Blob([content],{type}));a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
 function resize(){const w=canvas.clientWidth,h=canvas.clientHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false)}new ResizeObserver(resize).observe(canvas);resize();
-canvas.addEventListener('pointerdown',e=>{const r=canvas.getBoundingClientRect();pointer.x=(e.clientX-r.left)/r.width*2-1;pointer.y=-(e.clientY-r.top)/r.height*2+1;raycaster.setFromCamera(pointer,camera);const roots=slots.filter(s=>s.root).map(s=>s.root);const hits=raycaster.intersectObjects(roots,true);if(hits.length){let obj=hits[0].object;while(obj.parent&&!roots.includes(obj))obj=obj.parent;const idx=slots.findIndex(s=>s.root===obj);if(idx>=0){select(idx);if(raycaster.ray.intersectPlane(ground,hit)){drag={idx,offset:slots[idx].root.position.clone().sub(hit)};controls.enabled=false;canvas.setPointerCapture(e.pointerId)}}}});
-canvas.addEventListener('pointermove',e=>{if(!drag)return;const r=canvas.getBoundingClientRect();pointer.x=(e.clientX-r.left)/r.width*2-1;pointer.y=-(e.clientY-r.top)/r.height*2+1;raycaster.setFromCamera(pointer,camera);if(raycaster.ray.intersectPlane(ground,hit)){const p=hit.clone().add(drag.offset);p.x=THREE.MathUtils.clamp(p.x,-5,5);p.z=THREE.MathUtils.clamp(p.z,-2.5,3.5);slots[drag.idx].root.position.set(p.x,0,p.z);slots[drag.idx].pos=[p.x,0,p.z]}});
-function endDrag(){drag=null;controls.enabled=true}canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercancel',endDrag);
+canvas.addEventListener('pointerdown',e=>{pointerStart={x:e.clientX,y:e.clientY,moved:false};const r=canvas.getBoundingClientRect();pointer.x=(e.clientX-r.left)/r.width*2-1;pointer.y=-(e.clientY-r.top)/r.height*2+1;raycaster.setFromCamera(pointer,camera);const roots=slots.filter(s=>s.root).map(s=>s.root);const hits=raycaster.intersectObjects(roots,true);if(hits.length){let obj=hits[0].object;while(obj.parent&&!roots.includes(obj))obj=obj.parent;const idx=slots.findIndex(s=>s.root===obj);if(idx>=0){select(idx);if(raycaster.ray.intersectPlane(ground,hit)){drag={idx,offset:slots[idx].root.position.clone().sub(hit)};controls.enabled=false;canvas.setPointerCapture(e.pointerId)}}}});
+canvas.addEventListener('pointermove',e=>{if(pointerStart&&Math.hypot(e.clientX-pointerStart.x,e.clientY-pointerStart.y)>8)pointerStart.moved=true;if(!drag)return;const r=canvas.getBoundingClientRect();pointer.x=(e.clientX-r.left)/r.width*2-1;pointer.y=-(e.clientY-r.top)/r.height*2+1;raycaster.setFromCamera(pointer,camera);if(raycaster.ray.intersectPlane(ground,hit)){const p=hit.clone().add(drag.offset);p.x=THREE.MathUtils.clamp(p.x,-5,5);p.z=THREE.MathUtils.clamp(p.z,-2.5,3.5);slots[drag.idx].root.position.set(p.x,0,p.z);slots[drag.idx].pos=[p.x,0,p.z]}});
+function endDrag(){if(drag&&pointerStart&&!pointerStart.moved)sayToCharacter(drag.idx);drag=null;pointerStart=null;controls.enabled=true}canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercancel',endDrag);
 renderSlots();select(0);status.textContent='お部屋の準備OK！ VRMを読み込んでね';
-function animate(){requestAnimationFrame(animate);controls.update();slots.forEach(s=>s.vrm?.update(1/60));renderer.render(scene,camera)}animate();
+function animate(now=performance.now()){requestAnimationFrame(animate);controls.update();updateCharacters(now);slots.forEach(s=>s.vrm?.update(1/60));renderer.render(scene,camera)}animate();
 </script>
 </body></html>
