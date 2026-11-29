@@ -70,10 +70,10 @@ body.panels-hidden #showPanel{display:block}
 <h2>🎀 キャラクター</h2>
 <div class="slots" id="slots"></div>
 <div class="row" style="margin-top:9px"><button class="primary" id="clearBtn">選択キャラを外す</button><button id="resetBtn">配置リセット</button></div>
-<p class="small">VRM 0.x / 1.0 対応。4人には最大4人まで読み込めるよ。v19では10種類のモーションを選択キャラごとに再生できるよ。足元のリングが選択中の目印だよ。</p>
+<p class="small">VRM 0.x / 1.0 対応。4人には最大4人まで読み込めるよ。v20ではライブラリーの全身モーションが待機処理に上書きされないように修正したよ。</p>
 </section>
 <section class="panel">
-<h2>🎞️ モーションライブラリー v19</h2>
+<h2>🎞️ モーションライブラリー v20</h2>
 <div class="small" style="margin-bottom:8px">選択中のキャラクターにモーションを再生するよ。4人それぞれ個別に使えるよ。</div>
 <div class="row"><button class="primary" id="testWave">👋 手を振る</button><button id="testWalk">🚶 歩行テスト</button></div>
 <div class="row" style="margin-top:7px"><button id="testIdle">待機に戻る</button><button id="testStop">停止</button></div>
@@ -338,7 +338,7 @@ const pairTalk=[
 function sayToCharacter(i){
   const s=slots[i]; if(!s.vrm)return;
   selected=i;select(i);
-  if(s.actions?.wave)playAction(s,'wave',.18);
+  if(s.actions?.wave){s.movementMode='pose';s.target=null;playAction(s,'wave',.18);}
   const msg=greetings[i][Math.floor(Math.random()*greetings[i].length)];
   const bubble=document.querySelector('#speech');bubble.textContent=`${s.name}：「${msg}」`;bubble.style.display='block';
   clearTimeout(speechTimer);speechTimer=setTimeout(()=>bubble.style.display='none',3600);
@@ -390,6 +390,10 @@ function updateCharacters(now,delta){
 
     // Explicit idle/stop modes must never acquire a new wander target.
     if(s.movementMode==='stopped'){
+      return;
+    }
+    // Library-selected full-body actions own the pose until explicitly changed.
+    if(s.movementMode==='pose'){
       return;
     }
     if(s.movementMode==='idle'){
@@ -466,11 +470,11 @@ document.querySelectorAll('[data-motion]').forEach(btn=>btn.onclick=async()=>{
       s.target=null;
       s.nextWander=0;
     }else if(key==='idle'||key==='happyIdle'||key==='bashful'){
-      s.movementMode='idle';
+      s.movementMode='pose';
       s.target=null;
       s.nextWander=Infinity;
     }else{
-      s.movementMode='idle';
+      s.movementMode='pose';
       s.target=null;
       s.nextWander=Infinity;
     }
@@ -512,7 +516,7 @@ document.querySelector('#testStop').onclick=()=>{
   s.animState='stopped';
   document.querySelector('#animStatus').textContent='停止中。移動・アニメーションを停止したよ';
 };
-renderSlots();select(0);status.textContent='v19：10種類のモーションライブラリーと選択キャラの目印を追加したよ';
+renderSlots();select(0);status.textContent='v20：ライブラリーのモーションを最後まで再生できるよう制御を修正したよ';
 const animationClock=new THREE.Clock();
 function animate(now=performance.now()){requestAnimationFrame(animate);const delta=Math.min(animationClock.getDelta(),0.05);controls.update();updateCharacters(now,delta);if(slots[selected]?.root){selectionRing.visible=true;selectionRing.position.set(slots[selected].root.position.x,.018,slots[selected].root.position.z);}else selectionRing.visible=false;sparkles.forEach((m,i)=>{m.position.y=m.userData.baseY+Math.sin(now*.0012+m.userData.phase)*.12;m.rotation.y+=.008;m.rotation.x+=.004});slots.forEach(s=>{s.mixer?.update(delta);s.vrm?.update(delta)});renderer.render(scene,camera)}animate();
 </script>
