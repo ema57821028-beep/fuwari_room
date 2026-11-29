@@ -67,10 +67,10 @@ body.panels-hidden #showPanel{display:block}
 <h2>🎀 キャラクター</h2>
 <div class="slots" id="slots"></div>
 <div class="row" style="margin-top:9px"><button class="primary" id="clearBtn">選択キャラを外す</button><button id="resetBtn">配置リセット</button></div>
-<p class="small">VRM 0.x / 1.0 対応。4人には最大4人まで読み込めるよ。v15ではIdle・Walk・Waveを読み込み、歩行と待機を切り替えるよ。</p>
+<p class="small">VRM 0.x / 1.0 対応。4人には最大4人まで読み込めるよ。v16では待機・停止が自動移動に上書きされないように修正したよ。</p>
 </section>
 <section class="panel">
-<h2>🎞️ モーション v15</h2>
+<h2>🎞️ モーション v16</h2>
 <div class="small" style="margin-bottom:8px">Idle・Walk・Waveを読み込むよ。歩行は自動移動と連動。ボタンでも各モーションを確認できるよ。</div>
 <div class="row"><button class="primary" id="testWave">👋 手を振る</button><button id="testWalk">🚶 歩行テスト</button></div>
 <div class="row" style="margin-top:7px"><button id="testIdle">待機に戻る</button><button id="testStop">停止</button></div>
@@ -220,7 +220,7 @@ const personalities=[
  {label:'おしゃべり',speed:.006,lines:['ねえねえ、聞いて聞いて！','さっき面白いもの見つけたよ','今日は何して遊ぶ？','あのね、ちょっと相談があるの']},
  {label:'恥ずかしがり',speed:.0035,lines:['…そばにいてもいい？','えへへ、見つかっちゃった','みんなといると楽しいな','あんまり見つめないで…'] }
 ];
-const slots=Array.from({length:4},(_,i)=>({vrm:null,root:null,name:`キャラ ${i+1}`,personality:personalities[i],pos:[-2.3+i*1.5,0,1.25],pose:{arms:0,spread:0,head:0,body:0},expr:'',target:null,nextWander:0,phase:Math.random()*Math.PI*2,blinkAt:performance.now()+2500,mixer:null,actions:{},currentAction:null,animState:'idle'}));
+const slots=Array.from({length:4},(_,i)=>({vrm:null,root:null,name:`キャラ ${i+1}`,personality:personalities[i],pos:[-2.3+i*1.5,0,1.25],pose:{arms:0,spread:0,head:0,body:0},expr:'',target:null,nextWander:0,phase:Math.random()*Math.PI*2,blinkAt:performance.now()+2500,mixer:null,actions:{},currentAction:null,animState:'idle',movementMode:'auto'}));
 let selected=0, drag=null, pointerStart=null; const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2(), ground=new THREE.Plane(new THREE.Vector3(0,1,0),0), hit=new THREE.Vector3();
 // pixiv公式サンプルと同じく、VRM / VRMA の両プラグインを同一Loaderに登録する。
 const loader=new GLTFLoader();
@@ -362,8 +362,30 @@ function updateCharacters(now){
   autonomousChat(now);
   slots.forEach((s,i)=>{
     if(!s.vrm||!s.root||drag?.idx===i)return;
+
+    // A wave temporarily owns the character's pose. Do not overwrite it.
     if(s.currentAction===s.actions?.wave && s.currentAction.isRunning())return;
-    if(!s.target||now>s.nextWander)pickWanderTarget(s);
+
+    // Explicit idle/stop modes must never acquire a new wander target.
+    if(s.movementMode==='stopped'){
+      return;
+    }
+    if(s.movementMode==='idle'){
+      s.target=null;
+      if(s.actions?.idle && s.animState!=='idle') playAction(s,'idle',.25);
+      s.root.position.y=(Math.hypot(s.root.position.x,s.root.position.z-.25)<2.58) ? 0.085 : 0;
+      if(now>s.blinkAt){
+        const em=s.vrm.expressionManager;
+        if(em){try{em.setValue('blink',1);setTimeout(()=>{try{em.setValue('blink',0)}catch{}},130)}catch{}}
+        s.blinkAt=now+THREE.MathUtils.randFloat(2400,5200);
+      }
+      return;
+    }
+
+    // 'auto' and 'walk' are the only modes allowed to move around the room.
+    if(s.movementMode!=='auto' && s.movementMode!=='walk') return;
+
+    if(!s.target || now>s.nextWander) pickWanderTarget(s);
     const p=s.root.position, dx=s.target.x-p.x,dz=s.target.z-p.z,dist=Math.hypot(dx,dz);
     if(dist>.12){
       const step=Math.min(dist,s.personality.speed);
@@ -371,21 +393,25 @@ function updateCharacters(now){
       if(!isBlocked(nx,nz)){p.x=nx;p.z=nz;}else{s.target=null;s.nextWander=now+500;}
       s.root.rotation.y=Math.atan2(dx,dz);
       playAction(s,'walk',.22);
-      // lift the whole avatar just above the raised rug surface so toes don't clip through it
       const onRug=Math.hypot(p.x,p.z-.25)<2.58;
       s.root.position.y=onRug ? 0.085 : 0;
     }else{
-      s.target=null;s.nextWander=now+THREE.MathUtils.randFloat(2800,5200);
+      s.target=null;
+      s.nextWander=now+THREE.MathUtils.randFloat(2800,5200);
       if(s.animState==='walk')playAction(s,'idle',.3);
       s.root.position.y=(Math.hypot(p.x,p.z-.25)<2.58) ? 0.085 : 0;
     }
-    // gentle idle sway and occasional blink
-    if(now>s.blinkAt){const em=s.vrm.expressionManager;if(em){try{em.setValue('blink',1);setTimeout(()=>{try{em.setValue('blink',0)}catch{}},130)}catch{}}s.blinkAt=now+THREE.MathUtils.randFloat(2400,5200)}
+
+    if(now>s.blinkAt){
+      const em=s.vrm.expressionManager;
+      if(em){try{em.setValue('blink',1);setTimeout(()=>{try{em.setValue('blink',0)}catch{}},130)}catch{}}
+      s.blinkAt=now+THREE.MathUtils.randFloat(2400,5200);
+    }
   });
 }
 function renderSlots(){const el=document.querySelector('#slots');el.innerHTML='';slots.forEach((s,i)=>{const d=document.createElement('div');d.className='slot';d.innerHTML=`<b>${i+1}人目 ${s.vrm?'● 読込済':'○ 空き'}</b><div style="font-size:10px;color:#8b7ca5;margin:0 0 5px">性格：${s.personality.label}</div><button style="width:100%;padding:6px" data-load="${i}">${s.vrm?'選択 / 入れ替え':'＋ VRMを読み込む'}</button><input type="file" accept=".vrm,model/gltf-binary" data-file="${i}">`;el.append(d);});el.querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>{const i=+b.dataset.load;select(i);el.querySelector(`[data-file="${i}"]`).click()});el.querySelectorAll('[data-file]').forEach(inp=>inp.onchange=e=>{if(e.target.files[0])loadVRM(+inp.dataset.file,e.target.files[0]);});}
 function select(i){selected=i;document.querySelector('#selectedName').textContent=slots[i].vrm?(slots[i].vrm.meta?.metaVersion||'VRM')+' / '+slots[i].name:slots[i].name+'（未読み込み）';let p=slots[i].pose;['arms','spread','head','body'].forEach(k=>{let el=document.querySelector('#'+k);el.value=p[k];el.nextElementSibling.value=p[k]+'°'});document.querySelector('#expression').value=slots[i].expr||'';}
-async function loadVRM(i,file){status.textContent='VRM読み込み中…';try{const url=URL.createObjectURL(file);const gltf=await loader.loadAsync(url);URL.revokeObjectURL(url);const vrm=gltf.userData.vrm;if(!vrm)throw new Error('VRMデータが見つかりません');const lookAtProxy=new VRMLookAtQuaternionProxy(vrm.lookAt);lookAtProxy.name='lookAtQuaternionProxy';vrm.scene.add(lookAtProxy);VRMUtils.removeUnnecessaryVertices(gltf.scene);VRMUtils.removeUnnecessaryJoints(gltf.scene);vrm.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});const root=new THREE.Group();root.add(vrm.scene);root.position.set(...slots[i].pos);root.scale.setScalar(1);scene.add(root);if(slots[i].root)scene.remove(slots[i].root);slots[i].vrm=vrm;slots[i].root=root;slots[i].name=file.name.replace(/\.vrm$/i,'');vrm.scene.rotation.y=Math.PI;select(i);renderSlots();status.textContent='モーションを準備中…';prepareActions(slots[i]).then(()=>{status.textContent='Wave準備完了 ✨';toast(slots[i].name+' のWaveモーション準備OK！')}).catch(()=>{});}catch(e){console.error(e);status.textContent='読み込み失敗';toast('読み込み失敗：'+e.message)}}
+async function loadVRM(i,file){status.textContent='VRM読み込み中…';try{const url=URL.createObjectURL(file);const gltf=await loader.loadAsync(url);URL.revokeObjectURL(url);const vrm=gltf.userData.vrm;if(!vrm)throw new Error('VRMデータが見つかりません');const lookAtProxy=new VRMLookAtQuaternionProxy(vrm.lookAt);lookAtProxy.name='lookAtQuaternionProxy';vrm.scene.add(lookAtProxy);VRMUtils.removeUnnecessaryVertices(gltf.scene);VRMUtils.removeUnnecessaryJoints(gltf.scene);vrm.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});const root=new THREE.Group();root.add(vrm.scene);root.position.set(...slots[i].pos);root.scale.setScalar(1);scene.add(root);if(slots[i].root)scene.remove(slots[i].root);slots[i].vrm=vrm;slots[i].root=root;slots[i].movementMode='auto';slots[i].target=null;slots[i].nextWander=0;slots[i].name=file.name.replace(/\.vrm$/i,'');vrm.scene.rotation.y=Math.PI;select(i);renderSlots();status.textContent='モーションを準備中…';prepareActions(slots[i]).then(()=>{status.textContent='Wave準備完了 ✨';toast(slots[i].name+' のWaveモーション準備OK！')}).catch(()=>{});}catch(e){console.error(e);status.textContent='読み込み失敗';toast('読み込み失敗：'+e.message)}}
 function setPose(){const s=slots[selected];if(!s.vrm)return;const h=s.vrm.humanoid;const get=n=>h.getNormalizedBoneNode(n);const arm=get('leftUpperArm'),armR=get('rightUpperArm'),head=get('head'),spine=get('spine'),chest=get('chest');const p=s.pose; if(arm)arm.rotation.z=THREE.MathUtils.degToRad(70-p.arms*.75-p.spread*.5);if(armR)armR.rotation.z=THREE.MathUtils.degToRad(-70+p.arms*.75+p.spread*.5);if(head)head.rotation.z=THREE.MathUtils.degToRad(p.head);if(spine)spine.rotation.y=THREE.MathUtils.degToRad(p.body);if(chest)chest.rotation.y=THREE.MathUtils.degToRad(p.body*.5); }
 ['arms','spread','head','body'].forEach(k=>{const el=document.querySelector('#'+k);el.oninput=()=>{const v=+el.value;slots[selected].pose[k]=v;el.nextElementSibling.value=v+'°';setPose()};});
 document.querySelector('#expression').onchange=e=>{slots[selected].expr=e.target.value;const ex=slots[selected].vrm?.expressionManager;if(ex){ex.setValue('happy',0);ex.setValue('relaxed',0);ex.setValue('sad',0);ex.setValue('angry',0);ex.setValue('surprised',0);ex.setValue('aa',0);ex.setValue('blink',0);if(e.target.value)ex.setValue(e.target.value,1)}};
@@ -407,10 +433,41 @@ function endDrag(){if(drag&&pointerStart&&!pointerStart.moved)sayToCharacter(dra
 document.querySelector('#panelToggle').onclick=()=>{document.body.classList.add('panels-hidden')};
 document.querySelector('#showPanel').onclick=()=>{document.body.classList.remove('panels-hidden')};
 document.querySelector('#testWave').onclick=async()=>{const s=slots[selected],info=document.querySelector('#animStatus');if(!s.vrm){info.textContent='先にVRMを読み込んでね';return;}try{if(!s.actions?.wave)await prepareActions(s);playAction(s,'wave',.12);}catch(e){info.textContent='再生できなかったよ：'+(e?.message||e);}};
-document.querySelector('#testWalk').onclick=async()=>{const s=slots[selected],info=document.querySelector('#animStatus');if(!s.vrm){info.textContent='先にVRMを読み込んでね';return;}try{if(!s.actions?.walk)await prepareActions(s);s.target=null;s.nextWander=performance.now()+6000;playAction(s,'walk',.18);info.textContent='歩行モーション再生中！';}catch(e){info.textContent='歩行を再生できなかったよ：'+(e?.message||e);}};
-document.querySelector('#testIdle').onclick=async()=>{const s=slots[selected];if(!s.vrm)return;try{if(!s.actions?.idle)await prepareActions(s);s.target=null;s.nextWander=performance.now()+3500;playAction(s,'idle',.2);}catch(e){document.querySelector('#animStatus').textContent='待機を再生できなかったよ：'+e.message;}};
-document.querySelector('#testStop').onclick=()=>{const s=slots[selected];if(s.currentAction){s.currentAction.stop();s.currentAction=null;}document.querySelector('#animStatus').textContent='アニメーション停止中';};
-renderSlots();select(0);status.textContent='v15：Idle・Walk・Wave対応。VRMを読み込んでモーションを確認してね';
+document.querySelector('#testWalk').onclick=async()=>{
+  const s=slots[selected],info=document.querySelector('#animStatus');
+  if(!s.vrm){info.textContent='先にVRMを読み込んでね';return;}
+  try{
+    if(!s.actions?.walk)await prepareActions(s);
+    s.movementMode='walk';
+    s.target=null;
+    s.nextWander=0;
+    playAction(s,'walk',.18);
+    info.textContent='歩行テスト中！ 移動・歩行を実行中';
+  }catch(e){info.textContent='歩行を再生できなかったよ：'+(e?.message||e);}
+};
+document.querySelector('#testIdle').onclick=async()=>{
+  const s=slots[selected],info=document.querySelector('#animStatus');
+  if(!s.vrm)return;
+  try{
+    if(!s.actions?.idle)await prepareActions(s);
+    s.movementMode='idle';
+    s.target=null;
+    s.nextWander=Infinity;
+    playAction(s,'idle',.2);
+    info.textContent='待機中。自動移動は停止したよ';
+  }catch(e){info.textContent='待機を再生できなかったよ：'+e.message;}
+};
+document.querySelector('#testStop').onclick=()=>{
+  const s=slots[selected];
+  s.movementMode='stopped';
+  s.target=null;
+  s.nextWander=Infinity;
+  if(s.mixer)s.mixer.stopAllAction();
+  s.currentAction=null;
+  s.animState='stopped';
+  document.querySelector('#animStatus').textContent='停止中。移動・アニメーションを停止したよ';
+};
+renderSlots();select(0);status.textContent='v16：Idle・Walk・Wave対応。待機・停止の移動制御を修正したよ';
 const animationClock=new THREE.Clock();
 function animate(now=performance.now()){requestAnimationFrame(animate);const delta=Math.min(animationClock.getDelta(),0.05);controls.update();updateCharacters(now);sparkles.forEach((m,i)=>{m.position.y=m.userData.baseY+Math.sin(now*.0012+m.userData.phase)*.12;m.rotation.y+=.008;m.rotation.x+=.004});slots.forEach(s=>{s.mixer?.update(delta);s.vrm?.update(delta)});renderer.render(scene,camera)}animate();
 </script>
