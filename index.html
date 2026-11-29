@@ -70,10 +70,10 @@ body.panels-hidden #showPanel{display:block}
 <h2>🎀 キャラクター</h2>
 <div class="slots" id="slots"></div>
 <div class="row" style="margin-top:9px"><button class="primary" id="clearBtn">選択キャラを外す</button><button id="resetBtn">配置リセット</button></div>
-<p class="small">VRM 0.x / 1.0 対応。4人には最大4人まで読み込めるよ。v20ではライブラリーの全身モーションが待機処理に上書きされないように修正したよ。</p>
+<p class="small">VRM 0.x / 1.0 対応。4人には最大4人まで読み込めるよ。v21では手動ポーズスライダーと表情操作を有効化したよ。舌出しはVRM側の表情対応が必要だよ。</p>
 </section>
 <section class="panel">
-<h2>🎞️ モーションライブラリー v20</h2>
+<h2>🎞️ ポーズ・表情操作 v21</h2>
 <div class="small" style="margin-bottom:8px">選択中のキャラクターにモーションを再生するよ。4人それぞれ個別に使えるよ。</div>
 <div class="row"><button class="primary" id="testWave">👋 手を振る</button><button id="testWalk">🚶 歩行テスト</button></div>
 <div class="row" style="margin-top:7px"><button id="testIdle">待機に戻る</button><button id="testStop">停止</button></div>
@@ -91,7 +91,7 @@ body.panels-hidden #showPanel{display:block}
 <div class="control"><span>腕 開き</span><input id="spread" type="range" min="-70" max="70" value="0"><output>0°</output></div>
 <div class="control"><span>頭 傾き</span><input id="head" type="range" min="-35" max="35" value="0"><output>0°</output></div>
 <div class="control"><span>体 ひねり</span><input id="body" type="range" min="-35" max="35" value="0"><output>0°</output></div>
-<label>表情</label><select id="expression" style="width:100%"><option value="">通常</option><option value="happy">にっこり</option><option value="relaxed">ほほえみ</option><option value="sad">しょんぼり</option><option value="angry">ぷんぷん</option><option value="surprised">びっくり</option><option value="aa">あ</option><option value="blink">まばたき</option></select>
+<div class="small">スライダーを動かすと手動ポーズに切り替わり、アニメーションを一時停止するよ。</div><label>表情</label><select id="expression" style="width:100%"><option value="">通常</option><option value="happy">にっこり</option><option value="relaxed">ほほえみ</option><option value="sad">しょんぼり</option><option value="angry">ぷんぷん</option><option value="surprised">びっくり</option><option value="aa">口を開ける</option><option value="tongueOut">舌出し（モデル対応時）</option><option value="blink">まばたき</option></select>
 <div class="row" style="margin-top:10px"><button id="poseReset">ポーズ初期化</button><button class="pink" id="saveBtn">JSON保存</button></div>
 </section>
 <section class="panel">
@@ -439,8 +439,8 @@ function renderSlots(){const el=document.querySelector('#slots');el.innerHTML=''
 function select(i){selected=i;document.querySelector('#selectedName').textContent=slots[i].vrm?(slots[i].vrm.meta?.metaVersion||'VRM')+' / '+slots[i].name:slots[i].name+'（未読み込み）';let p=slots[i].pose;['arms','spread','head','body'].forEach(k=>{let el=document.querySelector('#'+k);el.value=p[k];el.nextElementSibling.value=p[k]+'°'});document.querySelector('#expression').value=slots[i].expr||'';selectionRing.visible=!!slots[i].root;document.querySelectorAll('[data-motion]').forEach(b=>b.classList.toggle('active',b.dataset.motion===slots[i].animState));}
 async function loadVRM(i,file){status.textContent='VRM読み込み中…';try{const url=URL.createObjectURL(file);const gltf=await loader.loadAsync(url);URL.revokeObjectURL(url);const vrm=gltf.userData.vrm;if(!vrm)throw new Error('VRMデータが見つかりません');const lookAtProxy=new VRMLookAtQuaternionProxy(vrm.lookAt);lookAtProxy.name='lookAtQuaternionProxy';vrm.scene.add(lookAtProxy);VRMUtils.removeUnnecessaryVertices(gltf.scene);VRMUtils.removeUnnecessaryJoints(gltf.scene);vrm.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});const root=new THREE.Group();root.add(vrm.scene);root.position.set(...slots[i].pos);root.scale.setScalar(1);scene.add(root);if(slots[i].root)scene.remove(slots[i].root);slots[i].vrm=vrm;slots[i].root=root;slots[i].movementMode='auto';slots[i].target=null;slots[i].nextWander=0;slots[i].name=file.name.replace(/\.vrm$/i,'');vrm.scene.rotation.y=Math.PI;select(i);renderSlots();status.textContent='モーションを準備中…';prepareActions(slots[i]).then(()=>{status.textContent='Wave準備完了 ✨';toast(slots[i].name+' のWaveモーション準備OK！')}).catch(()=>{});}catch(e){console.error(e);status.textContent='読み込み失敗';toast('読み込み失敗：'+e.message)}}
 function setPose(){const s=slots[selected];if(!s.vrm)return;const h=s.vrm.humanoid;const get=n=>h.getNormalizedBoneNode(n);const arm=get('leftUpperArm'),armR=get('rightUpperArm'),head=get('head'),spine=get('spine'),chest=get('chest');const p=s.pose; if(arm)arm.rotation.z=THREE.MathUtils.degToRad(70-p.arms*.75-p.spread*.5);if(armR)armR.rotation.z=THREE.MathUtils.degToRad(-70+p.arms*.75+p.spread*.5);if(head)head.rotation.z=THREE.MathUtils.degToRad(p.head);if(spine)spine.rotation.y=THREE.MathUtils.degToRad(p.body);if(chest)chest.rotation.y=THREE.MathUtils.degToRad(p.body*.5); }
-['arms','spread','head','body'].forEach(k=>{const el=document.querySelector('#'+k);el.oninput=()=>{const v=+el.value;slots[selected].pose[k]=v;el.nextElementSibling.value=v+'°';setPose()};});
-document.querySelector('#expression').onchange=e=>{slots[selected].expr=e.target.value;const ex=slots[selected].vrm?.expressionManager;if(ex){ex.setValue('happy',0);ex.setValue('relaxed',0);ex.setValue('sad',0);ex.setValue('angry',0);ex.setValue('surprised',0);ex.setValue('aa',0);ex.setValue('blink',0);if(e.target.value)ex.setValue(e.target.value,1)}};
+['arms','spread','head','body'].forEach(k=>{const el=document.querySelector('#'+k);el.oninput=()=>{const v=+el.value;slots[selected].pose[k]=v;el.nextElementSibling.value=v+'°';const s=slots[selected];s.movementMode='pose';s.target=null;if(s.mixer)s.mixer.stopAllAction();s.currentAction=null;s.animState='manual';setPose()};});
+document.querySelector('#expression').onchange=e=>{slots[selected].expr=e.target.value;const ex=slots[selected].vrm?.expressionManager;if(ex){ex.setValue('happy',0);ex.setValue('relaxed',0);ex.setValue('sad',0);ex.setValue('angry',0);ex.setValue('surprised',0);ex.setValue('aa',0);ex.setValue('blink',0);if(ex.expressionMap?.has?.('tongueOut'))ex.setValue('tongueOut',0);if(e.target.value==='tongueOut'&&!ex.expressionMap?.has?.('tongueOut')){document.querySelector('#animStatus').textContent='このVRMには舌出し表情が登録されていないみたい。';return;}if(e.target.value)ex.setValue(e.target.value,1)}};
 document.querySelector('#poseReset').onclick=()=>{slots[selected].pose={arms:0,spread:0,head:0,body:0};slots[selected].expr='';select(selected);setPose();if(slots[selected].vrm?.expressionManager)slots[selected].vrm.expressionManager.resetValues()};
 document.querySelector('#clearBtn').onclick=()=>{const s=slots[selected];if(s.root)scene.remove(s.root);s.root=null;s.vrm=null;s.name=`キャラ ${selected+1}`;renderSlots();select(selected);toast('キャラクターを外したよ')};
 document.querySelector('#resetBtn').onclick=()=>{slots.forEach((s,i)=>{s.pos=[-2.3+i*1.5,0,1.25];if(s.root)s.root.position.set(...s.pos)});toast('配置をリセットしたよ')};
@@ -516,8 +516,8 @@ document.querySelector('#testStop').onclick=()=>{
   s.animState='stopped';
   document.querySelector('#animStatus').textContent='停止中。移動・アニメーションを停止したよ';
 };
-renderSlots();select(0);status.textContent='v20：ライブラリーのモーションを最後まで再生できるよう制御を修正したよ';
+renderSlots();select(0);status.textContent='v21：手動ポーズ・表情操作を追加したよ';
 const animationClock=new THREE.Clock();
-function animate(now=performance.now()){requestAnimationFrame(animate);const delta=Math.min(animationClock.getDelta(),0.05);controls.update();updateCharacters(now,delta);if(slots[selected]?.root){selectionRing.visible=true;selectionRing.position.set(slots[selected].root.position.x,.018,slots[selected].root.position.z);}else selectionRing.visible=false;sparkles.forEach((m,i)=>{m.position.y=m.userData.baseY+Math.sin(now*.0012+m.userData.phase)*.12;m.rotation.y+=.008;m.rotation.x+=.004});slots.forEach(s=>{s.mixer?.update(delta);s.vrm?.update(delta)});renderer.render(scene,camera)}animate();
+function animate(now=performance.now()){requestAnimationFrame(animate);const delta=Math.min(animationClock.getDelta(),0.05);controls.update();updateCharacters(now,delta);if(slots[selected]?.root){selectionRing.visible=true;selectionRing.position.set(slots[selected].root.position.x,.018,slots[selected].root.position.z);}else selectionRing.visible=false;sparkles.forEach((m,i)=>{m.position.y=m.userData.baseY+Math.sin(now*.0012+m.userData.phase)*.12;m.rotation.y+=.008;m.rotation.x+=.004});slots.forEach(s=>{s.mixer?.update(delta);s.vrm?.update(delta);if(s===slots[selected]&&s.movementMode==='pose'&&s.animState==='manual')setPose()});renderer.render(scene,camera)}animate();
 </script>
 </body></html>
