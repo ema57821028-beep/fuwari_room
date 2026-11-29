@@ -156,6 +156,46 @@ for(const [x,z,c] of [[-4.5,1.5,0xf5d3e4],[-4.1,1.8,0xcbbcf1],[4.4,2.3,0xf6dfac]
   sphere(x-.12,.58,z+.17,.055,0xffffff);sphere(x+.12,.58,z+.17,.055,0xffffff);
 }
 
+// dreamy bedroom corner: canopy bed, wardrobe with hanging clothes, vanity and sparkle particles
+// bed frame and plush mattress
+box(2.7,.34,1.8,0xf4c5db,3.55,.38,1.35);
+box(2.85,.22,1.92,0xfff7fb,3.55,.62,1.35);
+box(2.9,1.35,.22,0xe9b9d2,3.55,1.12,2.22);
+box(2.55,.16,1.55,0xffe7f1,3.55,.78,1.28);
+for(let x of [2.85,3.55,4.25]){const pillow=new THREE.Mesh(new THREE.SphereGeometry(.32,20,14),mat(0xffffff));pillow.scale.set(1,.45,.8);pillow.position.set(x,.92,.75);scene.add(pillow)}
+// canopy posts and top drape
+for(let x of [2.25,4.85])for(let z of [.55,2.15])box(.08,2.4,.08,0xe7b5cf,x,1.8,z);
+box(2.75,.1,1.75,0xf6d8e7,3.55,3.0,1.35);
+for(let x of [2.28,4.82]){const drape=new THREE.Mesh(new THREE.BoxGeometry(.045,2.05,1.6),new THREE.MeshStandardMaterial({color:0xffeaf4,transparent:true,opacity:.72,roughness:.9}));drape.position.set(x,1.95,1.35);scene.add(drape)}
+// wardrobe with open front and hanging rail
+box(1.75,2.75,.22,0xe9c2d6,-4.75,1.38,-1.8);
+box(1.65,2.6,.12,0xfff4f8,-4.75,1.4,-1.63);
+box(1.5,.09,.16,0xc99bb6,-4.75,2.25,-1.48);
+for(let i=0;i<5;i++){
+  const x=-5.35+i*.3;
+  const hanger=new THREE.Mesh(new THREE.TorusGeometry(.09,.018,6,12,Math.PI),mat(0xb995a7));hanger.rotation.z=Math.PI;hanger.position.set(x,2.12,-1.47);scene.add(hanger);
+  const cloth=new THREE.Mesh(new THREE.BoxGeometry(.22,.88,.055),mat([0xf6c4da,0xc8baf2,0xbfe5f2,0xffe6ad,0xd5eccd][i]));cloth.position.set(x,1.62,-1.46);cloth.rotation.z=(i-2)*.035;scene.add(cloth);
+  const sleeveL=box(.11,.48,.05,[0xf6c4da,0xc8baf2,0xbfe5f2,0xffe6ad,0xd5eccd][i],x-.15,1.75,-1.46,-.12);
+  const sleeveR=box(.11,.48,.05,[0xf6c4da,0xc8baf2,0xbfe5f2,0xffe6ad,0xd5eccd][i],x+.15,1.75,-1.46,.12);
+}
+// dresser / vanity and round mirror
+box(1.55,.72,.55,0xf5d5e4,4.55,.62,-.45);
+for(let x of [4.0,5.1])box(.1,.6,.1,0xd6aec3,x,.3,-.45);
+const mirror=new THREE.Mesh(new THREE.CircleGeometry(.43,40),mat(0xc9e6f7));mirror.position.set(4.55,1.65,-.72);scene.add(mirror);
+const frame=new THREE.Mesh(new THREE.TorusGeometry(.48,.07,12,48),mat(0xe7bfd5));frame.position.set(4.55,1.65,-.7);scene.add(frame);
+// tiny bedside lamp
+const lampBase=new THREE.Mesh(new THREE.CylinderGeometry(.18,.22,.12,20),mat(0xe7bfd5));lampBase.position.set(2.25,.82,.45);scene.add(lampBase);
+const shade=new THREE.Mesh(new THREE.ConeGeometry(.25,.42,24),mat(0xffe6ad));shade.position.set(2.25,1.1,.45);scene.add(shade);
+const lampLight=new THREE.PointLight(0xffd6a8,.7,3);lampLight.position.set(2.25,1.3,.45);scene.add(lampLight);
+// sparkle motes in the room, gentle floating gold/lilac points
+const sparkleMat=[mat(0xffe8a8),mat(0xffd8eb),mat(0xded2ff),mat(0xc9efff)];
+const sparkles=[];
+for(let i=0;i<48;i++){
+ const m=new THREE.Mesh(new THREE.OctahedronGeometry(THREE.MathUtils.randFloat(.025,.065),0),sparkleMat[i%4]);
+ m.position.set(THREE.MathUtils.randFloat(-5.4,5.4),THREE.MathUtils.randFloat(.5,4.5),THREE.MathUtils.randFloat(-3.8,3.8));
+ m.userData={phase:Math.random()*Math.PI*2,baseY:m.position.y};scene.add(m);sparkles.push(m);
+}
+
 // ceiling fairy lights
 for(let i=0;i<11;i++){const l=new THREE.PointLight(i%2?0xffd8e8:0xd9e3ff,.45,3);l.position.set(-4.5+i*.9,4.6,-3.8);scene.add(l);sphere(-4.5+i*.9,4.55,-3.8,.055,i%2?0xffd8e8:0xd9e3ff)}
 // floor grid subtly
@@ -223,7 +263,7 @@ function updateCharacters(now){
     if(dist>.12){
       const step=Math.min(dist,s.personality.speed);
       p.x+=dx/dist*step;p.z+=dz/dist*step;
-      s.root.rotation.y=Math.atan2(dx,dz)+Math.PI;
+      s.root.rotation.y=Math.atan2(dx,dz);
       const h=s.vrm.humanoid;
       const l=h.getNormalizedBoneNode('leftUpperLeg'),r=h.getNormalizedBoneNode('rightUpperLeg');
       const swing=Math.sin(now*.009+s.phase)*.22;
@@ -261,6 +301,6 @@ canvas.addEventListener('pointerdown',e=>{pointerStart={x:e.clientX,y:e.clientY,
 canvas.addEventListener('pointermove',e=>{if(pointerStart&&Math.hypot(e.clientX-pointerStart.x,e.clientY-pointerStart.y)>8)pointerStart.moved=true;if(!drag)return;const r=canvas.getBoundingClientRect();pointer.x=(e.clientX-r.left)/r.width*2-1;pointer.y=-(e.clientY-r.top)/r.height*2+1;raycaster.setFromCamera(pointer,camera);if(raycaster.ray.intersectPlane(ground,hit)){const p=hit.clone().add(drag.offset);p.x=THREE.MathUtils.clamp(p.x,-5,5);p.z=THREE.MathUtils.clamp(p.z,-2.5,3.5);slots[drag.idx].root.position.set(p.x,0,p.z);slots[drag.idx].pos=[p.x,0,p.z]}});
 function endDrag(){if(drag&&pointerStart&&!pointerStart.moved)sayToCharacter(drag.idx);drag=null;pointerStart=null;controls.enabled=true}canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercancel',endDrag);
 renderSlots();select(0);status.textContent='お部屋の準備OK！ VRMを読み込んでね';
-function animate(now=performance.now()){requestAnimationFrame(animate);controls.update();updateCharacters(now);slots.forEach(s=>s.vrm?.update(1/60));renderer.render(scene,camera)}animate();
+function animate(now=performance.now()){requestAnimationFrame(animate);controls.update();updateCharacters(now);sparkles.forEach((m,i)=>{m.position.y=m.userData.baseY+Math.sin(now*.0012+m.userData.phase)*.12;m.rotation.y+=.008;m.rotation.x+=.004});slots.forEach(s=>s.vrm?.update(1/60));renderer.render(scene,camera)}animate();
 </script>
 </body></html>
