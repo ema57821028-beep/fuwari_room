@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ふわりのおへや｜VRM Room</title>
+<style>
+:root{--ink:#344054;--blue:#83bdf2;--pink:#f6b8d0;--lav:#c9b9f5;--cream:#fff8ec}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;background:#f8f3ff;color:var(--ink)}
+header{padding:13px 16px;background:linear-gradient(100deg,#f9dce9,#e3dcff 55%,#d9efff);display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{font-size:18px;margin:0;font-weight:800}header small{display:block;font-size:11px;opacity:.75;margin-top:3px}
+main{max-width:1100px;margin:auto;padding:12px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px}
+#stageWrap{position:relative;min-height:390px;height:min(67vh,680px);background:#dceafa;border-radius:22px;overflow:hidden;box-shadow:0 8px 25px #7f85a522;border:1px solid #ffffff}
+#stage{width:100%;height:100%;display:block;touch-action:none}
+.hint{position:absolute;left:12px;bottom:10px;padding:7px 10px;border-radius:12px;background:#ffffffd9;font-size:11px;pointer-events:none}
+#status{position:absolute;top:10px;left:12px;background:#ffffffdc;padding:7px 10px;border-radius:12px;font-size:11px}
+.panel{background:#fff;border:1px solid #eee6fa;border-radius:18px;padding:13px;box-shadow:0 5px 18px #6c5c8b0c}
+.panel h2{font-size:14px;margin:0 0 10px}
+.stack{display:grid;gap:10px;align-content:start}
+button,.fileBtn,select{border:1px solid #d9d5eb;border-radius:12px;background:#fff;color:var(--ink);padding:9px 10px;font:inherit;font-size:12px}
+button{cursor:pointer}button.primary{background:#e5f2ff;border-color:#b9d9f7}button.pink{background:#fff0f6;border-color:#f5c9dc}
+button:active{transform:translateY(1px)}.row{display:flex;gap:7px;flex-wrap:wrap}.row>*{flex:1}
+.slots{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.slot{padding:9px;border-radius:12px;background:#faf8ff;border:1px solid #ece6fa;font-size:11px}
+.slot b{display:block;margin-bottom:5px}.slot input{width:100%;font-size:10px}
+label{display:block;font-size:11px;margin:9px 0 4px}
+input[type=range]{width:100%;accent-color:#79b8ef}
+input[type=file]{display:none}
+.small{font-size:10px;color:#778096;line-height:1.5}
+.control{display:flex;align-items:center;gap:8px}.control span{width:66px;font-size:11px}.control input{flex:1}.control output{width:34px;text-align:right;font-size:10px;color:#659bd2}
+#selectedName{font-size:12px;color:#6c6a83;margin-bottom:7px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#39445b;color:#fff;padding:10px 15px;border-radius:14px;font-size:12px;opacity:0;transition:.2s;pointer-events:none;z-index:5}
+@media(max-width:760px){main{grid-template-columns:1fr;padding:9px}#stageWrap{height:52vh;min-height:320px}.stack{grid-template-columns:1fr}.panel{padding:11px}header{padding:11px 13px}}
+</style>
+</head>
+<body>
+<header><div><h1>🌷 ふわりのおへや</h1><small>4人のVRMと暮らす、パステルドールハウス</small></div><div style="font-size:22px">☁️ ✨</div></header>
+<main>
+<section id="stageWrap">
+<canvas id="stage"></canvas>
+<div id="status">読み込み中…</div>
+<div class="hint">キャラをタップして選択・ドラッグで移動 ／ 背景ドラッグで視点回転</div>
+</section>
+<aside class="stack">
+<section class="panel">
+<h2>🎀 キャラクター</h2>
+<div class="slots" id="slots"></div>
+<div class="row" style="margin-top:9px"><button class="primary" id="clearBtn">選択キャラを外す</button><button id="resetBtn">配置リセット</button></div>
+<p class="small">VRM 0.x / 1.0 に対応。ファイルはこのブラウザ内で読み込みます。</p>
+</section>
+<section class="panel">
+<h2>💗 ポーズ・表情</h2>
+<div id="selectedName">キャラクターを選択してね</div>
+<div class="control"><span>腕 上げ</span><input id="arms" type="range" min="-90" max="90" value="0"><output>0°</output></div>
+<div class="control"><span>腕 開き</span><input id="spread" type="range" min="-70" max="70" value="0"><output>0°</output></div>
+<div class="control"><span>頭 傾き</span><input id="head" type="range" min="-35" max="35" value="0"><output>0°</output></div>
+<div class="control"><span>体 ひねり</span><input id="body" type="range" min="-35" max="35" value="0"><output>0°</output></div>
+<label>表情</label><select id="expression" style="width:100%"><option value="">通常</option><option value="happy">にっこり</option><option value="relaxed">ほほえみ</option><option value="sad">しょんぼり</option><option value="angry">ぷんぷん</option><option value="surprised">びっくり</option><option value="aa">あ</option><option value="blink">まばたき</option></select>
+<div class="row" style="margin-top:10px"><button id="poseReset">ポーズ初期化</button><button class="pink" id="saveBtn">JSON保存</button></div>
+</section>
+<section class="panel">
+<h2>🪄 おへや操作</h2>
+<div class="row"><button id="homeView">視点リセット</button><button id="zoomIn">＋ 拡大</button><button id="zoomOut">－ 縮小</button></div>
+<div class="row" style="margin-top:7px"><button id="loadJson">ポーズJSON読込</button><button id="exportShot">画面を画像保存</button></div>
+<input id="jsonFile" type="file" accept=".json,application/json">
+<p class="small">操作：背景をドラッグして回転、ピンチ／ホイールでズーム。キャラをドラッグすると床の上を移動します。VRMの読み込みにはインターネット接続が必要です。</p>
+</section>
+</aside>
+</main>
+<div id="toast"></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js';
+import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from 'https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.2.0/lib/three-vrm.module.js';
+
+const canvas=document.querySelector('#stage'), status=document.querySelector('#status');
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0xdceafa); scene.fog=new THREE.Fog(0xdceafa,13,28);
+const camera=new THREE.PerspectiveCamera(38,1,.1,100); camera.position.set(0,4.3,10.5);
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.shadowMap.enabled=true;
+const controls=new OrbitControls(camera,canvas); controls.target.set(0,1.2,0); controls.enableDamping=true; controls.maxPolarAngle=Math.PI*.48; controls.minDistance=4; controls.maxDistance=17;
+scene.add(new THREE.HemisphereLight(0xffffff,0xb5a5c9,2));
+const sun=new THREE.DirectionalLight(0xffffff,2.1); sun.position.set(-4,8,6); sun.castShadow=true; scene.add(sun);
+const mat=(c,r=.85)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(18,18),mat(0xf8e9e9)); floor.rotation.x=-Math.PI/2; floor.receiveShadow=true; scene.add(floor);
+// soft pastel room: back wall, side walls, baseboards
+function wall(w,h,x,y,z,color){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,.16),mat(color));m.position.set(x,y,z);m.receiveShadow=true;scene.add(m);return m}
+wall(12,5,0,2.5,-4.3,0xf4e4f1); const side=new THREE.Mesh(new THREE.BoxGeometry(.16,5,9),mat(0xe4e2fb));side.position.set(-6,2.5,0);scene.add(side);
+const rug=new THREE.Mesh(new THREE.CylinderGeometry(2.6,2.6,.07,64),mat(0xd7eaff));rug.position.set(0,.045,.25);rug.receiveShadow=true;scene.add(rug);
+function box(w,h,d,c,x,y,z,r=0){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));m.position.set(x,y,z);m.rotation.y=r;m.castShadow=true;m.receiveShadow=true;scene.add(m);return m}
+function sphere(x,y,z,s,c){const m=new THREE.Mesh(new THREE.SphereGeometry(s,24,16),mat(c));m.position.set(x,y,z);m.castShadow=true;scene.add(m);return m}
+// window and curtains
+box(3.1,2.1,.12,0xa9d8f4,-2.9,3.0,-4.15);box(2.8,1.8,.06,0xc9edff,-2.9,3,-4.05);
+for(let i=0;i<8;i++){sphere(-4.15+i*.35,3.15,-3.98,.045,0xffffff)}
+box(.18,2.5,.22,0xf6c4dc,-4.55,3,-3.9);box(.18,2.5,.22,0xf6c4dc,-1.25,3,-3.9);
+// sofa
+box(3.1,.55,1.0,0xf3b9d0,1.8,.55,-2.25);box(3.1,1.0,.35,0xf6c8dc,1.8,1.0,-2.75);
+for(let x of [.65,1.8,2.95]){box(.75,.65,.22,0xffe6ef,x,.95,-2.05,.08)}
+// coffee table + books
+const top=box(1.8,.13,1.0,0xfff5df,-.1,.62,-.65);for(let x of [-.75,.55])box(.12,.6,.12,0xd3b9a5,x,.3,-.65);
+box(.65,.08,.42,0xc4b5ec,-.25,.75,-.6,.12);box(.45,.06,.35,0x9bcaf0,.18,.82,-.55,-.1);
+// shelves and plants
+box(.25,2.2,.35,0xe8c4a9,4.9,1.1,-3.7);for(let y of [.55,1.2,1.85])box(1.5,.09,.45,0xfff2dc,4.2,y,-3.65);
+for(let x of [3.75,4.35,4.8]){box(.25,.4,.22,0xc6b5ed,x,.8,-3.55);sphere(x,1.15,-3.55,.22,0x9fcfae)}
+// plushies
+sphere(-3.9,.35,-1.3,.38,0xf5d5a8);sphere(-4.12,.67,-1.3,.23,0xf5d5a8);sphere(-4.25,.85,-1.3,.08,0xf5d5a8);sphere(-3.99,.85,-1.3,.08,0xf5d5a8);
+sphere(-3.99,.68,-1.08,.035,0x554b5d);sphere(-4.18,.68,-1.08,.035,0x554b5d);
+// plant
+const pot=new THREE.Mesh(new THREE.CylinderGeometry(.23,.3,.42,20),mat(0xf4c2d7));pot.position.set(4.8,.22,1.8);scene.add(pot);
+for(let i=0;i<7;i++){const leaf=new THREE.Mesh(new THREE.SphereGeometry(.25,16,12),mat(0x8fc9a5));leaf.scale.set(.65,1.4,.6);leaf.position.set(4.8+Math.cos(i)*.32,.65+Math.sin(i*.8)*.28,1.8+Math.sin(i)*.25);scene.add(leaf)}
+// ceiling fairy lights
+for(let i=0;i<11;i++){const l=new THREE.PointLight(i%2?0xffd8e8:0xd9e3ff,.45,3);l.position.set(-4.5+i*.9,4.6,-3.8);scene.add(l);sphere(-4.5+i*.9,4.55,-3.8,.055,i%2?0xffd8e8:0xd9e3ff)}
+// floor grid subtly
+const slots=Array.from({length:4},(_,i)=>({vrm:null,root:null,name:`キャラ ${i+1}`,pos:[-2.3+i*1.5,0,1.25],pose:{arms:0,spread:0,head:0,body:0},expr:''}));
+let selected=0, drag=null; const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2(), ground=new THREE.Plane(new THREE.Vector3(0,1,0),0), hit=new THREE.Vector3();
+const loader=new GLTFLoader();loader.register(p=>new VRMLoaderPlugin(p));
+function toast(t){const e=document.querySelector('#toast');e.textContent=t;e.style.opacity=1;setTimeout(()=>e.style.opacity=0,1800)}
+function renderSlots(){const el=document.querySelector('#slots');el.innerHTML='';slots.forEach((s,i)=>{const d=document.createElement('div');d.className='slot';d.innerHTML=`<b>${i+1}人目 ${s.vrm?'● 読込済':'○ 空き'}</b><button style="width:100%;padding:6px" data-sel="${i}">${s.vrm?'選択する':'VRMを読み込む'}</button><input type="file" accept=".vrm" data-file="${i}">`;el.append(d);});el.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>select(+b.dataset.sel));el.querySelectorAll('[data-file]').forEach(inp=>inp.onchange=e=>{if(e.target.files[0])loadVRM(+inp.dataset.file,e.target.files[0]);});}
+function select(i){selected=i;document.querySelector('#selectedName').textContent=slots[i].vrm?(slots[i].vrm.meta?.metaVersion||'VRM')+' / '+slots[i].name:slots[i].name+'（未読み込み）';let p=slots[i].pose;['arms','spread','head','body'].forEach(k=>{let el=document.querySelector('#'+k);el.value=p[k];el.nextElementSibling.value=p[k]+'°'});document.querySelector('#expression').value=slots[i].expr||'';}
+async function loadVRM(i,file){status.textContent='VRM読み込み中…';try{const url=URL.createObjectURL(file);const gltf=await loader.loadAsync(url);URL.revokeObjectURL(url);const vrm=gltf.userData.vrm;if(!vrm)throw new Error('VRMデータが見つかりません');VRMUtils.removeUnnecessaryVertices(gltf.scene);VRMUtils.removeUnnecessaryJoints(gltf.scene);vrm.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});const root=new THREE.Group();root.add(vrm.scene);root.position.set(...slots[i].pos);root.scale.setScalar(1);scene.add(root);if(slots[i].root)scene.remove(slots[i].root);slots[i].vrm=vrm;slots[i].root=root;slots[i].name=file.name.replace(/\.vrm$/i,'');vrm.scene.rotation.y=Math.PI;select(i);renderSlots();status.textContent='読み込み完了 ✨';toast(slots[i].name+' を読み込んだよ！');}catch(e){console.error(e);status.textContent='読み込み失敗';toast('読み込み失敗：'+e.message)}}
+function setPose(){const s=slots[selected];if(!s.vrm)return;const h=s.vrm.humanoid;const get=n=>h.getNormalizedBoneNode(n);const arm=get('leftUpperArm'),armR=get('rightUpperArm'),head=get('head'),spine=get('spine'),chest=get('chest');const p=s.pose; if(arm)arm.rotation.z=THREE.MathUtils.degToRad(70-p.arms*.75-p.spread*.5);if(armR)armR.rotation.z=THREE.MathUtils.degToRad(-70+p.arms*.75+p.spread*.5);if(head)head.rotation.z=THREE.MathUtils.degToRad(p.head);if(spine)spine.rotation.y=THREE.MathUtils.degToRad(p.body);if(chest)chest.rotation.y=THREE.MathUtils.degToRad(p.body*.5); }
+['arms','spread','head','body'].forEach(k=>{const el=document.querySelector('#'+k);el.oninput=()=>{const v=+el.value;slots[selected].pose[k]=v;el.nextElementSibling.value=v+'°';setPose()};});
+document.querySelector('#expression').onchange=e=>{slots[selected].expr=e.target.value;const ex=slots[selected].vrm?.expressionManager;if(ex){ex.setValue('happy',0);ex.setValue('relaxed',0);ex.setValue('sad',0);ex.setValue('angry',0);ex.setValue('surprised',0);ex.setValue('aa',0);ex.setValue('blink',0);if(e.target.value)ex.setValue(e.target.value,1)}};
+document.querySelector('#poseReset').onclick=()=>{slots[selected].pose={arms:0,spread:0,head:0,body:0};slots[selected].expr='';select(selected);setPose();if(slots[selected].vrm?.expressionManager)slots[selected].vrm.expressionManager.resetValues()};
+document.querySelector('#clearBtn').onclick=()=>{const s=slots[selected];if(s.root)scene.remove(s.root);s.root=null;s.vrm=null;s.name=`キャラ ${selected+1}`;renderSlots();select(selected);toast('キャラクターを外したよ')};
+document.querySelector('#resetBtn').onclick=()=>{slots.forEach((s,i)=>{s.pos=[-2.3+i*1.5,0,1.25];if(s.root)s.root.position.set(...s.pos)});toast('配置をリセットしたよ')};
+document.querySelector('#homeView').onclick=()=>{camera.position.set(0,4.3,10.5);controls.target.set(0,1.2,0);controls.update()};
+document.querySelector('#zoomIn').onclick=()=>{camera.position.multiplyScalar(.88);controls.update()};
+document.querySelector('#zoomOut').onclick=()=>{camera.position.multiplyScalar(1.12);controls.update()};
+document.querySelector('#saveBtn').onclick=()=>{const data={app:'ふわりのおへや',version:1,characters:slots.map(s=>({name:s.name,position:s.root?s.root.position.toArray():s.pos,pose:s.pose,expression:s.expr,loaded:!!s.vrm}))};download(JSON.stringify(data,null,2),'fuwari-room-pose.json','application/json');toast('ポーズJSONを保存したよ')};
+document.querySelector('#loadJson').onclick=()=>document.querySelector('#jsonFile').click();
+document.querySelector('#jsonFile').onchange=async e=>{try{const data=JSON.parse(await e.target.files[0].text());data.characters.forEach((c,i)=>{if(!slots[i])return;slots[i].pos=c.position||slots[i].pos;if(slots[i].root)slots[i].root.position.fromArray(slots[i].pos);slots[i].pose=c.pose||slots[i].pose;slots[i].expr=c.expression||''});select(selected);setPose();toast('JSONを読み込んだよ')}catch{toast('JSONを読み込めなかったよ')}};
+document.querySelector('#exportShot').onclick=()=>{renderer.render(scene,camera);const a=document.createElement('a');a.href=renderer.domElement.toDataURL('image/png');a.download='fuwari-room.png';a.click()};
+function download(content,name,type){const a=document.createElement('a'),u=URL.createObjectURL(new Blob([content],{type}));a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
+function resize(){const w=canvas.clientWidth,h=canvas.clientHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false)}new ResizeObserver(resize).observe(canvas);resize();
+canvas.addEventListener('pointerdown',e=>{const r=canvas.getBoundingClientRect();pointer.x=(e.clientX-r.left)/r.width*2-1;pointer.y=-(e.clientY-r.top)/r.height*2+1;raycaster.setFromCamera(pointer,camera);const roots=slots.filter(s=>s.root).map(s=>s.root);const hits=raycaster.intersectObjects(roots,true);if(hits.length){let obj=hits[0].object;while(obj.parent&&!roots.includes(obj))obj=obj.parent;const idx=slots.findIndex(s=>s.root===obj);if(idx>=0){select(idx);if(raycaster.ray.intersectPlane(ground,hit)){drag={idx,offset:slots[idx].root.position.clone().sub(hit)};controls.enabled=false;canvas.setPointerCapture(e.pointerId)}}}});
+canvas.addEventListener('pointermove',e=>{if(!drag)return;const r=canvas.getBoundingClientRect();pointer.x=(e.clientX-r.left)/r.width*2-1;pointer.y=-(e.clientY-r.top)/r.height*2+1;raycaster.setFromCamera(pointer,camera);if(raycaster.ray.intersectPlane(ground,hit)){const p=hit.clone().add(drag.offset);p.x=THREE.MathUtils.clamp(p.x,-5,5);p.z=THREE.MathUtils.clamp(p.z,-2.5,3.5);slots[drag.idx].root.position.set(p.x,0,p.z);slots[drag.idx].pos=[p.x,0,p.z]}});
+function endDrag(){drag=null;controls.enabled=true}canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercancel',endDrag);
+renderSlots();select(0);status.textContent='お部屋の準備OK！ VRMを読み込んでね';
+function animate(){requestAnimationFrame(animate);controls.update();slots.forEach(s=>s.vrm?.update(1/60));renderer.render(scene,camera)}animate();
+</script>
+</body></html>
