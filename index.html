@@ -84,8 +84,11 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;heigh
 input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--accent);border:3px solid var(--card)}
 textarea{width:100%;min-height:64px;font:12px/1.4 ui-monospace,Menlo,monospace;border-radius:10px;border:1px solid var(--line);
   background:var(--chip);color:var(--chip-ink);padding:8px;-webkit-user-select:text;user-select:text;resize:vertical}
-body.posing .bar{bottom:48vh}
-body.posing.collapsed .bar{bottom:44px}
+body.posing .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px);opacity:.92}
+body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
+.sheet{z-index:20;background:color-mix(in srgb, var(--card) 94%, transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.bar{z-index:21}
+.top{z-index:22}
 .chat{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 54px);display:flex;gap:6px;max-width:560px;margin:0 auto}
 .chat[hidden]{display:none}
 .chat input{flex:1;min-width:0;font:inherit;font-size:15px;padding:10px 14px;border-radius:999px;border:1px solid var(--line);
@@ -149,6 +152,8 @@ body.posing.collapsed .bar{bottom:44px}
     </section>
     <section class="sec" id="sec-face">
       <div class="row" id="faceChips"></div>
+      <p class="label" style="margin-top:14px">口の形</p>
+      <div class="row" id="mouthVowels"><button class="small" data-vowel="neutral" aria-pressed="true">通常</button><button class="small" data-vowel="aa">あ</button><button class="small" data-vowel="ih">い</button><button class="small" data-vowel="ou">う</button><button class="small" data-vowel="ee">え</button><button class="small" data-vowel="oh">お</button></div>
       <div class="slider"><div class="top"><span>表情の強さ</span><span class="val" id="faceAmtVal">100%</span></div>
       <input type="range" id="faceAmt" min="0" max="100" value="100" aria-label="表情の強さ"></div>
     </section>
@@ -634,7 +639,7 @@ body.posing.collapsed .bar{bottom:44px}
     if (e.pointerId !== camId) return;
     const dx = e.clientX - last.x, dy = e.clientY - last.y; dragMoved += Math.abs(dx) + Math.abs(dy);
     yaw -= dx*0.007;
-    pitch = THREE.MathUtils.clamp(pitch + dy*0.004, -65*D, 85*D);
+    pitch = THREE.MathUtils.clamp(pitch + dy*0.004, -88*D, 88*D);
     last = {x:e.clientX, y:e.clientY};
   });
   const up = e => { pinch.delete(e.pointerId); if (pinch.size < 2) pinchD = 0;
@@ -944,6 +949,14 @@ body.posing.collapsed .bar{bottom:44px}
   function setFace(k, ps=currentPose()){ ps.face = k; if (ps === currentPose()) [...faceChips.children].forEach(x => x.setAttribute('aria-pressed', x.dataset.face === k)); }
   const fa = document.getElementById('faceAmt');
   fa.oninput = () => { currentPose().faceAmount = +fa.value; document.getElementById('faceAmtVal').textContent = fa.value + '%'; };
+  const vowelButtons = [...document.querySelectorAll('#mouthVowels [data-vowel]')];
+  vowelButtons.forEach(b => b.onclick = () => {
+    if (!sel) return;
+    sel.mouthVowel = b.dataset.vowel;
+    vowelButtons.forEach(x => x.setAttribute('aria-pressed', x === b));
+    const em = sel.vrm && sel.vrm.expressionManager;
+    if (em) ['aa','ih','ou','ee','oh'].forEach(n => { try { em.setValue(n, n === sel.mouthVowel ? 1 : 0); } catch(e){} });
+  });
 
   function setPoseMode(on){
     poseMode = on; sheet.hidden = !on; poseBtn.setAttribute('aria-pressed', on);
@@ -956,8 +969,12 @@ body.posing.collapsed .bar{bottom:44px}
     updateBar(); updateViewOffset();
   }
   function updateViewOffset(){
-    if (poseMode && !sheet.classList.contains('collapsed')){ const h = sheet.getBoundingClientRect().height; camera.setViewOffset(innerWidth, innerHeight, 0, h*0.5, innerWidth, innerHeight); }
-    else camera.clearViewOffset();
+    // Keep the 3D room rendered over the full screen at all times.
+    // The pose sheet is a translucent overlay and never resizes/crops the camera viewport.
+    camera.clearViewOffset();
+    renderer.setSize(innerWidth, innerHeight, false);
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
   }
   addEventListener('resize', () => setTimeout(updateViewOffset, 50));
   const sheetToggle = document.getElementById('sheetToggle');
@@ -1337,6 +1354,9 @@ body.posing.collapsed .bar{bottom:44px}
         c.faceW.happy = THREE.MathUtils.lerp(c.faceW.happy, t < c.happyUntil ? 1 : (c.mode === 'window' ? 0.4 : 0.15), 0.12); em.setValue('happy', c.faceW.happy); }
       let bl = 0; if (t > c.blinkAt){ const d = t - c.blinkAt; bl = d < 0.08 ? d/0.08 : d < 0.16 ? 1-(d-0.08)/0.08 : 0; if (d >= 0.16) c.blinkAt = t + 2 + Math.random()*3; }
       em.setValue('blink', bl*(1 - Math.min(1, c.faceW.happy + c.faceW.relaxed)*0.9));
+      // Keep the selected Japanese vowel shape active while other face controls animate.
+      const vowel = c.mouthVowel || 'neutral';
+      ['aa','ih','ou','ee','oh'].forEach(n => { try { em.setValue(n, vowel === n ? 1 : 0); } catch(e){} });
     }
     setTongueExpressions(c, ps, dt, posing);
     // Manual eye sliders take control during pose editing; restore camera tracking outside pose mode.
@@ -1399,7 +1419,7 @@ body.posing.collapsed .bar{bottom:44px}
       const want = new THREE.Vector3(look.x + Math.sin(yaw)*Math.cos(pitch)*dist, look.y + Math.sin(pitch)*dist, look.z + Math.cos(yaw)*Math.cos(pitch)*dist);
       if (place === 'street'){ const dir = want.clone().sub(look); const full = dir.length(); dir.normalize(); ray.set(look, dir); ray.far = full;
         const hit = ray.intersectObjects(occluders, false)[0]; if (hit) want.copy(look).addScaledVector(dir, Math.max(0.9, hit.distance - 0.3)); }
-      want.y = Math.max(want.y, 0.12); // allow a true low-angle view while keeping the camera above the floor
+      want.y = Math.max(want.y, 0.05); // camera can look almost straight up from just above the floor
       if (snapCam){ camPos.copy(want); snapCam = false; } else camPos.lerp(want, Math.min(1, dt*6));
       camera.position.copy(camPos); camera.lookAt(look);
       sun.position.set(c.pos.x + 4, 9, c.pos.z + 6); sun.target.position.set(c.pos.x, 0, c.pos.z);
