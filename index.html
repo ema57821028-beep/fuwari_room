@@ -326,7 +326,8 @@ body.posing.collapsed .bar{bottom:44px}
     for (const sd of ['left','right']) for (const f of ['Thumb','Index','Middle','Ring','Little']) for (const j of (f === 'Thumb' ? ['Metacarpal','Proximal','Distal'] : ['Proximal','Intermediate','Distal'])) n.push(sd+f+j); return n; })();
   const MAX_CHARS = 4;
   const chars = []; let sel = null, charSeq = 0;
-  const ringMat = new THREE.MeshBasicMaterial({color:0xff7fa4, transparent:true, opacity:0.75, depthWrite:false});
+  const ringMat = new THREE.MeshBasicMaterial({color:0xff7fa4, transparent:true, opacity:0.82, depthWrite:false});
+  const ringHitMat = new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:0, side:THREE.DoubleSide, depthWrite:false});
   function makeBubble(){ const b = document.createElement('div'); b.className = 'bubble'; b.setAttribute('aria-live','polite'); document.body.appendChild(b); return b; }
   function parseVRM(buf){ return new Promise((res, rej) => loader.parse(buf, '', g => { const v = g.userData.vrm; if (!v || !v.humanoid) return rej(new Error('notvrm'));
     THREE_VRM.VRMUtils.removeUnnecessaryVertices(g.scene); THREE_VRM.VRMUtils.removeUnnecessaryJoints(g.scene); THREE_VRM.VRMUtils.rotateVRM0(v);
@@ -336,10 +337,11 @@ body.posing.collapsed .bar{bottom:44px}
     const nodes = {}; BONES.forEach(n => { const b = v.humanoid.getNormalizedBoneNode(n); if (b) nodes[n] = b; });
     if (!nodes.hips) throw new Error('notvrm');
     const g = new THREE.Group(); g.add(v.scene); scene.add(g);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.4, 32), ringMat); ring.rotation.x = -Math.PI/2; ring.position.y = 0.01; ring.visible = false; g.add(ring);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.4, 32), ringMat); ring.rotation.x = -Math.PI/2; ring.position.y = 0.012; ring.visible = false; g.add(ring);
+    const ringHit = new THREE.Mesh(new THREE.CircleGeometry(0.78, 32), ringHitMat); ringHit.rotation.x = -Math.PI/2; ringHit.position.y = 0.018; ringHit.visible = false; g.add(ringHit);
     if (v.lookAt) v.lookAt.target = camera;
     const id = ++charSeq;
-    const c = { id, key: meta.key, name: meta.name || ('キャラ' + id), vrm:v, nodes, group:g, ring, hipsRestY: nodes.hips.position.y,
+    const c = { id, key: meta.key, name: meta.name || ('キャラ' + id), vrm:v, nodes, group:g, ring, ringHit, hipsRestY: nodes.hips.position.y,
       pos: new THREE.Vector3(), heading:0, mode:'idle', target:null, after:null, modeUntil:0, faceCamera:false, speed:0, walkPhase:Math.random()*6,
       hop:0, hopV:0, happyUntil:0, blinkAt:2 + Math.random()*2, nextIdea:3 + Math.random()*5, wearing: store.get('wearing:' + meta.key, 'default'),
       origTex:new Map(), texCache:new Map(), bubble: makeBubble(), bubbleT:0, seat:null, poseData:null, poseActive:false, faceW:{happy:0, relaxed:0, surprised:0, sad:0, angry:0} };
@@ -364,7 +366,7 @@ body.posing.collapsed .bar{bottom:44px}
         c.target = null; c.after = null;
       }
     }
-    chars.forEach(x => { x.ring.visible = x === c && chars.length > 1; });
+    chars.forEach(x => { x.ring.visible = x === c && (chars.length > 1 || poseMode); x.ringHit.visible = x === c && poseMode; });
     $('selName').textContent = c ? '👤 ' + c.name : '';
     refreshModelUI(); if (typeof renderSliders === 'function' && poseReady) renderSliders();
   }
@@ -535,20 +537,42 @@ body.posing.collapsed .bar{bottom:44px}
   const stick = $('stick'), knob = $('knob');
   let moveId = null, moveO = {x:0,y:0}, mv = {x:0,y:0}, camId = null, last = {x:0,y:0}, dragMoved = 0;
   let yaw = 0.25, pitch = 24*D, dist = 5.0, snapCam = true;
+  let ringDrag = null;
   const canMove = () => controlled || place === 'street';
   const pinch = new Map(); let pinchD = 0;
   renderer.domElement.addEventListener('pointerdown', e => {
     pinch.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    // In pose mode, the selected character's floor ring becomes a direct manipulation handle.
+    if (poseMode && sel && sel.ringHit){
+      ndc.set(e.clientX/innerWidth*2 - 1, -(e.clientY/innerHeight)*2 + 1); ray.setFromCamera(ndc, camera);
+      if (ray.intersectObject(sel.ringHit, false).length){
+        ringDrag = {id:e.pointerId, lastX:e.clientX, lastY:e.clientY}; camId = null; dragMoved = 99;
+        try { renderer.domElement.setPointerCapture(e.pointerId); } catch(_){}
+        return;
+      }
+    }
     if (canMove() && !poseMode && e.clientX < innerWidth*0.45 && moveId === null){ moveId = e.pointerId; moveO = {x:e.clientX, y:e.clientY};
       stick.style.left = e.clientX+'px'; stick.style.top = e.clientY+'px'; stick.style.display = 'block'; knob.style.transform = 'translate(-50%,-50%)'; return; }
     if (camId === null){ camId = e.pointerId; last = {x:e.clientX, y:e.clientY}; dragMoved = 0; }
   });
   addEventListener('pointermove', e => {
     if (pinch.has(e.pointerId)) pinch.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if (ringDrag && e.pointerId === ringDrag.id){
+      const dx = e.clientX - ringDrag.lastX, dy = e.clientY - ringDrag.lastY;
+      if (sel && poseMode){
+        // Horizontal drag rotates the character; vertical drag moves it along the camera's ground-plane depth axis.
+        sel.heading -= dx * 0.012;
+        const step = dy * 0.009;
+        const nx = sel.pos.x + Math.sin(yaw) * step, nz = sel.pos.z + Math.cos(yaw) * step;
+        if (inBounds(nx, nz) && !inObstacle(nx, nz)){ sel.pos.x = nx; sel.pos.z = nz; }
+        snapCam = false;
+      }
+      ringDrag.lastX = e.clientX; ringDrag.lastY = e.clientY; return;
+    }
     if (e.pointerId === moveId){ let dx = e.clientX - moveO.x, dy = e.clientY - moveO.y; const L = Math.hypot(dx,dy), M = 48; if (L > M){ dx *= M/L; dy *= M/L; }
       mv = {x:dx/M, y:dy/M}; knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`; return; }
     const cams = [...pinch.keys()].filter(k => k !== moveId);
-    if (cams.length === 2){ const [a,b] = cams.map(k => pinch.get(k)); const d = Math.hypot(a.x-b.x, a.y-b.y); if (pinchD) dist = THREE.MathUtils.clamp(dist*pinchD/d, 2.4, 9); pinchD = d; dragMoved = 99; return; }
+    if (cams.length === 2){ const [a,b] = cams.map(k => pinch.get(k)); const d = Math.hypot(a.x-b.x, a.y-b.y); if (pinchD) dist = THREE.MathUtils.clamp(dist*pinchD/d, 0.65, 9); pinchD = d; dragMoved = 99; return; }
     if (e.pointerId !== camId) return;
     const dx = e.clientX - last.x, dy = e.clientY - last.y; dragMoved += Math.abs(dx) + Math.abs(dy);
     yaw -= dx*0.007;
@@ -556,6 +580,7 @@ body.posing.collapsed .bar{bottom:44px}
     last = {x:e.clientX, y:e.clientY};
   });
   const up = e => { pinch.delete(e.pointerId); if (pinch.size < 2) pinchD = 0;
+    if (ringDrag && e.pointerId === ringDrag.id){ ringDrag = null; return; }
     if (e.pointerId === moveId){ moveId = null; mv = {x:0,y:0}; stick.style.display = 'none'; }
     if (e.pointerId === camId){ camId = null; if (dragMoved < 8) tapCharacter(e); } };
   addEventListener('pointerup', up); addEventListener('pointercancel', up);
@@ -805,7 +830,8 @@ body.posing.collapsed .bar{bottom:44px}
     poseBtn.textContent = on ? 'ポーズをおわる' : 'ポーズ';
     if (on){ if (sel){ const ps = poseStateFor(sel); if (!ps.initialized) resetPose(ps); sel.poseActive = true; }
       mv = {x:0,y:0}; moveId = null; stick.style.display = 'none'; renderSliders(); renderSaved(); }
-    else { chars.forEach(c => { c.poseActive = false; }); stool.visible = false; }
+    else { chars.forEach(c => { c.poseActive = false; }); stool.visible = false; ringDrag = null; }
+    chars.forEach(x => { x.ring.visible = x === sel && (chars.length > 1 || on); x.ringHit.visible = x === sel && on; });
     document.body.classList.toggle('posing', on);
     updateBar(); updateViewOffset();
   }
