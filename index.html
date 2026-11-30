@@ -338,7 +338,7 @@ body.posing.collapsed .bar{bottom:44px}
     if (!nodes.hips) throw new Error('notvrm');
     const g = new THREE.Group(); g.add(v.scene); scene.add(g);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.4, 32), ringMat); ring.rotation.x = -Math.PI/2; ring.position.y = 0.012; ring.visible = false; g.add(ring);
-    const ringHit = new THREE.Mesh(new THREE.CircleGeometry(0.78, 32), ringHitMat); ringHit.rotation.x = -Math.PI/2; ringHit.position.y = 0.018; ringHit.visible = false; g.add(ringHit);
+    const ringHit = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.92, 56), ringHitMat); ringHit.rotation.x = -Math.PI/2; ringHit.position.y = 0.018; ringHit.visible = false; g.add(ringHit);
     if (v.lookAt) v.lookAt.target = camera;
     const id = ++charSeq;
     const c = { id, key: meta.key, name: meta.name || ('キャラ' + id), vrm:v, nodes, group:g, ring, ringHit, hipsRestY: nodes.hips.position.y,
@@ -537,18 +537,49 @@ body.posing.collapsed .bar{bottom:44px}
   const stick = $('stick'), knob = $('knob');
   let moveId = null, moveO = {x:0,y:0}, mv = {x:0,y:0}, camId = null, last = {x:0,y:0}, dragMoved = 0;
   let yaw = 0.25, pitch = 24*D, dist = 5.0, snapCam = true;
-  let ringDrag = null;
+  let ringDrag = null, bodyDrag = null;
   const canMove = () => controlled || place === 'street';
   const pinch = new Map(); let pinchD = 0;
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0,1,0), 0);
+  const groundHit = new THREE.Vector3();
+  function groundPointFromScreen(x, y){
+    ndc.set(x/innerWidth*2 - 1, -(y/innerHeight)*2 + 1); ray.setFromCamera(ndc, camera);
+    return ray.ray.intersectPlane(groundPlane, groundHit) ? groundHit.clone() : null;
+  }
+  function findCharacterAt(x, y){
+    ndc.set(x/innerWidth*2 - 1, -(y/innerHeight)*2 + 1); ray.setFromCamera(ndc, camera);
+    let best = null, bd = Infinity;
+    chars.forEach(c => { const h = ray.intersectObject(c.vrm.scene, true)[0]; if (h && h.distance < bd){ bd = h.distance; best = c; } });
+    return best;
+  }
   renderer.domElement.addEventListener('pointerdown', e => {
     pinch.set(e.pointerId, {x:e.clientX, y:e.clientY});
-    // In pose mode, the selected character's floor ring becomes a direct manipulation handle.
-    if (poseMode && sel && sel.ringHit){
+    if (poseMode && sel){
       ndc.set(e.clientX/innerWidth*2 - 1, -(e.clientY/innerHeight)*2 + 1); ray.setFromCamera(ndc, camera);
-      if (ray.intersectObject(sel.ringHit, false).length){
-        ringDrag = {id:e.pointerId, lastX:e.clientX, lastY:e.clientY}; camId = null; dragMoved = 99;
-        try { renderer.domElement.setPointerCapture(e.pointerId); } catch(_){}
-        return;
+      // 1) Touching the floor ring rotates the selected character in place.
+      // Compare hit distances so a touch on the avatar body is never mistaken for
+      // the floor ring just because the same ray continues down to the floor.
+      const ringHits = sel.ringHit ? ray.intersectObject(sel.ringHit, false) : [];
+      const bodyHits = ray.intersectObject(sel.vrm.scene, true);
+      if (ringHits.length && (!bodyHits.length || ringHits[0].distance < bodyHits[0].distance)){
+        const center = new THREE.Vector3(sel.pos.x, 0.02, sel.pos.z).project(camera);
+        const cx = (center.x + 1)*0.5*innerWidth, cy = (1-center.y)*0.5*innerHeight;
+        ringDrag = {id:e.pointerId, c:sel, cx, cy, lastAngle:Math.atan2(e.clientY-cy, e.clientX-cx)};
+        camId = null; dragMoved = 99;
+        try { renderer.domElement.setPointerCapture(e.pointerId); } catch(_){ }
+        e.preventDefault(); return;
+      }
+      // 2) Touching a character selects it and starts free floor-plane movement.
+      const touched = findCharacterAt(e.clientX, e.clientY);
+      if (touched){
+        if (touched !== sel) select(touched);
+        const gp = groundPointFromScreen(e.clientX, e.clientY);
+        bodyDrag = {id:e.pointerId, c:touched, lastX:e.clientX, lastY:e.clientY,
+          offsetX:gp ? touched.pos.x-gp.x : 0, offsetZ:gp ? touched.pos.z-gp.z : 0,
+          startX:touched.pos.x, startZ:touched.pos.z};
+        camId = null; dragMoved = 99;
+        try { renderer.domElement.setPointerCapture(e.pointerId); } catch(_){ }
+        e.preventDefault(); return;
       }
     }
     if (canMove() && !poseMode && e.clientX < innerWidth*0.45 && moveId === null){ moveId = e.pointerId; moveO = {x:e.clientX, y:e.clientY};
@@ -558,29 +589,39 @@ body.posing.collapsed .bar{bottom:44px}
   addEventListener('pointermove', e => {
     if (pinch.has(e.pointerId)) pinch.set(e.pointerId, {x:e.clientX, y:e.clientY});
     if (ringDrag && e.pointerId === ringDrag.id){
-      const dx = e.clientX - ringDrag.lastX, dy = e.clientY - ringDrag.lastY;
-      if (sel && poseMode){
-        // Horizontal drag rotates the character; vertical drag moves it along the camera's ground-plane depth axis.
-        sel.heading -= dx * 0.012;
-        const step = dy * 0.009;
-        const nx = sel.pos.x + Math.sin(yaw) * step, nz = sel.pos.z + Math.cos(yaw) * step;
-        if (inBounds(nx, nz) && !inObstacle(nx, nz)){ sel.pos.x = nx; sel.pos.z = nz; }
-        snapCam = false;
-      }
-      ringDrag.lastX = e.clientX; ringDrag.lastY = e.clientY; return;
+      const a = Math.atan2(e.clientY-ringDrag.cy, e.clientX-ringDrag.cx);
+      ringDrag.c.heading -= wrap(a-ringDrag.lastAngle); ringDrag.lastAngle = a; snapCam = false;
+      e.preventDefault(); return;
     }
-    if (e.pointerId === moveId){ let dx = e.clientX - moveO.x, dy = e.clientY - moveO.y; const L = Math.hypot(dx,dy), M = 48; if (L > M){ dx *= M/L; dy *= M/L; }
+    if (bodyDrag && e.pointerId === bodyDrag.id){
+      const gp = groundPointFromScreen(e.clientX, e.clientY);
+      if (gp){
+        const c = bodyDrag.c, nx = gp.x + bodyDrag.offsetX, nz = gp.z + bodyDrag.offsetZ;
+        // In pose mode, allow characters to be placed through furniture collision zones
+        // so close-contact compositions are not blocked. Keep only the room boundary.
+        if (inBounds(nx, nz) && (poseMode || !inObstacle(nx, nz))){ c.pos.x = nx; c.pos.z = nz; }
+      } else {
+        // Fallback for very low camera angles where the touch ray does not meet the floor.
+        const dx = e.clientX-bodyDrag.lastX, dy = e.clientY-bodyDrag.lastY;
+        const scale = Math.max(0.002, dist*0.0018), right = new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)), forward = new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+        const c = bodyDrag.c, nx = c.pos.x + right.x*dx*scale + forward.x*(-dy)*scale, nz = c.pos.z + right.z*dx*scale + forward.z*(-dy)*scale;
+        if (inBounds(nx,nz) && (poseMode || !inObstacle(nx,nz))){ c.pos.x=nx; c.pos.z=nz; }
+      }
+      bodyDrag.lastX=e.clientX; bodyDrag.lastY=e.clientY; snapCam=false; e.preventDefault(); return;
+    }
+    if (e.pointerId === moveId){ let dx = e.clientX - moveO.x, dy = e.clientY - moveO.y, L = Math.hypot(dx,dy), M = 48; if (L > M){ dx *= M/L; dy *= M/L; }
       mv = {x:dx/M, y:dy/M}; knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`; return; }
     const cams = [...pinch.keys()].filter(k => k !== moveId);
-    if (cams.length === 2){ const [a,b] = cams.map(k => pinch.get(k)); const d = Math.hypot(a.x-b.x, a.y-b.y); if (pinchD) dist = THREE.MathUtils.clamp(dist*pinchD/d, 0.65, 9); pinchD = d; dragMoved = 99; return; }
+    if (cams.length === 2){ const [a,b] = cams.map(k => pinch.get(k)); const d = Math.hypot(a.x-b.x, a.y-b.y); if (pinchD) dist = THREE.MathUtils.clamp(dist*pinchD/d, 0.35, 9); pinchD = d; dragMoved = 99; return; }
     if (e.pointerId !== camId) return;
     const dx = e.clientX - last.x, dy = e.clientY - last.y; dragMoved += Math.abs(dx) + Math.abs(dy);
     yaw -= dx*0.007;
-    pitch = THREE.MathUtils.clamp(pitch + dy*0.004, -5*D, 75*D);         // pose mode: allow low and high inspection angles
+    pitch = THREE.MathUtils.clamp(pitch + dy*0.004, -5*D, 75*D);
     last = {x:e.clientX, y:e.clientY};
   });
   const up = e => { pinch.delete(e.pointerId); if (pinch.size < 2) pinchD = 0;
     if (ringDrag && e.pointerId === ringDrag.id){ ringDrag = null; return; }
+    if (bodyDrag && e.pointerId === bodyDrag.id){ bodyDrag = null; return; }
     if (e.pointerId === moveId){ moveId = null; mv = {x:0,y:0}; stick.style.display = 'none'; }
     if (e.pointerId === camId){ camId = null; if (dragMoved < 8) tapCharacter(e); } };
   addEventListener('pointerup', up); addEventListener('pointercancel', up);
@@ -1147,8 +1188,9 @@ body.posing.collapsed .bar{bottom:44px}
       }
       else if (place === 'street'){ moving = sel ? follow(c, sel, dt) : false; }
       else { moving = autopilot(c, t, dt); }
-      // keep friends from standing inside each other
-      if (c.mode !== 'sit') chars.forEach(o => { if (o === c || o.mode === 'sit') return; const dx = c.pos.x - o.pos.x, dz = c.pos.z - o.pos.z, d = Math.hypot(dx, dz);
+      // Normal play keeps characters apart. Pose mode deliberately disables this push-away
+      // response so avatars can stand shoulder-to-shoulder or overlap for composed poses.
+      if (!poseMode && c.mode !== 'sit') chars.forEach(o => { if (o === c || o.mode === 'sit') return; const dx = c.pos.x - o.pos.x, dz = c.pos.z - o.pos.z, d = Math.hypot(dx, dz);
         if (d > 0.001 && d < 0.55){ const push = (0.55 - d)*0.5; const nx = c.pos.x + dx/d*push, nz = c.pos.z + dz/d*push; if (inBounds(nx, nz) && !inObstacle(nx, nz)){ c.pos.x = nx; c.pos.z = nz; } } });
       const faceTarget = !poseMode && c.faceTo && c.mode === 'idle' && t < c.modeUntil ? c.faceTo.pos : (!poseMode && c.faceCamera && c.mode === 'idle' && !(c === sel && canMove()) ? camera.position : null);
       if (faceTarget){ const want = Math.atan2(faceTarget.x - c.pos.x, faceTarget.z - c.pos.z); c.heading += wrap(want - c.heading)*Math.min(1, dt*4); }
