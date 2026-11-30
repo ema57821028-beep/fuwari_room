@@ -379,7 +379,7 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     const c = { id, key: meta.key, name: meta.name || ('キャラ' + id), vrm:v, nodes, group:g, ring, ringHit, hipsRestY: nodes.hips.position.y,
       pos: new THREE.Vector3(), heading:0, mode:'idle', target:null, after:null, modeUntil:0, faceCamera:false, speed:0, walkPhase:Math.random()*6,
       hop:0, hopV:0, happyUntil:0, blinkAt:2 + Math.random()*2, nextIdea:3 + Math.random()*5, wearing: store.get('wearing:' + meta.key, 'default'),
-      origTex:new Map(), texCache:new Map(), bubble: makeBubble(), bubbleT:0, seat:null, poseData:null, poseActive:false, poseFloorOffset:0, faceW:{happy:0, relaxed:0, surprised:0, sad:0, angry:0}, props:[], selectedProp:null };
+      origTex:new Map(), texCache:new Map(), bubble: makeBubble(), bubbleT:0, seat:null, poseData:null, poseActive:false, poseFloorOffset:0, poseFloorTick:0, faceW:{happy:0, relaxed:0, surprised:0, sad:0, angry:0}, props:[], selectedProp:null };
     const spot = freeSpot(); c.pos.set(spot[0], 0, spot[1]); c.heading = Math.random()*Math.PI*2;
     chars.push(c); try { applyOutfit(c); } catch(e){ console.error(e); }
     return c;
@@ -1437,20 +1437,49 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     // Manual eye sliders take control during pose editing; restore camera tracking outside pose mode.
     if (c.vrm.lookAt) c.vrm.lookAt.target = posing ? null : camera;
     c.vrm.update(dt);
-    // Pose floor correction: measure the actually deformed/skinned avatar and
-    // offset the whole character so its lowest point rests on the room floor.
-    // This also removes unwanted hovering when a pose's hipsDrop is too large.
+    // Pose floor correction: Three.js r147's Box3 bounds do not follow
+    // SkinnedMesh bone deformation. Measure the deformed vertices themselves.
+    // This keeps the saved pose intact and moves only the character root.
     if (posing){
       try {
-        c.vrm.scene.updateWorldMatrix(true, true);
-        const floorBox = new THREE.Box3().setFromObject(c.vrm.scene, true);
-        if (Number.isFinite(floorBox.min.y) && floorBox.max.y > floorBox.min.y){
-          const localBottom = floorBox.min.y - c.group.position.y;
-          c.poseFloorOffset = THREE.MathUtils.clamp(-localBottom, -0.35, 1.25);
+        c.poseFloorTick = (c.poseFloorTick || 0) + 1;
+        if (c.poseFloorTick % 2 === 0 || !Number.isFinite(c.poseFloorOffset)){
+          c.vrm.scene.updateWorldMatrix(true, true);
+          let minY = Infinity;
+          const vtx = new THREE.Vector3();
+          c.vrm.scene.traverse(o => {
+            if (!o.isMesh || !o.visible || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+            const attr = o.geometry.attributes.position;
+            if (o.isSkinnedMesh && o.skeleton){
+              // boneTransform returns the current deformed vertex in mesh-local space.
+              for (let i = 0; i < attr.count; i++){
+                vtx.fromBufferAttribute(attr, i);
+                o.boneTransform(i, vtx);
+                vtx.applyMatrix4(o.matrixWorld);
+                if (vtx.y < minY) minY = vtx.y;
+              }
+            } else {
+              if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+              if (o.geometry.boundingBox){
+                const b = o.geometry.boundingBox;
+                for (const x of [b.min.x,b.max.x]) for (const y of [b.min.y,b.max.y]) for (const z of [b.min.z,b.max.z]){
+                  vtx.set(x,y,z).applyMatrix4(o.matrixWorld);
+                  if (vtx.y < minY) minY = vtx.y;
+                }
+              }
+            }
+          });
+          if (Number.isFinite(minY)){
+            // Floor plane is y=0. Apply the correction immediately, not one frame later.
+            c.poseFloorOffset = THREE.MathUtils.clamp(c.poseFloorOffset - minY, -0.75, 2.5);
+            c.group.position.y = c.pos.y + c.hop + c.poseFloorOffset;
+            c.vrm.scene.updateWorldMatrix(true, true);
+          }
         }
-      } catch(e) { /* Keep the last safe floor offset if precise bounds are unavailable. */ }
+      } catch(e) { /* Keep the last safe correction if a model lacks skin data. */ }
     } else {
       c.poseFloorOffset = 0;
+      c.poseFloorTick = 0;
     }
   }
   function frame(){
