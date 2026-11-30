@@ -417,7 +417,26 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     const ringHit = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.92, 56), ringHitMat); ringHit.rotation.x = -Math.PI/2; ringHit.position.y = 0.018; ringHit.visible = false; g.add(ringHit);
     if (v.lookAt) v.lookAt.target = camera;
     const id = ++charSeq;
-    const c = { id, key: meta.key, name: meta.name || ('キャラ' + id), vrm:v, nodes, group:g, ring, ringHit, hipsRestY: nodes.hips.position.y,
+    const tongueMeshes = [];
+    v.scene.traverse(o => {
+      if (!o.isMesh || !o.morphTargetInfluences) return;
+      const meshName = String(o.name || '');
+      if (!/tongue|lang|舌/i.test(meshName)) return;
+      const dict = o.morphTargetDictionary || {};
+      const names = Object.keys(dict);
+      const findIndex = wanted => {
+        const key = names.find(n => String(n).toLowerCase() === wanted.toLowerCase());
+        return key == null ? -1 : dict[key];
+      };
+      const indexes = [
+        findIndex('Tongue_Out'), findIndex('Tongue_Curl'),
+        findIndex('Tongue_Left'), findIndex('Tongue_Right'), findIndex('Tongue_Twist')
+      ];
+      // Some VRM0 importers replace target names with morphTarget0...; use the known five-target order.
+      if (indexes.every(i => i < 0) && o.morphTargetInfluences.length >= 5) indexes.splice(0, 5, 0, 1, 2, 3, 4);
+      tongueMeshes.push({mesh:o, indexes});
+    });
+    const c = { id, key: meta.key, name: meta.name || ('キャラ' + id), vrm:v, nodes, tongueMeshes, group:g, ring, ringHit, hipsRestY: nodes.hips.position.y,
       pos: new THREE.Vector3(), heading:0, mode:'idle', target:null, after:null, modeUntil:0, faceCamera:false, speed:0, walkPhase:Math.random()*6,
       hop:0, hopV:0, happyUntil:0, blinkAt:2 + Math.random()*2, nextIdea:3 + Math.random()*5, wearing: store.get('wearing:' + meta.key, 'default'),
       origTex:new Map(), texCache:new Map(), bubble: makeBubble(), bubbleT:0, seat:null, poseData:null, poseActive:false, poseFloorOffset:0, poseFloorTick:0, faceW:{happy:0, relaxed:0, surprised:0, sad:0, angry:0}, props:[], selectedProp:null };
@@ -820,8 +839,11 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
       {k:'vertical', label:'上下を見る', b:[['leftEye',0,1],['rightEye',0,1]], min:-18, max:18}
     ]},
     {key:'tongue', label:'舌', s:[
-      {k:'out', label:'舌の出し入れ', special:'tongueOut', min:0, max:100},
-      {k:'up', label:'舌の上下（丸める）', special:'tongueUp', min:0, max:100}
+      {k:'out', label:'舌を出す', special:'tongueOut', min:0, max:100},
+      {k:'curl', label:'舌を丸める', special:'tongueCurl', min:0, max:100},
+      {k:'left', label:'舌を左へ', special:'tongueLeft', min:0, max:100},
+      {k:'right', label:'舌を右へ', special:'tongueRight', min:0, max:100},
+      {k:'twist', label:'舌をひねる', special:'tongueTwist', min:0, max:100}
     ]}
   ];
   const SHAPES = {
@@ -844,7 +866,7 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   const FACES = [['neutral','ふつう'],['happy','笑顔'],['relaxed','にっこり'],['surprised','おどろき'],['sad','かなしい'],['angry','おこる']];
   const BASE = {'rArm.up':-72, 'lArm.up':-72, 'rElbow.bend':8, 'lElbow.bend':8};
   const partByKey = Object.fromEntries(POSE_PARTS.map(p => [p.key, p]));
-  const makePoseState = () => ({bones:{}, values:{}, hands:{left:'relax', right:'relax'}, hipsDrop:0, tongue:{out:0, up:0}, face:'neutral', faceAmount:100, basePosture:'standing', postureDrop:0, initialized:false});
+  const makePoseState = () => ({bones:{}, values:{}, hands:{left:'relax', right:'relax'}, hipsDrop:0, tongue:{out:0, curl:0, left:0, right:0, twist:0}, face:'neutral', faceAmount:100, basePosture:'standing', postureDrop:0, initialized:false});
   const fallbackPose = makePoseState();
   function poseStateFor(c=sel){ if (!c) return fallbackPose; if (!c.poseData) c.poseData = makePoseState(); return c.poseData; }
   const currentPose = () => poseStateFor(sel);
@@ -854,12 +876,15 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     v = Math.max(s.min, Math.min(s.max, +v || 0)); ps.values[part+'.'+k] = v;
     if (s.special === 'drop'){ ps.hipsDrop = v; return; }
     if (s.special === 'tongueOut'){ ps.tongue.out = v; return; }
-    if (s.special === 'tongueUp'){ ps.tongue.up = v; return; }
+    if (s.special === 'tongueCurl'){ ps.tongue.curl = v; return; }
+    if (s.special === 'tongueLeft'){ ps.tongue.left = v; return; }
+    if (s.special === 'tongueRight'){ ps.tongue.right = v; return; }
+    if (s.special === 'tongueTwist'){ ps.tongue.twist = v; return; }
     for (const [bone, axis, w] of (s.b || [])){ (ps.bones[bone] = ps.bones[bone] || [0,0,0])[axis] = v * w * (s.inv ? -1 : 1); }
   }
   const getVal = (p, k, ps=currentPose()) => ps.values[p+'.'+k] || 0;
   function resetPose(ps=currentPose()){
-    ps.bones = {}; ps.values = {}; ps.hipsDrop = 0; ps.tongue = {out:0, up:0}; ps.basePosture='standing'; ps.postureDrop=0;
+    ps.bones = {}; ps.values = {}; ps.hipsDrop = 0; ps.tongue = {out:0, curl:0, left:0, right:0, twist:0}; ps.basePosture='standing'; ps.postureDrop=0;
     for (const p of POSE_PARTS) for (const s of p.s) setVal(p.key, s.k, BASE[p.key+'.'+s.k] || 0, ps);
     ps.hands.left = ps.hands.right = 'relax';
     ps.initialized = true;
@@ -1432,20 +1457,43 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     if (d > 0.35){ return moveToward(c, dx, dz, Math.min(1, d/1.2 + 0.2), dt, false); }
     c.heading += wrap(leader.heading - c.heading)*Math.min(1, dt*3); return false;
   }
-  // Resolve the VRM0 custom tongue blend-shapes exposed by three-vrm's expression manager.
-  // Names are checked against the loaded model so other VRMs simply keep these controls inactive.
+  // Apply tongue controls to the selected character's own VRM data.
+  // Expression-manager names are used when available; direct mesh morphs cover imported custom meshes.
   function setTongueExpressions(c, ps, dt, active){
-    const em = c && c.vrm && c.vrm.expressionManager; if (!em) return;
-    if (!c.tongueWeights) c.tongueWeights = {out:0, up:0};
-    const target = active && ps && ps.tongue ? ps.tongue : {out:0, up:0};
+    if (!c || !c.vrm) return;
+    if (!c.tongueWeights) c.tongueWeights = {out:0, curl:0, left:0, right:0, twist:0};
+    const target = active && ps && ps.tongue
+      ? ps.tongue
+      : {out:0, curl:0, left:0, right:0, twist:0};
     const k = 1 - Math.pow(0.001, Math.min(0.05, Math.max(0, dt)));
-    c.tongueWeights.out += (target.out/100 - c.tongueWeights.out) * k;
-    c.tongueWeights.up += (target.up/100 - c.tongueWeights.up) * k;
-    const names = em.expressions ? (em.expressions instanceof Map ? [...em.expressions.keys()] : Object.keys(em.expressions)) : [];
-    const find = wanted => names.find(n => String(n).toLowerCase() === wanted.toLowerCase()) || wanted;
-    try { em.setValue(find('Tongue_Out'), c.tongueWeights.out); } catch(e){}
-    // This VRM has a Tongue_Curl shape; use it as a gentle upward curl control.
-    try { em.setValue(find('Tongue_Curl'), c.tongueWeights.up); } catch(e){}
+    for (const key of ['out','curl','left','right','twist']){
+      c.tongueWeights[key] += ((Number(target[key]) || 0)/100 - c.tongueWeights[key]) * k;
+    }
+    const em = c.vrm.expressionManager;
+    if (em){
+      const names = em.expressions ? (em.expressions instanceof Map ? [...em.expressions.keys()] : Object.keys(em.expressions)) : [];
+      const find = wanted => names.find(n => String(n).toLowerCase() === wanted.toLowerCase());
+      const pairs = [
+        ['out','Tongue_Out'], ['curl','Tongue_Curl'], ['left','Tongue_Left'],
+        ['right','Tongue_Right'], ['twist','Tongue_Twist']
+      ];
+      for (const [key, name] of pairs){
+        const actual = find(name);
+        if (actual != null){ try { em.setValue(actual, c.tongueWeights[key]); } catch(e){} }
+      }
+    }
+  }
+  function applyTongueMeshMorphs(c){
+    if (!c || !c.tongueMeshes || !c.tongueWeights) return;
+    const values = ['out','curl','left','right','twist'].map(k => c.tongueWeights[k] || 0);
+    for (const item of c.tongueMeshes){
+      for (let i=0;i<5;i++){
+        const index = item.indexes[i];
+        if (index >= 0 && index < item.mesh.morphTargetInfluences.length){
+          item.mesh.morphTargetInfluences[index] = values[i];
+        }
+      }
+    }
   }
 
   function animate(c, t, dt, moving, running){
@@ -1478,6 +1526,7 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     // Manual eye sliders take control during pose editing; restore camera tracking outside pose mode.
     if (c.vrm.lookAt) c.vrm.lookAt.target = posing ? null : camera;
     c.vrm.update(dt);
+    applyTongueMeshMorphs(c);
     // Pose floor correction: Three.js r147's Box3 bounds do not follow
     // SkinnedMesh bone deformation. Measure the deformed vertices themselves.
     // This keeps the saved pose intact and moves only the character root.
