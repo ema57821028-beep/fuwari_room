@@ -552,7 +552,7 @@ body.posing.collapsed .bar{bottom:44px}
     if (e.pointerId !== camId) return;
     const dx = e.clientX - last.x, dy = e.clientY - last.y; dragMoved += Math.abs(dx) + Math.abs(dy);
     yaw -= dx*0.007;
-    pitch = THREE.MathUtils.clamp(pitch + dy*0.004, 12*D, 60*D);          // camera stays above the characters' heads
+    pitch = THREE.MathUtils.clamp(pitch + dy*0.004, -5*D, 75*D);         // pose mode: allow low and high inspection angles
     last = {x:e.clientX, y:e.clientY};
   });
   const up = e => { pinch.delete(e.pointerId); if (pinch.size < 2) pinchD = 0;
@@ -1124,7 +1124,7 @@ body.posing.collapsed .bar{bottom:44px}
       // keep friends from standing inside each other
       if (c.mode !== 'sit') chars.forEach(o => { if (o === c || o.mode === 'sit') return; const dx = c.pos.x - o.pos.x, dz = c.pos.z - o.pos.z, d = Math.hypot(dx, dz);
         if (d > 0.001 && d < 0.55){ const push = (0.55 - d)*0.5; const nx = c.pos.x + dx/d*push, nz = c.pos.z + dz/d*push; if (inBounds(nx, nz) && !inObstacle(nx, nz)){ c.pos.x = nx; c.pos.z = nz; } } });
-      const faceTarget = c.faceTo && c.mode === 'idle' && t < c.modeUntil ? c.faceTo.pos : (c.faceCamera && c.mode === 'idle' && !(c === sel && canMove()) ? camera.position : null);
+      const faceTarget = !poseMode && c.faceTo && c.mode === 'idle' && t < c.modeUntil ? c.faceTo.pos : (!poseMode && c.faceCamera && c.mode === 'idle' && !(c === sel && canMove()) ? camera.position : null);
       if (faceTarget){ const want = Math.atan2(faceTarget.x - c.pos.x, faceTarget.z - c.pos.z); c.heading += wrap(want - c.heading)*Math.min(1, dt*4); }
       else if (c.faceTo && t >= c.modeUntil) c.faceTo = null;
       c.speed += ((moving ? (running ? 1.25 : 1) : 0) - c.speed)*Math.min(1, dt*6);
@@ -1161,7 +1161,7 @@ body.posing.collapsed .bar{bottom:44px}
       const want = new THREE.Vector3(look.x + Math.sin(yaw)*Math.cos(pitch)*dist, look.y + Math.sin(pitch)*dist, look.z + Math.cos(yaw)*Math.cos(pitch)*dist);
       if (place === 'street'){ const dir = want.clone().sub(look); const full = dir.length(); dir.normalize(); ray.set(look, dir); ray.far = full;
         const hit = ray.intersectObjects(occluders, false)[0]; if (hit) want.copy(look).addScaledVector(dir, Math.max(0.9, hit.distance - 0.3)); }
-      want.y = Math.max(want.y, c.pos.y + 1.7);
+      want.y = Math.max(want.y, 0.35); // keep camera above the floor, not locked above the character
       if (snapCam){ camPos.copy(want); snapCam = false; } else camPos.lerp(want, Math.min(1, dt*6));
       camera.position.copy(camPos); camera.lookAt(look);
       sun.position.set(c.pos.x + 4, 9, c.pos.z + 6); sun.target.position.set(c.pos.x, 0, c.pos.z);
