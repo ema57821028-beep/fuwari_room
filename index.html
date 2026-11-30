@@ -128,6 +128,7 @@ body.posing.collapsed .bar{bottom:44px}
     <button data-tab="parts" aria-pressed="true">パーツ</button>
     <button data-tab="poses" aria-pressed="false">ポーズ</button>
     <button data-tab="face" aria-pressed="false">表情</button>
+    <button data-tab="props" aria-pressed="false">小道具</button>
     <button data-tab="code" aria-pressed="false">コード</button>
   </div>
   <div class="body">
@@ -150,6 +151,19 @@ body.posing.collapsed .bar{bottom:44px}
       <div class="row" id="faceChips"></div>
       <div class="slider"><div class="top"><span>表情の強さ</span><span class="val" id="faceAmtVal">100%</span></div>
       <input type="range" id="faceAmt" min="0" max="100" value="100" aria-label="表情の強さ"></div>
+    </section>
+    <section class="sec" id="sec-props">
+      <p class="label">小道具ライブラリ</p>
+      <div class="row" id="propLibrary"></div>
+      <p class="label">取り付け先</p>
+      <div class="row" id="propAttach">
+        <button class="small" data-target="rightHand">右手</button><button class="small" data-target="leftHand">左手</button>
+        <button class="small" data-target="neck">首</button><button class="small" data-target="head">頭</button><button class="small" data-target="world">床に置く</button>
+      </div>
+      <p class="hint" id="propStatus">小道具を選んで取り付け先を選んでね。</p>
+      <p class="label">位置・角度・大きさ</p><div id="propAdjust"></div>
+      <div class="row"><button class="small" id="propRemove">選択中の小道具を外す</button><button class="small" id="propClear">このキャラの小道具を全部外す</button></div>
+      <p class="note">小道具は簡易3D形状で作成。手・首・頭に追従し、床置きにも対応するよ。</p>
     </section>
     <section class="sec" id="sec-code">
       <p class="label">ポーズをコードにして、ほかのページとやりとりできます</p>
@@ -348,7 +362,7 @@ body.posing.collapsed .bar{bottom:44px}
     const c = { id, key: meta.key, name: meta.name || ('キャラ' + id), vrm:v, nodes, group:g, ring, ringHit, hipsRestY: nodes.hips.position.y,
       pos: new THREE.Vector3(), heading:0, mode:'idle', target:null, after:null, modeUntil:0, faceCamera:false, speed:0, walkPhase:Math.random()*6,
       hop:0, hopV:0, happyUntil:0, blinkAt:2 + Math.random()*2, nextIdea:3 + Math.random()*5, wearing: store.get('wearing:' + meta.key, 'default'),
-      origTex:new Map(), texCache:new Map(), bubble: makeBubble(), bubbleT:0, seat:null, poseData:null, poseActive:false, faceW:{happy:0, relaxed:0, surprised:0, sad:0, angry:0} };
+      origTex:new Map(), texCache:new Map(), bubble: makeBubble(), bubbleT:0, seat:null, poseData:null, poseActive:false, faceW:{happy:0, relaxed:0, surprised:0, sad:0, angry:0}, props:[], selectedProp:null };
     const spot = freeSpot(); c.pos.set(spot[0], 0, spot[1]); c.heading = Math.random()*Math.PI*2;
     chars.push(c); try { applyOutfit(c); } catch(e){ console.error(e); }
     return c;
@@ -959,6 +973,78 @@ body.posing.collapsed .bar{bottom:44px}
   }
   poseBtn.onclick = () => { if (!poseMode) startPose(); else { setPoseMode(false); if (sel && sel.mode === 'sit') restore({v:{}}); } };
   resetPose(); setFace('neutral'); poseReady = true;
+
+  // ================= PROP LIBRARY =================
+  // Procedural, lightweight props; each prop is parented to a normalized humanoid bone or the character root.
+  const propLibrary = document.getElementById('propLibrary');
+  const propStatus = document.getElementById('propStatus');
+  const propAdjust = document.getElementById('propAdjust');
+  const PROP_DEFS = [
+    ['sausage','ソーセージ'],['whip','鞭'],['candle','ロウソク'],['collar','首輪'],['blindfold','目隠し'],['ribbon','リボン']
+  ];
+  const propMaterials = {
+    red:new THREE.MeshStandardMaterial({color:0xc83245,roughness:.55}), dark:new THREE.MeshStandardMaterial({color:0x28232b,roughness:.7}),
+    wax:new THREE.MeshStandardMaterial({color:0xf1d9a8,roughness:.8}), gold:new THREE.MeshStandardMaterial({color:0xc49a42,metalness:.55,roughness:.35}),
+    cloth:new THREE.MeshStandardMaterial({color:0x356acb,roughness:.75}), flame:new THREE.MeshBasicMaterial({color:0xffa52f})
+  };
+  function propMesh(kind){
+    const g=new THREE.Group(); let m;
+    const add=(geo,mat,x=0,y=0,z=0,rx=0,ry=0,rz=0)=>{m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.rotation.set(rx,ry,rz);m.castShadow=true;m.receiveShadow=true;g.add(m);return m;};
+    if(kind==='sausage'){
+      add(new THREE.CylinderGeometry(.055,.055,.48,16),propMaterials.red,0,0,0,0,0,Math.PI/2);
+      add(new THREE.SphereGeometry(.055,14,10),propMaterials.red,-.24,0,0); add(new THREE.SphereGeometry(.055,14,10),propMaterials.red,.24,0,0);
+      add(new THREE.ConeGeometry(.025,.06,10),propMaterials.gold,-.29,0,0,0,0,-Math.PI/2); add(new THREE.ConeGeometry(.025,.06,10),propMaterials.gold,.29,0,0,0,0,Math.PI/2);
+    } else if(kind==='whip'){
+      add(new THREE.CylinderGeometry(.025,.032,.34,12),propMaterials.dark,0,.02,0);
+      const pts=[new THREE.Vector3(0,.18,0),new THREE.Vector3(.04,.34,0),new THREE.Vector3(.12,.49,0),new THREE.Vector3(.22,.58,0),new THREE.Vector3(.34,.61,0)];
+      add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),24,.012,8,false),propMaterials.dark);
+      add(new THREE.SphereGeometry(.038,12,8),propMaterials.gold,0,-.16,0);
+    } else if(kind==='candle'){
+      add(new THREE.CylinderGeometry(.055,.06,.32,16),propMaterials.wax,0,0,0);
+      add(new THREE.CylinderGeometry(.006,.006,.055,8),propMaterials.dark,0,.19,0);
+      add(new THREE.SphereGeometry(.035,12,10),propMaterials.flame,0,.245,0); 
+    } else if(kind==='collar'){
+      add(new THREE.TorusGeometry(.16,.025,10,32),propMaterials.dark,0,0,0,Math.PI/2,0,0);
+      add(new THREE.SphereGeometry(.035,12,10),propMaterials.gold,0,-.16,.015);
+    } else if(kind==='blindfold'){
+      add(new THREE.BoxGeometry(.38,.105,.07),propMaterials.dark,0,0,.045);
+      add(new THREE.BoxGeometry(.12,.035,.025),propMaterials.gold,0,0,.085);
+    } else if(kind==='ribbon'){
+      add(new THREE.SphereGeometry(.075,12,10),propMaterials.gold,0,0,0);
+      add(new THREE.TorusGeometry(.105,.035,10,20,Math.PI*1.75),propMaterials.cloth,-.11,.02,0,0,0,Math.PI/2);
+      add(new THREE.TorusGeometry(.105,.035,10,20,Math.PI*1.75),propMaterials.cloth,.11,.02,0,0,Math.PI,Math.PI/2);
+      add(new THREE.ConeGeometry(.045,.22,4),propMaterials.cloth,-.07,-.15,0,0,0,Math.PI);
+      add(new THREE.ConeGeometry(.045,.22,4),propMaterials.cloth,.07,-.15,0,0,0,Math.PI);
+    }
+    g.userData.propKind=kind; return g;
+  }
+  function propTarget(c,key){ if(key==='world') return c.group; const bone={rightHand:'rightHand',leftHand:'leftHand',neck:'neck',head:'head'}[key]; return c.nodes[bone]||c.nodes.hips||c.group; }
+  function addProp(kind,target){
+    if(!sel) return; const c=sel, obj=propMesh(kind), parent=propTarget(c,target);
+    parent.add(obj); obj.position.set(0,0,0); obj.rotation.set(0,0,0);
+    if(target==='rightHand'||target==='leftHand'){obj.position.set(0,.045,.055);obj.rotation.set(Math.PI/2,0,Math.PI/2);}
+    if(target==='neck'){obj.position.set(0,.02,0);obj.scale.setScalar(.8);}
+    if(target==='head'){obj.position.set(0,.02,.09);obj.scale.setScalar(.9);}
+    if(target==='world'){obj.position.set(0,.12,0);obj.rotation.set(0,0,0);}
+    const rec={kind,target,obj,offset:obj.position.clone(),rotation:obj.rotation.clone(),scale:obj.scale.clone()}; c.props.push(rec); c.selectedProp=rec; renderPropAdjust();
+    propStatus.textContent=PROP_DEFS.find(x=>x[0]===kind)[1]+'を'+({rightHand:'右手',leftHand:'左手',neck:'首',head:'頭',world:'床'}[target])+'に追加したよ。';
+  }
+  function renderPropAdjust(){
+    propAdjust.innerHTML=''; if(!sel||!sel.selectedProp){propAdjust.textContent='小道具を選択すると調整できるよ。';return;}
+    const r=sel.selectedProp;
+    [['X位置','x',-.5,.5,.01],['Y位置','y',-.5,.5,.01],['Z位置','z',-.5,.5,.01],['大きさ','scale',.3,2,.05]].forEach(([label,key,min,max,step])=>{
+      const wrap=document.createElement('div');wrap.className='slider';const top=document.createElement('div');top.className='top';const l=document.createElement('span');l.textContent=label;const val=document.createElement('span');val.className='val';
+      const read=()=>key==='scale'?r.obj.scale.x:r.obj.position[key];val.textContent=read().toFixed(2);top.append(l,val);const input=document.createElement('input');input.type='range';input.min=min;input.max=max;input.step=step;input.value=read();input.oninput=()=>{const v=+input.value;if(key==='scale')r.obj.scale.setScalar(v);else r.obj.position[key]=v;val.textContent=v.toFixed(2);};wrap.append(top,input);propAdjust.appendChild(wrap);
+    });
+    [['X回転','x'],['Y回転','y'],['Z回転','z']].forEach(([label,key])=>{const wrap=document.createElement('div');wrap.className='slider';const top=document.createElement('div');top.className='top';const l=document.createElement('span');l.textContent=label;const val=document.createElement('span');val.className='val';val.textContent=Math.round(r.obj.rotation[key]*180/Math.PI)+'°';top.append(l,val);const input=document.createElement('input');input.type='range';input.min=-180;input.max=180;input.value=Math.round(r.obj.rotation[key]*180/Math.PI);input.oninput=()=>{r.obj.rotation[key]=+input.value*Math.PI/180;val.textContent=input.value+'°';};wrap.append(top,input);propAdjust.appendChild(wrap);});
+  }
+  PROP_DEFS.forEach(([key,label])=>{const b=document.createElement('button');b.className='small';b.textContent=label;b.onclick=()=>{propStatus.textContent=label+'を選択したよ。取り付け先を選んでね。';propLibrary.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));propLibrary.dataset.kind=key;};propLibrary.appendChild(b);});
+  document.querySelectorAll('#propAttach button').forEach(b=>b.onclick=()=>{const kind=propLibrary.dataset.kind;if(!kind){propStatus.textContent='先に小道具を選んでね。';return;}addProp(kind,b.dataset.target);});
+  document.getElementById('propRemove').onclick=()=>{if(!sel||!sel.selectedProp)return;const r=sel.selectedProp;r.obj.parent.remove(r.obj);sel.props=sel.props.filter(x=>x!==r);sel.selectedProp=sel.props.at(-1)||null;renderPropAdjust();};
+  document.getElementById('propClear').onclick=()=>{if(!sel)return;sel.props.forEach(r=>r.obj.parent.remove(r.obj));sel.props=[];sel.selectedProp=null;renderPropAdjust();propStatus.textContent='このキャラの小道具を外したよ。';};
+  // refresh the selected character's prop controls when switching characters
+  const _selectForProps=select;
+  select=function(c){_selectForProps(c);renderPropAdjust();};
 
   // ================= CHAT =================
   const chatRow = $('chatRow'), chatIn = $('chatIn'), chatGo = $('chatGo');
