@@ -1539,6 +1539,15 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
           const vtx = new THREE.Vector3();
           c.vrm.scene.traverse(o => {
             if (!o.isMesh || !o.visible || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+            // Hair must not determine the avatar's support height. Long hair can hang
+            // below a reclining body and otherwise lift the entire avatar off the bed.
+            // Check mesh, material and ancestor names because VRM exporters vary.
+            let labels = [o.name || ''];
+            let parent = o.parent;
+            while (parent && parent !== c.vrm.scene) { labels.push(parent.name || ''); parent = parent.parent; }
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            for (const mat of mats) if (mat) labels.push(mat.name || '');
+            if (/(hair|髪|ponytail|twin.?tail|side.?tail|bangs|fringe|ahoge|ツインテール|ポニーテール|前髪|後髪|サイドテール)/i.test(labels.join(' '))) return;
             const attr = o.geometry.attributes.position;
             if (o.isSkinnedMesh && o.skeleton){
               // boneTransform returns the current deformed vertex in mesh-local space.
