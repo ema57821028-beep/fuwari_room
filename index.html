@@ -803,7 +803,7 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   const FACES = [['neutral','ふつう'],['happy','笑顔'],['relaxed','にっこり'],['surprised','おどろき'],['sad','かなしい'],['angry','おこる']];
   const BASE = {'rArm.up':-72, 'lArm.up':-72, 'rElbow.bend':8, 'lElbow.bend':8};
   const partByKey = Object.fromEntries(POSE_PARTS.map(p => [p.key, p]));
-  const makePoseState = () => ({bones:{}, values:{}, hands:{left:'relax', right:'relax'}, hipsDrop:0, tongue:{out:0, up:0}, face:'neutral', faceAmount:100, initialized:false});
+  const makePoseState = () => ({bones:{}, values:{}, hands:{left:'relax', right:'relax'}, hipsDrop:0, tongue:{out:0, up:0}, face:'neutral', faceAmount:100, basePosture:'standing', postureDrop:0, initialized:false});
   const fallbackPose = makePoseState();
   function poseStateFor(c=sel){ if (!c) return fallbackPose; if (!c.poseData) c.poseData = makePoseState(); return c.poseData; }
   const currentPose = () => poseStateFor(sel);
@@ -818,14 +818,15 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   }
   const getVal = (p, k, ps=currentPose()) => ps.values[p+'.'+k] || 0;
   function resetPose(ps=currentPose()){
-    ps.bones = {}; ps.values = {}; ps.hipsDrop = 0; ps.tongue = {out:0, up:0};
+    ps.bones = {}; ps.values = {}; ps.hipsDrop = 0; ps.tongue = {out:0, up:0}; ps.basePosture='standing'; ps.postureDrop=0;
     for (const p of POSE_PARTS) for (const s of p.s) setVal(p.key, s.k, BASE[p.key+'.'+s.k] || 0, ps);
     ps.hands.left = ps.hands.right = 'relax';
     ps.initialized = true;
   }
-  function snapshot(ps=currentPose()){ return {v:{...ps.values}, hands:{...ps.hands}, tongue:{...ps.tongue}, face:ps.face}; }
+  function snapshot(ps=currentPose()){ return {v:{...ps.values}, hands:{...ps.hands}, tongue:{...ps.tongue}, face:ps.face, basePosture:ps.basePosture || 'standing'}; }
   function restore(snap, ps=currentPose()){
     resetPose(ps);
+    if (snap.basePosture) applyBasePosture(snap.basePosture, ps);
     for (const key in (snap.v||{})){ const [p,k] = key.split('.'); setVal(p, k, snap.v[key], ps); }
     if (snap.hands){ if (SHAPES[snap.hands.left]) ps.hands.left = snap.hands.left; if (SHAPES[snap.hands.right]) ps.hands.right = snap.hands.right; }
     setFace(FACES.some(f => f[0] === snap.face) ? snap.face : 'neutral', ps); renderSliders();
@@ -848,6 +849,8 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   function editTargets(t, ps= currentPose()){
     const T = {};
     for (const b in ps.bones) T[b] = ps.bones[b].slice();
+    if (ps.basePosture === 'prone') T.hips = [90, 0, 0];
+    else if (ps.basePosture === 'supine') T.hips = [-90, 0, 0];
     Object.assign(T, fingerTargets('left', ps.hands.left), fingerTargets('right', ps.hands.right));
     (T.chest = T.chest || [0,0,0])[0] += Math.sin(t*1.6)*1.0;
     if (ps.hipsDrop > 0){
@@ -908,6 +911,29 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   const stoolTop = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 20), lam(0xb07a4f)); stoolTop.position.y = 0.39; stool.add(stoolTop);
   for (let i=0;i<3;i++){ const a = i/3*Math.PI*2, leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.38, 6), lam(0x8a5a3b)); leg.position.set(Math.cos(a)*0.15, 0.19, Math.sin(a)*0.15); stool.add(leg); }
   stool.traverse(o => { o.castShadow = true; }); stool.visible = false; scene.add(stool);
+  // Base posture selector: establish a whole-body starting pose before fine posing.
+  function applyBasePosture(kind, ps=currentPose()){
+    resetPose(ps); ps.basePosture = kind; ps.postureDrop = 0;
+    if (kind === 'sitting'){
+      ps.postureDrop = 0.22;
+      [['rLeg','front',72],['lLeg','front',72],['rKnee','bend',105],['lKnee','bend',105],['rArm','up',-72],['lArm','up',-72],['rElbow','bend',35],['lElbow','bend',35]].forEach(([p,k,v])=>setVal(p,k,v,ps));
+    } else if (kind === 'prone' || kind === 'supine'){
+      ps.postureDrop = 0.48;
+      // Arms and legs are placed in a relaxed horizontal starting arrangement.
+      [['rArm','up',-18],['lArm','up',-18],['rArm','front',12],['lArm','front',12],['rElbow','bend',12],['lElbow','bend',12],['rLeg','front',-5],['lLeg','front',-5],['rKnee','bend',8],['lKnee','bend',8]].forEach(([p,k,v])=>setVal(p,k,v,ps));
+      if (kind === 'supine') { setVal('head','nod',-8,ps); }
+      else { setVal('head','nod',12,ps); }
+    }
+    ps.initialized = true;
+    if (sel) { sel.poseActive = true; sel.target=null; sel.after=null; sel.mode='idle'; }
+    if (typeof renderSliders === 'function') renderSliders();
+    say(({standing:'立位を基準にしたよ',sitting:'座位を基準にしたよ',prone:'うつ伏せを基準にしたよ',supine:'仰向けを基準にしたよ'})[kind] || '基本姿勢を変更したよ');
+  }
+  const postureWrap = document.createElement('div'); postureWrap.className='posture-selector';
+  postureWrap.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;padding:8px;border:1px solid rgba(255,255,255,.16);border-radius:12px;background:rgba(255,255,255,.06)';
+  const postureTitle=document.createElement('div'); postureTitle.textContent='基本姿勢（最初に選択）'; postureTitle.style.cssText='width:100%;font-size:12px;opacity:.8'; postureWrap.appendChild(postureTitle);
+  [['standing','立位'],['sitting','座位'],['prone','うつ伏せ'],['supine','仰向け']].forEach(([key,label])=>{ const b=document.createElement('button'); b.type='button'; b.textContent=label; b.className='small'; b.onclick=()=>applyBasePosture(key); postureWrap.appendChild(b); });
+  presetChips.parentElement.insertBefore(postureWrap, presetChips);
   PRESETS.forEach(pr => { const b = document.createElement('button'); b.textContent = pr.label;
     b.onclick = () => {
       restore({v:pr.v, hands:pr.hands, face:pr.face}); const c = sel;
@@ -1394,7 +1420,8 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     for (const n in N){ const b = N[n], q = T[n] || [0,0,0];
       b.rotation.x += (-q[0]*D - b.rotation.x)*k; b.rotation.y += (q[1]*D - b.rotation.y)*k; b.rotation.z += (-q[2]*D - b.rotation.z)*k; }
     const drop = (posing || c.mode === 'sit') ? legDropOf(N) : -(T._bob || 0);
-    N.hips.position.y += (c.hipsRestY - drop - N.hips.position.y)*k;
+    const postureDrop = posing ? (ps.postureDrop || 0) : 0;
+    N.hips.position.y += (c.hipsRestY - drop - postureDrop - N.hips.position.y)*k;
     const em = c.vrm.expressionManager;
     if (em){
       if (posing){ for (const f in c.faceW){ c.faceW[f] += ((ps.face === f ? ps.faceAmount/100 : 0) - c.faceW[f])*0.15; em.setValue(f, c.faceW[f]); } }
