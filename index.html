@@ -326,7 +326,7 @@ body.posing.collapsed .bar{bottom:44px}
     if (!('DecompressionStream' in window)) throw new Error('nodecomp');
     return await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }
   const loader = new THREE.GLTFLoader(); loader.register(p => new THREE_VRM.VRMLoaderPlugin(p));
-  const BONES = (function(){ const n = ['hips','spine','chest','upperChest','neck','head','leftUpperArm','rightUpperArm','leftLowerArm','rightLowerArm','leftHand','rightHand','leftUpperLeg','rightUpperLeg','leftLowerLeg','rightLowerLeg','leftFoot','rightFoot'];
+  const BONES = (function(){ const n = ['hips','spine','chest','upperChest','neck','head','leftToes','rightToes','leftEye','rightEye','leftUpperArm','rightUpperArm','leftLowerArm','rightLowerArm','leftHand','rightHand','leftUpperLeg','rightUpperLeg','leftLowerLeg','rightLowerLeg','leftFoot','rightFoot'];
     for (const sd of ['left','right']) for (const f of ['Thumb','Index','Middle','Ring','Little']) for (const j of (f === 'Thumb' ? ['Metacarpal','Proximal','Distal'] : ['Proximal','Intermediate','Distal'])) n.push(sd+f+j); return n; })();
   const MAX_CHARS = 4;
   const chars = []; let sel = null, charSeq = 0;
@@ -577,7 +577,9 @@ body.posing.collapsed .bar{bottom:44px}
       const touched = findCharacterAt(e.clientX, e.clientY);
       if (touched){
         if (touched !== sel) select(touched);
-        bodyDrag = {id:e.pointerId, c:touched, startPointerX:e.clientX, startPointerY:e.clientY,
+        const gp = groundPointFromScreen(e.clientX, e.clientY);
+        bodyDrag = {id:e.pointerId, c:touched, lastX:e.clientX, lastY:e.clientY,
+          offsetX:gp ? touched.pos.x-gp.x : 0, offsetZ:gp ? touched.pos.z-gp.z : 0,
           startX:touched.pos.x, startZ:touched.pos.z};
         camId = null; dragMoved = 99;
         try { renderer.domElement.setPointerCapture(e.pointerId); } catch(_){ }
@@ -596,22 +598,20 @@ body.posing.collapsed .bar{bottom:44px}
       e.preventDefault(); return;
     }
     if (bodyDrag && e.pointerId === bodyDrag.id){
-      // Progressive touch sensitivity: short drags stay precise; longer drags
-      // progressively increase the character's travel distance.
-      const dx = e.clientX - bodyDrag.startPointerX;
-      const dy = e.clientY - bodyDrag.startPointerY;
-      const pointerLen = Math.hypot(dx, dy);
-      const baseScale = Math.max(0.0012, dist * 0.0010);
-      const gain = 0.30 + Math.min(pointerLen / 110, 2.4) * 0.70;
-      const scale = baseScale * gain;
-      const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-      const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-      const c = bodyDrag.c;
-      const nx = bodyDrag.startX + right.x * dx * scale + forward.x * (-dy) * scale;
-      const nz = bodyDrag.startZ + right.z * dx * scale + forward.z * (-dy) * scale;
-      // In pose mode, allow close contact and overlap; retain room boundaries.
-      if (inBounds(nx, nz) && (poseMode || !inObstacle(nx, nz))){ c.pos.x = nx; c.pos.z = nz; }
-      snapCam = false; e.preventDefault(); return;
+      const gp = groundPointFromScreen(e.clientX, e.clientY);
+      if (gp){
+        const c = bodyDrag.c, nx = gp.x + bodyDrag.offsetX, nz = gp.z + bodyDrag.offsetZ;
+        // In pose mode, allow characters to be placed through furniture collision zones
+        // so close-contact compositions are not blocked. Keep only the room boundary.
+        if (inBounds(nx, nz) && (poseMode || !inObstacle(nx, nz))){ c.pos.x = nx; c.pos.z = nz; }
+      } else {
+        // Fallback for very low camera angles where the touch ray does not meet the floor.
+        const dx = e.clientX-bodyDrag.lastX, dy = e.clientY-bodyDrag.lastY;
+        const scale = Math.max(0.002, dist*0.0018), right = new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)), forward = new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+        const c = bodyDrag.c, nx = c.pos.x + right.x*dx*scale + forward.x*(-dy)*scale, nz = c.pos.z + right.z*dx*scale + forward.z*(-dy)*scale;
+        if (inBounds(nx,nz) && (poseMode || !inObstacle(nx,nz))){ c.pos.x=nx; c.pos.z=nz; }
+      }
+      bodyDrag.lastX=e.clientX; bodyDrag.lastY=e.clientY; snapCam=false; e.preventDefault(); return;
     }
     if (e.pointerId === moveId){ let dx = e.clientX - moveO.x, dy = e.clientY - moveO.y, L = Math.hypot(dx,dy), M = 48; if (L > M){ dx *= M/L; dy *= M/L; }
       mv = {x:dx/M, y:dy/M}; knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`; return; }
@@ -713,7 +713,30 @@ body.posing.collapsed .bar{bottom:44px}
       {k:'front', label:'後ろ ↔ 前に上げる', b:[['leftUpperLeg',0,-1]], min:-30, max:110},
       {k:'open', label:'横に開く', b:[['leftUpperLeg',2,1]], min:-10, max:60},
       {k:'twist', label:'つま先の向き', b:[['leftUpperLeg',1,-1]], min:-45, max:45}]},
-    {key:'lKnee', label:'左ひざ', s:[{k:'bend', label:'ひざを曲げる', b:[['leftLowerLeg',0,1]], min:0, max:140}]}
+    {key:'lKnee', label:'左ひざ', s:[{k:'bend', label:'ひざを曲げる', b:[['leftLowerLeg',0,1]], min:0, max:140}]},
+    {key:'back', label:'背中', s:[
+      {k:'arch', label:'反らす ↔ 丸める', b:[['spine',0,0.65],['chest',0,0.35],['upperChest',0,0.2]], min:-35, max:35},
+      {k:'chestLift', label:'胸を張る ↔ 力を抜く', b:[['chest',0,-0.55],['upperChest',0,-0.75]], min:-25, max:25},
+      {k:'side', label:'左右にしならせる', b:[['spine',2,0.65],['chest',2,0.35]], min:-25, max:25}
+    ]},
+    {key:'rAnkle', label:'右足首', s:[
+      {k:'bend', label:'つま先を上げる ↔ 伸ばす', b:[['rightFoot',0,1]], min:-45, max:45},
+      {k:'tilt', label:'足首を内外に傾ける', b:[['rightFoot',2,1]], min:-25, max:25},
+      {k:'toe', label:'つま先を曲げる', b:[['rightToes',0,1]], min:-35, max:55}
+    ]},
+    {key:'lAnkle', label:'左足首', s:[
+      {k:'bend', label:'つま先を上げる ↔ 伸ばす', b:[['leftFoot',0,1]], min:-45, max:45},
+      {k:'tilt', label:'足首を内外に傾ける', b:[['leftFoot',2,1]], min:-25, max:25},
+      {k:'toe', label:'つま先を曲げる', b:[['leftToes',0,1]], min:-35, max:55}
+    ]},
+    {key:'eyes', label:'瞳・視線', s:[
+      {k:'horizontal', label:'左右を見る', b:[['leftEye',1,1],['rightEye',1,1]], min:-25, max:25},
+      {k:'vertical', label:'上下を見る', b:[['leftEye',0,1],['rightEye',0,1]], min:-18, max:18}
+    ]},
+    {key:'tongue', label:'舌', s:[
+      {k:'out', label:'舌の出し入れ', special:'tongueOut', min:0, max:100},
+      {k:'up', label:'舌の上下（丸める）', special:'tongueUp', min:0, max:100}
+    ]}
   ];
   const SHAPES = {
     relax:{label:'ゆるく', c:[15,15,18,20,22]}, open:{label:'パー', c:[0,0,0,0,0]},
@@ -735,7 +758,7 @@ body.posing.collapsed .bar{bottom:44px}
   const FACES = [['neutral','ふつう'],['happy','笑顔'],['relaxed','にっこり'],['surprised','おどろき'],['sad','かなしい'],['angry','おこる']];
   const BASE = {'rArm.up':-72, 'lArm.up':-72, 'rElbow.bend':8, 'lElbow.bend':8};
   const partByKey = Object.fromEntries(POSE_PARTS.map(p => [p.key, p]));
-  const makePoseState = () => ({bones:{}, values:{}, hands:{left:'relax', right:'relax'}, hipsDrop:0, face:'neutral', faceAmount:100, initialized:false});
+  const makePoseState = () => ({bones:{}, values:{}, hands:{left:'relax', right:'relax'}, hipsDrop:0, tongue:{out:0, up:0}, face:'neutral', faceAmount:100, initialized:false});
   const fallbackPose = makePoseState();
   function poseStateFor(c=sel){ if (!c) return fallbackPose; if (!c.poseData) c.poseData = makePoseState(); return c.poseData; }
   const currentPose = () => poseStateFor(sel);
@@ -744,16 +767,18 @@ body.posing.collapsed .bar{bottom:44px}
     const p = partByKey[part]; if (!p) return; const s = p.s.find(x => x.k === k); if (!s) return;
     v = Math.max(s.min, Math.min(s.max, +v || 0)); ps.values[part+'.'+k] = v;
     if (s.special === 'drop'){ ps.hipsDrop = v; return; }
-    for (const [bone, axis, w] of s.b){ (ps.bones[bone] = ps.bones[bone] || [0,0,0])[axis] = v * w * (s.inv ? -1 : 1); }
+    if (s.special === 'tongueOut'){ ps.tongue.out = v; return; }
+    if (s.special === 'tongueUp'){ ps.tongue.up = v; return; }
+    for (const [bone, axis, w] of (s.b || [])){ (ps.bones[bone] = ps.bones[bone] || [0,0,0])[axis] = v * w * (s.inv ? -1 : 1); }
   }
   const getVal = (p, k, ps=currentPose()) => ps.values[p+'.'+k] || 0;
   function resetPose(ps=currentPose()){
-    ps.bones = {}; ps.values = {}; ps.hipsDrop = 0;
+    ps.bones = {}; ps.values = {}; ps.hipsDrop = 0; ps.tongue = {out:0, up:0};
     for (const p of POSE_PARTS) for (const s of p.s) setVal(p.key, s.k, BASE[p.key+'.'+s.k] || 0, ps);
     ps.hands.left = ps.hands.right = 'relax';
     ps.initialized = true;
   }
-  function snapshot(ps=currentPose()){ return {v:{...ps.values}, hands:{...ps.hands}, face:ps.face}; }
+  function snapshot(ps=currentPose()){ return {v:{...ps.values}, hands:{...ps.hands}, tongue:{...ps.tongue}, face:ps.face}; }
   function restore(snap, ps=currentPose()){
     resetPose(ps);
     for (const key in (snap.v||{})){ const [p,k] = key.split('.'); setVal(p, k, snap.v[key], ps); }
@@ -809,9 +834,9 @@ body.posing.collapsed .bar{bottom:44px}
       const top = document.createElement('div'); top.className = 'top';
       const l = document.createElement('span'); l.textContent = s.label;
       const val = document.createElement('span'); val.className = 'val';
-      const unit = s.special === 'drop' ? '' : '°'; val.textContent = Math.round(getVal(p.key, s.k, ps)) + unit;
+      const unit = s.special === 'drop' ? '' : (s.special && s.special.startsWith('tongue') ? '%' : '°'); val.textContent = Math.round(getVal(p.key, s.k, ps)) + unit;
       top.append(l, val);
-      const r = document.createElement('input'); r.type = 'range'; r.min = s.min; r.max = s.max; r.step = 1; r.value = getVal(p.key, s.k, ps);
+      const r = document.createElement('input'); r.type = 'range'; r.min = s.min; r.max = s.max; r.step = s.special && s.special.startsWith('tongue') ? 1 : 1; r.value = getVal(p.key, s.k, ps);
       r.setAttribute('aria-label', p.label + ' ' + s.label);
       r.oninput = () => { setVal(p.key, s.k, +r.value); val.textContent = r.value + unit; };
       wrap.append(top, r); slidersEl.appendChild(wrap);
@@ -1189,6 +1214,22 @@ body.posing.collapsed .bar{bottom:44px}
     if (d > 0.35){ return moveToward(c, dx, dz, Math.min(1, d/1.2 + 0.2), dt, false); }
     c.heading += wrap(leader.heading - c.heading)*Math.min(1, dt*3); return false;
   }
+  // Resolve the VRM0 custom tongue blend-shapes exposed by three-vrm's expression manager.
+  // Names are checked against the loaded model so other VRMs simply keep these controls inactive.
+  function setTongueExpressions(c, ps, dt, active){
+    const em = c && c.vrm && c.vrm.expressionManager; if (!em) return;
+    if (!c.tongueWeights) c.tongueWeights = {out:0, up:0};
+    const target = active && ps && ps.tongue ? ps.tongue : {out:0, up:0};
+    const k = 1 - Math.pow(0.001, Math.min(0.05, Math.max(0, dt)));
+    c.tongueWeights.out += (target.out/100 - c.tongueWeights.out) * k;
+    c.tongueWeights.up += (target.up/100 - c.tongueWeights.up) * k;
+    const names = em.expressions ? (em.expressions instanceof Map ? [...em.expressions.keys()] : Object.keys(em.expressions)) : [];
+    const find = wanted => names.find(n => String(n).toLowerCase() === wanted.toLowerCase()) || wanted;
+    try { em.setValue(find('Tongue_Out'), c.tongueWeights.out); } catch(e){}
+    // This VRM has a Tongue_Curl shape; use it as a gentle upward curl control.
+    try { em.setValue(find('Tongue_Curl'), c.tongueWeights.up); } catch(e){}
+  }
+
   function animate(c, t, dt, moving, running){
     if (c.anim){ runAnim(c, dt); c.vrm.update(dt); return; }
     const N = c.nodes, posing = poseMode && c.poseActive;
@@ -1211,6 +1252,9 @@ body.posing.collapsed .bar{bottom:44px}
       let bl = 0; if (t > c.blinkAt){ const d = t - c.blinkAt; bl = d < 0.08 ? d/0.08 : d < 0.16 ? 1-(d-0.08)/0.08 : 0; if (d >= 0.16) c.blinkAt = t + 2 + Math.random()*3; }
       em.setValue('blink', bl*(1 - Math.min(1, c.faceW.happy + c.faceW.relaxed)*0.9));
     }
+    setTongueExpressions(c, ps, dt, posing);
+    // Manual eye sliders take control during pose editing; restore camera tracking outside pose mode.
+    if (c.vrm.lookAt) c.vrm.lookAt.target = posing ? null : camera;
     c.vrm.update(dt);
   }
   function frame(){
