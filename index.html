@@ -58,15 +58,19 @@ button.primary{background:var(--accent);color:#fff}
 .item .nm{flex:1;font-weight:700;font-size:15px}
 .item .pr{color:var(--soft);font-size:13px;font-weight:700;margin-right:4px}
 .item button{padding:8px 14px;font-size:13px}
-.sheet{position:fixed;left:0;right:0;bottom:0;height:48vh;display:flex;flex-direction:column;background:var(--card);
-  border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}
+.sheet{position:fixed;z-index:30;left:4vw;top:12vh;width:min(92vw,480px);height:min(68vh,680px);display:flex;flex-direction:column;
+  background:color-mix(in srgb,var(--card) 75%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border:1px solid color-mix(in srgb,var(--chip-ink) 22%,transparent);border-radius:18px;box-shadow:0 12px 36px #0003;
+  padding-bottom:env(safe-area-inset-bottom,0px);overflow:hidden;touch-action:pan-y}
 .sheet[hidden]{display:none}
-.sheet.collapsed{height:auto}
+.sheet.collapsed{height:auto;width:min(230px,75vw)}
 .sheet.collapsed .tabs,.sheet.collapsed .body{display:none}
-.sheetToggle{display:block;margin:6px auto 2px;font-size:12px;padding:6px 14px}
-.sheet .tabs{display:flex;gap:4px;padding:6px 10px;border-bottom:1px solid var(--line)}
-.sheet .tabs button{flex:1;padding:8px 6px;font-size:14px}
-.sheet .body{overflow-y:auto;padding:10px 12px 14px;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+.sheetHead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px 2px;cursor:move;touch-action:none;user-select:none}
+.sheetToggle{display:block;flex:1;text-align:left;margin:0;font-size:12px;padding:9px 12px;background:transparent}
+.sheetHide{font-size:13px;padding:8px 12px;min-width:38px}
+.sheetShow{position:fixed;z-index:31;left:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));border-radius:22px;padding:10px 16px;background:color-mix(in srgb,var(--card) 75%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 4px 18px #0003}
+.sheetShow[hidden]{display:none}
+.sheet .tabs{display:flex;gap:4px;padding:6px 10px;border-bottom:1px solid var(--line);background:transparent}
 .sec{display:none}.sec.on{display:block}
 .row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .row button{padding:8px 13px;font-size:14px}
@@ -126,7 +130,10 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   <input type="file" id="modelFile" accept=".vrm" hidden>
 </div>
 <div class="sheet" id="sheet" hidden>
-  <button class="sheetToggle" id="sheetToggle" aria-expanded="true">▼ パネルをしまう</button>
+  <div class="sheetHead" id="sheetHead">
+    <button class="sheetToggle" id="sheetToggle" aria-expanded="true">⠿ ポーズパネル</button>
+    <button class="sheetHide" id="sheetHide" type="button" aria-label="パネルを隠す">✕</button>
+  </div>
   <div class="tabs">
     <button data-tab="parts" aria-pressed="true">パーツ</button>
     <button data-tab="poses" aria-pressed="false">ポーズ</button>
@@ -195,6 +202,7 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     <div style="display:flex;justify-content:flex-end;margin-top:12px"><button id="motionClose">とじる</button></div>
   </div>
 </div>
+<button id="sheetShow" class="sheetShow" type="button" hidden>ポーズパネルを表示</button>
 <input type="file" id="vrmaFile" accept=".vrma,.glb" multiple hidden>
 <div class="fade" id="fade"></div>
 <div class="status" id="status">準備しています…</div>
@@ -959,7 +967,7 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   });
 
   function setPoseMode(on){
-    poseMode = on; sheet.hidden = !on; poseBtn.setAttribute('aria-pressed', on);
+    poseMode = on; sheet.hidden = !on; sheetShow.hidden = true; poseBtn.setAttribute('aria-pressed', on);
     poseBtn.textContent = on ? 'ポーズをおわる' : 'ポーズ';
     if (on){ if (sel){ const ps = poseStateFor(sel); if (!ps.initialized) resetPose(ps); sel.poseActive = true; }
       mv = {x:0,y:0}; moveId = null; stick.style.display = 'none'; renderSliders(); renderSaved(); }
@@ -978,11 +986,33 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   }
   addEventListener('resize', () => setTimeout(updateViewOffset, 50));
   const sheetToggle = document.getElementById('sheetToggle');
+  const sheetHead = document.getElementById('sheetHead');
+  const sheetHide = document.getElementById('sheetHide');
+  const sheetShow = document.getElementById('sheetShow');
+  let sheetDrag = null, sheetDragged = false, suppressSheetClick = false;
   function setCollapsed(cl){
     sheet.classList.toggle('collapsed', cl); document.body.classList.toggle('collapsed', cl);
-    sheetToggle.textContent = cl ? '▲ パネルを開く' : '▼ パネルをしまう'; sheetToggle.setAttribute('aria-expanded', !cl); updateViewOffset();
+    sheetToggle.textContent = cl ? '▼ ポーズパネルを開く' : '⠿ ポーズパネル（ドラッグで移動）'; sheetToggle.setAttribute('aria-expanded', !cl); updateViewOffset();
   }
-  sheetToggle.onclick = () => setCollapsed(!sheet.classList.contains('collapsed'));
+  sheetToggle.onclick = () => { if (suppressSheetClick){ suppressSheetClick=false; return; } setCollapsed(!sheet.classList.contains('collapsed')); };
+  sheetHide.onclick = () => { sheet.hidden = true; sheetShow.hidden = false; };
+  sheetShow.onclick = () => { sheet.hidden = false; sheetShow.hidden = true; };
+  sheetHead.addEventListener('pointerdown', e => {
+    if (e.target === sheetHide) return;
+    sheetDrag = {id:e.pointerId,x:e.clientX,y:e.clientY,left:sheet.offsetLeft,top:sheet.offsetTop}; sheetDragged=false;
+    try{sheetHead.setPointerCapture(e.pointerId);}catch(_){}
+  });
+  sheetHead.addEventListener('pointermove', e => {
+    if (!sheetDrag || e.pointerId !== sheetDrag.id) return;
+    const dx=e.clientX-sheetDrag.x, dy=e.clientY-sheetDrag.y;
+    if (Math.abs(dx)+Math.abs(dy)>5) sheetDragged=true;
+    if (!sheetDragged) return;
+    const maxL=Math.max(0,innerWidth-sheet.offsetWidth), maxT=Math.max(0,innerHeight-sheet.offsetHeight);
+    sheet.style.left=Math.max(0,Math.min(maxL,sheetDrag.left+dx))+'px'; sheet.style.top=Math.max(0,Math.min(maxT,sheetDrag.top+dy))+'px';
+    sheet.style.right='auto'; sheet.style.bottom='auto';
+  });
+  function endSheetDrag(e){ if(sheetDrag && e.pointerId===sheetDrag.id){ if(sheetDragged){suppressSheetClick=true;setTimeout(()=>suppressSheetClick=false,250);} sheetDrag=null; } }
+  sheetHead.addEventListener('pointerup',endSheetDrag); sheetHead.addEventListener('pointercancel',endSheetDrag);
   function startPose(){
     const c = sel; if (!c) return; stopAnim(c); c.target = null; c.after = null;
     setPoseMode(true); setCollapsed(false);
