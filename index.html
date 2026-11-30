@@ -342,7 +342,7 @@ body.posing.collapsed .bar{bottom:44px}
     const c = { id, key: meta.key, name: meta.name || ('キャラ' + id), vrm:v, nodes, group:g, ring, hipsRestY: nodes.hips.position.y,
       pos: new THREE.Vector3(), heading:0, mode:'idle', target:null, after:null, modeUntil:0, faceCamera:false, speed:0, walkPhase:Math.random()*6,
       hop:0, hopV:0, happyUntil:0, blinkAt:2 + Math.random()*2, nextIdea:3 + Math.random()*5, wearing: store.get('wearing:' + meta.key, 'default'),
-      origTex:new Map(), texCache:new Map(), bubble: makeBubble(), bubbleT:0, seat:null, faceW:{happy:0, relaxed:0, surprised:0, sad:0, angry:0} };
+      origTex:new Map(), texCache:new Map(), bubble: makeBubble(), bubbleT:0, seat:null, poseData:null, poseActive:false, faceW:{happy:0, relaxed:0, surprised:0, sad:0, angry:0} };
     const spot = freeSpot(); c.pos.set(spot[0], 0, spot[1]); c.heading = Math.random()*Math.PI*2;
     chars.push(c); try { applyOutfit(c); } catch(e){ console.error(e); }
     return c;
@@ -354,7 +354,17 @@ body.posing.collapsed .bar{bottom:44px}
     if (sel === c) select(chars[0] || null);
   }
   function select(c){
-    sel = c; chars.forEach(x => { x.ring.visible = x === c && chars.length > 1; });
+    sel = c;
+    if (c && poseReady){
+      const ps = poseStateFor(c);
+      if (!ps.initialized) resetPose(ps);
+      if (poseMode){
+        c.poseActive = true; stopAnim(c);
+        if (c.mode !== 'sit') c.mode = 'idle';
+        c.target = null; c.after = null;
+      }
+    }
+    chars.forEach(x => { x.ring.visible = x === c && chars.length > 1; });
     $('selName').textContent = c ? '👤 ' + c.name : '';
     refreshModelUI(); if (typeof renderSliders === 'function' && poseReady) renderSliders();
   }
@@ -556,7 +566,7 @@ body.posing.collapsed .bar{bottom:44px}
     let best = null, bd = Infinity;
     chars.forEach(c => { const h = ray.intersectObject(c.vrm.scene, true)[0]; if (h && h.distance < bd){ bd = h.distance; best = c; } });
     if (!best) return;
-    if (best !== sel && !poseMode){ if (sel && controlled){ /* keep control on the newly chosen one */ } select(best); say('わたしの番？', 1600, best); }
+    if (best !== sel){ select(best); if (!poseMode) say('わたしの番？', 1600, best); }
     else { say(TAP_LINES[Math.floor(Math.random()*TAP_LINES.length)], 2600, best); }
     best.happyUntil = clock.elapsedTime + 2.2;
     if (best.mode !== 'sit' && !(poseMode && best === sel) && best.hop === 0) best.hopV = 2.4;
@@ -655,26 +665,30 @@ body.posing.collapsed .bar{bottom:44px}
   const FACES = [['neutral','ふつう'],['happy','笑顔'],['relaxed','にっこり'],['surprised','おどろき'],['sad','かなしい'],['angry','おこる']];
   const BASE = {'rArm.up':-72, 'lArm.up':-72, 'rElbow.bend':8, 'lElbow.bend':8};
   const partByKey = Object.fromEntries(POSE_PARTS.map(p => [p.key, p]));
-  const pstate = {}, pvalues = {}, phands = {left:'relax', right:'relax'};
-  let hipsDrop = 0, pface = 'neutral', faceAmount = 100, curPart = 'rArm';
-  function setVal(part, k, v){
+  const makePoseState = () => ({bones:{}, values:{}, hands:{left:'relax', right:'relax'}, hipsDrop:0, face:'neutral', faceAmount:100, initialized:false});
+  const fallbackPose = makePoseState();
+  function poseStateFor(c=sel){ if (!c) return fallbackPose; if (!c.poseData) c.poseData = makePoseState(); return c.poseData; }
+  const currentPose = () => poseStateFor(sel);
+  let curPart = 'rArm';
+  function setVal(part, k, v, ps=currentPose()){
     const p = partByKey[part]; if (!p) return; const s = p.s.find(x => x.k === k); if (!s) return;
-    v = Math.max(s.min, Math.min(s.max, +v || 0)); pvalues[part+'.'+k] = v;
-    if (s.special === 'drop'){ hipsDrop = v; return; }
-    for (const [bone, axis, w] of s.b){ (pstate[bone] = pstate[bone] || [0,0,0])[axis] = v * w * (s.inv ? -1 : 1); }
+    v = Math.max(s.min, Math.min(s.max, +v || 0)); ps.values[part+'.'+k] = v;
+    if (s.special === 'drop'){ ps.hipsDrop = v; return; }
+    for (const [bone, axis, w] of s.b){ (ps.bones[bone] = ps.bones[bone] || [0,0,0])[axis] = v * w * (s.inv ? -1 : 1); }
   }
-  const getVal = (p, k) => pvalues[p+'.'+k] || 0;
-  function resetPose(){
-    for (const k in pstate) pstate[k] = [0,0,0];
-    for (const p of POSE_PARTS) for (const s of p.s) setVal(p.key, s.k, BASE[p.key+'.'+s.k] || 0);
-    phands.left = phands.right = 'relax';
+  const getVal = (p, k, ps=currentPose()) => ps.values[p+'.'+k] || 0;
+  function resetPose(ps=currentPose()){
+    ps.bones = {}; ps.values = {}; ps.hipsDrop = 0;
+    for (const p of POSE_PARTS) for (const s of p.s) setVal(p.key, s.k, BASE[p.key+'.'+s.k] || 0, ps);
+    ps.hands.left = ps.hands.right = 'relax';
+    ps.initialized = true;
   }
-  function snapshot(){ return {v:{...pvalues}, hands:{...phands}, face:pface}; }
-  function restore(snap){
-    resetPose();
-    for (const key in (snap.v||{})){ const [p,k] = key.split('.'); setVal(p, k, snap.v[key]); }
-    if (snap.hands){ if (SHAPES[snap.hands.left]) phands.left = snap.hands.left; if (SHAPES[snap.hands.right]) phands.right = snap.hands.right; }
-    setFace(FACES.some(f => f[0] === snap.face) ? snap.face : 'neutral'); renderSliders();
+  function snapshot(ps=currentPose()){ return {v:{...ps.values}, hands:{...ps.hands}, face:ps.face}; }
+  function restore(snap, ps=currentPose()){
+    resetPose(ps);
+    for (const key in (snap.v||{})){ const [p,k] = key.split('.'); setVal(p, k, snap.v[key], ps); }
+    if (snap.hands){ if (SHAPES[snap.hands.left]) ps.hands.left = snap.hands.left; if (SHAPES[snap.hands.right]) ps.hands.right = snap.hands.right; }
+    setFace(FACES.some(f => f[0] === snap.face) ? snap.face : 'neutral', ps); renderSliders();
   }
   const toCode = snap => 'POSE1:' + btoa(unescape(encodeURIComponent(JSON.stringify(snap))));
   function fromCode(code){
@@ -691,17 +705,17 @@ body.posing.collapsed .bar{bottom:44px}
     }));
     return out;
   }
-  function editTargets(t){
+  function editTargets(t, ps= currentPose()){
     const T = {};
-    for (const b in pstate) T[b] = pstate[b].slice();
-    Object.assign(T, fingerTargets('left', phands.left), fingerTargets('right', phands.right));
+    for (const b in ps.bones) T[b] = ps.bones[b].slice();
+    Object.assign(T, fingerTargets('left', ps.hands.left), fingerTargets('right', ps.hands.right));
     (T.chest = T.chest || [0,0,0])[0] += Math.sin(t*1.6)*1.0;
-    if (hipsDrop > 0){
+    if (ps.hipsDrop > 0){
       for (const side of ['left','right']){
-        (T[side+'UpperLeg'] = T[side+'UpperLeg'] || [0,0,0])[0] -= hipsDrop;
-        (T[side+'LowerLeg'] = T[side+'LowerLeg'] || [0,0,0])[0] += hipsDrop*2;
+        (T[side+'UpperLeg'] = T[side+'UpperLeg'] || [0,0,0])[0] -= ps.hipsDrop;
+        (T[side+'LowerLeg'] = T[side+'LowerLeg'] || [0,0,0])[0] += ps.hipsDrop*2;
       }
-      (T.spine = T.spine || [0,0,0])[0] += hipsDrop*0.5;
+      (T.spine = T.spine || [0,0,0])[0] += ps.hipsDrop*0.5;
     }
     for (const side of ['left','right']){ const kb = (T[side+'LowerLeg'] || [0])[0]; if (kb > 95) (T[side+'Foot'] = T[side+'Foot'] || [0,0,0])[0] += Math.min(70, (kb - 95)*1.3); }
     return T;
@@ -715,16 +729,19 @@ body.posing.collapsed .bar{bottom:44px}
     partChips.appendChild(b);
   });
   function renderSliders(){
+    const ps = currentPose();
     [...partChips.children].forEach(x => x.setAttribute('aria-pressed', x.dataset.part === curPart));
     const p = partByKey[curPart]; slidersEl.innerHTML = '';
+    [...faceChips.children].forEach(x => x.setAttribute('aria-pressed', x.dataset.face === ps.face));
+    fa.value = ps.faceAmount; document.getElementById('faceAmtVal').textContent = ps.faceAmount + '%';
     p.s.forEach(s => {
       const wrap = document.createElement('div'); wrap.className = 'slider';
       const top = document.createElement('div'); top.className = 'top';
       const l = document.createElement('span'); l.textContent = s.label;
       const val = document.createElement('span'); val.className = 'val';
-      const unit = s.special === 'drop' ? '' : '°'; val.textContent = Math.round(getVal(p.key, s.k)) + unit;
+      const unit = s.special === 'drop' ? '' : '°'; val.textContent = Math.round(getVal(p.key, s.k, ps)) + unit;
       top.append(l, val);
-      const r = document.createElement('input'); r.type = 'range'; r.min = s.min; r.max = s.max; r.step = 1; r.value = getVal(p.key, s.k);
+      const r = document.createElement('input'); r.type = 'range'; r.min = s.min; r.max = s.max; r.step = 1; r.value = getVal(p.key, s.k, ps);
       r.setAttribute('aria-label', p.label + ' ' + s.label);
       r.oninput = () => { setVal(p.key, s.k, +r.value); val.textContent = r.value + unit; };
       wrap.append(top, r); slidersEl.appendChild(wrap);
@@ -732,14 +749,14 @@ body.posing.collapsed .bar{bottom:44px}
     shapesEl.innerHTML = '';
     if (p.hand) for (const key in SHAPES){
       const b = document.createElement('button'); b.className = 'small'; b.textContent = SHAPES[key].label;
-      b.setAttribute('aria-pressed', phands[p.hand] === key);
-      b.onclick = () => { phands[p.hand] = key; renderSliders(); };
+      b.setAttribute('aria-pressed', ps.hands[p.hand] === key);
+      b.onclick = () => { ps.hands[p.hand] = key; renderSliders(); };
       shapesEl.appendChild(b);
     }
   }
   document.getElementById('resetPart').onclick = () => {
     const p = partByKey[curPart]; p.s.forEach(s => setVal(p.key, s.k, BASE[p.key+'.'+s.k] || 0));
-    if (p.hand) phands[p.hand] = 'relax'; renderSliders();
+    if (p.hand) currentPose().hands[p.hand] = 'relax'; renderSliders();
   };
   const tabs = [...sheet.querySelectorAll('.tabs button')];
   tabs.forEach(tb => tb.onclick = () => {
@@ -779,15 +796,16 @@ body.posing.collapsed .bar{bottom:44px}
   };
   const faceChips = document.getElementById('faceChips');
   FACES.forEach(([k,l]) => { const b = document.createElement('button'); b.textContent = l; b.dataset.face = k; b.onclick = () => setFace(k); faceChips.appendChild(b); });
-  function setFace(k){ pface = k; [...faceChips.children].forEach(x => x.setAttribute('aria-pressed', x.dataset.face === k)); }
+  function setFace(k, ps=currentPose()){ ps.face = k; if (ps === currentPose()) [...faceChips.children].forEach(x => x.setAttribute('aria-pressed', x.dataset.face === k)); }
   const fa = document.getElementById('faceAmt');
-  fa.oninput = () => { faceAmount = +fa.value; document.getElementById('faceAmtVal').textContent = fa.value + '%'; };
+  fa.oninput = () => { currentPose().faceAmount = +fa.value; document.getElementById('faceAmtVal').textContent = fa.value + '%'; };
 
   function setPoseMode(on){
     poseMode = on; sheet.hidden = !on; poseBtn.setAttribute('aria-pressed', on);
     poseBtn.textContent = on ? 'ポーズをおわる' : 'ポーズ';
-    if (on){ mv = {x:0,y:0}; moveId = null; stick.style.display = 'none'; renderSliders(); renderSaved(); }
-    else stool.visible = false;
+    if (on){ if (sel){ const ps = poseStateFor(sel); if (!ps.initialized) resetPose(ps); sel.poseActive = true; }
+      mv = {x:0,y:0}; moveId = null; stick.style.display = 'none'; renderSliders(); renderSaved(); }
+    else { chars.forEach(c => { c.poseActive = false; }); stool.visible = false; }
     document.body.classList.toggle('posing', on);
     updateBar(); updateViewOffset();
   }
@@ -821,8 +839,8 @@ body.posing.collapsed .bar{bottom:44px}
     const prompt = [
       'あなたは3Dキャラクターのポーズを決める係です。ユーザーの日本語のお願いを読んで、下の形式のJSONだけを返してください。説明やコードブロックは不要です。',
       '使えるスライダー（キー、意味、範囲、今の値。単位は度。腰を落とすだけは0..45の量）:', poseSpec(),
-      `手の形 hands.left / hands.right: ${Object.keys(SHAPES).join(', ')}（今: 左 ${phands.left}, 右 ${phands.right}）`,
-      `表情 face: ${FACES.map(f => f[0]).join(', ')}（今: ${pface}）`,
+      `手の形 hands.left / hands.right: ${Object.keys(SHAPES).join(', ')}（今: 左 ${currentPose().hands.left}, 右 ${currentPose().hands.right}）`,
+      `表情 face: ${FACES.map(f => f[0]).join(', ')}（今: ${currentPose().face}）`,
       'action は次のどれか、または null: "sofa"（ソファに座る）, "window"（窓の外を見る）, "come"（こちらに来る）, "stand"（ポーズをやめて普段どおりに戻る）',
       'ルール: 指示された部分だけを変え、ほかは今の値のまま（values には変える部分だけ書く）。「最初から」「リセット」などのときは reset を true にする。左右はキャラクター自身から見た左右。',
       '明るく健全な普段のポーズだけにしてください。寝そべる、四つん這い、体の線や下着を強調するようなポーズや、からかい・性的な意味合いのお願いには応じず、values を空にして、say でやんわり別のポーズを提案してください。',
@@ -845,7 +863,7 @@ body.posing.collapsed .bar{bottom:44px}
         if (!poseMode){ c.target = null; c.after = null; setPoseMode(true); setCollapsed(true); if (c.mode !== 'sit') c.mode = 'idle'; }
         if (r.reset) resetPose();
         for (const key in vals){ const [p, k] = String(key).split('.'); const v = Number(vals[key]); if (Number.isFinite(v)) setVal(p, k, v); }
-        if (r.hands){ if (SHAPES[r.hands.left]) phands.left = r.hands.left; if (SHAPES[r.hands.right]) phands.right = r.hands.right; }
+        if (r.hands){ if (SHAPES[r.hands.left]) currentPose().hands.left = r.hands.left; if (SHAPES[r.hands.right]) currentPose().hands.right = r.hands.right; }
         if (typeof r.face === 'string' && FACES.some(f => f[0] === r.face)) setFace(r.face);
         renderSliders();
       }
@@ -1066,8 +1084,9 @@ body.posing.collapsed .bar{bottom:44px}
   }
   function animate(c, t, dt, moving, running){
     if (c.anim){ runAnim(c, dt); c.vrm.update(dt); return; }
-    const N = c.nodes, posing = poseMode && c === sel;
-    let T = posing ? Object.assign({}, editTargets(t)) : c.mode === 'sit' ? sitTargets() : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
+    const N = c.nodes, posing = poseMode && c.poseActive;
+    const ps = poseStateFor(c);
+    let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'sit' ? sitTargets() : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
     if (running && T.spine) T.spine[0] += 6*Math.min(1, c.speed);
     if (!posing && c.mode !== 'sit' && c.speed < 0.3){ (T.chest = T.chest || [0,0,0])[0] += Math.sin(t*1.6 + c.id)*1.0; }
     if (!posing && c.mode === 'window'){ T.head = [-12,0,0]; T.leftUpperArm = [0,-40,-60]; T.rightUpperArm = [0,40,60]; T.leftLowerArm = [0,-70,0]; T.rightLowerArm = [0,70,0]; }
@@ -1079,7 +1098,7 @@ body.posing.collapsed .bar{bottom:44px}
     N.hips.position.y += (c.hipsRestY - drop - N.hips.position.y)*k;
     const em = c.vrm.expressionManager;
     if (em){
-      if (posing){ for (const f in c.faceW){ c.faceW[f] += ((pface === f ? faceAmount/100 : 0) - c.faceW[f])*0.15; em.setValue(f, c.faceW[f]); } }
+      if (posing){ for (const f in c.faceW){ c.faceW[f] += ((ps.face === f ? ps.faceAmount/100 : 0) - c.faceW[f])*0.15; em.setValue(f, c.faceW[f]); } }
       else { ['relaxed','surprised','sad','angry'].forEach(f => { if (c.faceW[f] > 0.001){ c.faceW[f] *= 0.85; em.setValue(f, c.faceW[f]); } });
         c.faceW.happy = THREE.MathUtils.lerp(c.faceW.happy, t < c.happyUntil ? 1 : (c.mode === 'window' ? 0.4 : 0.15), 0.12); em.setValue('happy', c.faceW.happy); }
       let bl = 0; if (t > c.blinkAt){ const d = t - c.blinkAt; bl = d < 0.08 ? d/0.08 : d < 0.16 ? 1-(d-0.08)/0.08 : 0; if (d >= 0.16) c.blinkAt = t + 2 + Math.random()*3; }
@@ -1093,7 +1112,7 @@ body.posing.collapsed .bar{bottom:44px}
     chars.forEach(c => {
       let moving = false, running = false;
       if (c.anim){ if (c === sel && canMove() && Math.hypot(mv.x, mv.y) > 0.3) stopAnim(c); }
-      else if (c === sel && poseMode){}
+      else if (poseMode && c.poseActive){}
       else if (c === sel && canMove()){
         if (c.mode === 'sit' && Math.hypot(mv.x, mv.y) > 0.2) standUp(c);
         const mag = Math.min(1, Math.hypot(mv.x, mv.y));
