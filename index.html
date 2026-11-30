@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>ふわりのおへや｜VRMAテスト v13</title>
+<title>ふわりのおへや v23</title>
 <style>
 :root{--ink:#344054;--blue:#83bdf2;--pink:#f6b8d0;--lav:#c9b9f5;--cream:#fff8ec}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;background:#f8f3ff;color:var(--ink)}
@@ -55,6 +55,34 @@ body.panels-hidden #showPanel{display:block}
   .motion-grid button{padding:8px 5px;font-size:12px;min-width:0}
   .motion-grid button.active{background:#eee8ff;border-color:#b9a6e8;color:#5d478b;box-shadow:0 0 0 1px rgba(185,166,232,.18)}
 }
+
+.menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.menu-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:13px;border-radius:15px;background:linear-gradient(145deg,#fff,#faf6ff);border:1px solid #e9e0f5;min-height:88px}
+.menu-card span{font-size:21px;line-height:1.1}
+.menu-card b{font-size:13px}
+.menu-card small,.feature-panel summary small{font-size:10px;color:#858096}
+.feature-panel{padding:0;overflow:hidden}
+.feature-panel summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px;cursor:pointer;font-weight:750;font-size:14px}
+.feature-panel summary::-webkit-details-marker{display:none}
+.feature-panel summary:after{content:"＋";font-size:17px;color:#9a88bb}
+.feature-panel[open] summary:after{content:"－"}
+.feature-panel[open] summary{background:#fbf8ff;border-bottom:1px solid #eee6fa}
+.feature-content{padding:13px}
+.feature-content h2{margin:0 0 10px}
+
+ 
+.menu-card[data-open='roomPanel']{grid-column:1 / -1}
+.part-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:10px 0}
+.part-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:66px;padding:8px 4px;border:1px solid #e7def2;border-radius:12px;background:#fff}
+.part-card span{font-size:21px;line-height:1.1}
+.part-card b{font-size:11px}
+.part-card.active{background:#f0e9ff;border-color:#b8a4e2;box-shadow:0 0 0 1px #d7c9f1}
+.part-editor{padding:11px;border:1px solid #e8e1f0;border-radius:13px;background:#fcfaff;min-height:62px}
+.part-editor h3{margin:0 0 10px;font-size:14px}
+.part-slider{display:grid;grid-template-columns:90px 1fr 42px;align-items:center;gap:7px;margin:11px 0;font-size:12px}
+.part-slider input{width:100%;min-width:0}
+.part-slider output{text-align:right;color:#7a6a9a;font-variant-numeric:tabular-nums}
+
 </style>
 </head>
 <body>
@@ -65,42 +93,78 @@ body.panels-hidden #showPanel{display:block}
 <div id="status">3Dエンジンを起動中…</div><div id="speech"></div><button id="panelToggle">⌄ 操作パネルを閉じる</button>
 <div class="hint">キャラをタップして選択・ドラッグで移動 ／ 背景ドラッグで視点回転</div>
 </section>
-<aside class="stack">
-<section class="panel">
-<h2>🎀 キャラクター</h2>
-<div class="slots" id="slots"></div>
-<div class="row" style="margin-top:9px"><button class="primary" id="clearBtn">選択キャラを外す</button><button id="resetBtn">配置リセット</button></div>
-<p class="small">VRM 0.x / 1.0 対応。4人には最大4人まで読み込めるよ。v21では手動ポーズスライダーと表情操作を有効化したよ。舌出しはVRM側の表情対応が必要だよ。</p>
-</section>
-<section class="panel">
-<h2>🎞️ ポーズ・表情操作 v21</h2>
-<div class="small" style="margin-bottom:8px">選択中のキャラクターにモーションを再生するよ。4人それぞれ個別に使えるよ。</div>
-<div class="row"><button class="primary" id="testWave">👋 手を振る</button><button id="testWalk">🚶 歩行テスト</button></div>
-<div class="row" style="margin-top:7px"><button id="testIdle">待機に戻る</button><button id="testStop">停止</button></div>
-<div class="motion-grid" id="motionLibrary" style="margin-top:10px">
-<button data-motion="happy">😊 喜ぶ</button><button data-motion="bow">🙇 お辞儀</button>
-<button data-motion="sit">🪑 座る</button><button data-motion="bashful">☺️ 照れる</button>
-<button data-motion="run">🏃 走る</button><button data-motion="catwalk">💃 モデル歩き</button>
-<button data-motion="happyIdle">✨ 楽しい待機</button>
+<aside class="stack" id="controlPanel">
+<div class="panel menu-panel">
+  <h2>🌷 操作メニュー</h2>
+  <div class="menu-grid">
+    <button class="menu-card" data-open="selfPanel"><span>✋</span><b>自分で操作</b><small>ポーズ・各パーツ・表情</small></button>
+    <button class="menu-card" data-open="callPanel"><span>💗</span><b>呼ぶ</b><small>部屋の中央で待機</small></button>
+    <button class="menu-card" data-open="motionPanel"><span>🎞️</span><b>モーション</b><small>10種類の動きを再生</small></button>
+    <button class="menu-card" data-open="modelPanel"><span>＋</span><b>モデルを追加</b><small>VRMの読み込み・入れ替え</small></button>
+    <button class="menu-card" data-open="roomPanel"><span>🏡</span><b>おへや設定</b><small>視点・保存・配置</small></button>
+  </div>
+  <div class="small" id="menuHint" style="margin-top:8px">使いたい機能を選んでね。操作パネルはいつでも閉じられるよ。</div>
 </div>
-<div id="animStatus" class="small" style="margin-top:8px">キャラクターを読み込んで、好きなモーションを選んでね。</div>
-<hr style="border:0;border-top:1px solid #eee6fa;margin:12px 0">
-<h2>💗 ポーズ・表情</h2>
-<div id="selectedName">キャラクターを選択してね</div>
-<div class="control"><span>腕 上げ</span><input id="arms" type="range" min="-90" max="90" value="0"><output>0°</output></div>
-<div class="control"><span>腕 開き</span><input id="spread" type="range" min="-70" max="70" value="0"><output>0°</output></div>
-<div class="control"><span>頭 傾き</span><input id="head" type="range" min="-35" max="35" value="0"><output>0°</output></div>
-<div class="control"><span>体 ひねり</span><input id="body" type="range" min="-35" max="35" value="0"><output>0°</output></div>
-<div class="small">スライダーを動かすと手動ポーズに切り替わり、アニメーションを一時停止するよ。</div><label>表情</label><select id="expression" style="width:100%"><option value="">通常</option><option value="happy">にっこり</option><option value="relaxed">ほほえみ</option><option value="sad">しょんぼり</option><option value="angry">ぷんぷん</option><option value="surprised">びっくり</option><option value="aa">口を開ける</option><option value="tongueOut">舌出し（モデル対応時）</option><option value="blink">まばたき</option></select>
-<div class="row" style="margin-top:10px"><button id="poseReset">ポーズ初期化</button><button class="pink" id="saveBtn">JSON保存</button></div>
-</section>
-<section class="panel">
-<h2>🪄 おへや操作</h2>
-<div class="row"><button id="homeView">視点リセット</button><button id="zoomIn">＋ 拡大</button><button id="zoomOut">－ 縮小</button></div>
-<div class="row" style="margin-top:7px"><button id="loadJson">ポーズJSON読込</button><button id="exportShot">画面を画像保存</button></div>
-<input id="jsonFile" type="file" accept=".json,application/json">
-<p class="small">操作：背景をドラッグして回転、ピンチ／ホイールでズーム。キャラはドラッグで手動移動できます。v13では自動散歩・自動会話を停止しています。VRM/VRMAの読み込みにはインターネット接続が必要です。</p>
-</section>
+
+<details class="panel feature-panel" id="selfPanel">
+  <summary><span>✋ 自分で操作</span><small>ポーズ・各パーツ・表情</small></summary>
+  <div class="feature-content">
+    <h2>💗 パーツを選んで操作</h2>
+    <div id="selectedName">キャラクターを選択してね</div>
+    <div class="part-grid" id="partGrid"></div>
+    <div class="part-editor" id="partEditor">
+      <div class="small">操作したいパーツのアイコンを選んでね。複数のパーツの調整は保持されるよ。</div>
+    </div>
+    <div class="row" style="margin-top:10px"><button id="poseReset">ポーズ初期化</button><button class="pink" id="saveBtn">JSON保存</button></div>
+  </div>
+</details>
+
+<details class="panel feature-panel" id="callPanel">
+  <summary><span>💗 呼ぶ</span><small>選択中のキャラクターを中央へ</small></summary>
+  <div class="feature-content">
+    <h2>💗 こっちにおいで</h2>
+    <p class="small">選択中のキャラクターが部屋の中央へ歩いてきて、到着したら待機するよ。</p>
+    <button class="primary" id="callCharacter" style="width:100%">💗 呼ぶ</button>
+    <div id="callStatus" class="small" style="margin-top:8px"></div>
+  </div>
+</details>
+
+<details class="panel feature-panel" id="motionPanel">
+  <summary><span>🎞️ モーション</span><small>選択中のキャラクターに再生</small></summary>
+  <div class="feature-content">
+    <h2>モーションライブラリー</h2>
+    <div class="row"><button class="primary" id="testWave">👋 手を振る</button><button id="testWalk">🚶 歩行テスト</button></div>
+    <div class="row" style="margin-top:7px"><button id="testIdle">待機に戻る</button><button id="testStop">停止</button></div>
+    <div class="motion-grid" id="motionLibrary" style="margin-top:10px">
+      <button data-motion="happy">😊 喜ぶ</button><button data-motion="bow">🙇 お辞儀</button>
+      <button data-motion="sit">🪑 座る</button><button data-motion="bashful">☺️ 照れる</button>
+      <button data-motion="run">🏃 走る</button><button data-motion="catwalk">💃 モデル歩き</button>
+      <button data-motion="happyIdle">✨ 楽しい待機</button>
+    </div>
+    <div id="animStatus" class="small" style="margin-top:8px">キャラクターを読み込んで、好きなモーションを選んでね。</div>
+  </div>
+</details>
+
+<details class="panel feature-panel" id="modelPanel">
+  <summary><span>＋ モデルを追加</span><small>最大4人までVRMを読み込み</small></summary>
+  <div class="feature-content">
+    <h2>🎀 キャラクター</h2>
+    <div class="slots" id="slots"></div>
+    <div class="row" style="margin-top:9px"><button class="primary" id="clearBtn">選択キャラを外す</button><button id="resetBtn">配置リセット</button></div>
+    <p class="small">VRM 0.x / 1.0 対応。読み込み済みのキャラクターを選択・入れ替えできるよ。</p>
+  </div>
+</details>
+
+<details class="panel feature-panel" id="roomPanel">
+  <summary><span>🏡 おへや設定</span><small>視点・データ保存・画面</small></summary>
+  <div class="feature-content">
+    <h2>🪄 おへや操作</h2>
+    <div class="row"><button id="homeView">視点リセット</button><button id="zoomIn">＋ 拡大</button><button id="zoomOut">－ 縮小</button></div>
+    <div class="row" style="margin-top:7px"><button id="loadJson">ポーズJSON読込</button><button id="exportShot">画面を画像保存</button></div>
+    <input id="jsonFile" type="file" accept=".json,application/json">
+    <p class="small">背景ドラッグで視点回転、ピンチ／ホイールでズーム。キャラクターはドラッグで移動できます。</p>
+  </div>
+</details>
 </aside>
 </main>
 <button id="showPanel">⌃ 操作パネルを開く</button>
@@ -229,7 +293,7 @@ const personalities=[
  {label:'おしゃべり',speed:.009,lines:['ねえねえ、聞いて聞いて！','さっき面白いもの見つけたよ','今日は何して遊ぶ？','あのね、ちょっと相談があるの']},
  {label:'恥ずかしがり',speed:.0058,lines:['…そばにいてもいい？','えへへ、見つかっちゃった','みんなといると楽しいな','あんまり見つめないで…'] }
 ];
-const slots=Array.from({length:4},(_,i)=>({vrm:null,root:null,name:`キャラ ${i+1}`,personality:personalities[i],pos:[-2.3+i*1.5,0,1.25],pose:{arms:0,spread:0,head:0,body:0},expr:'',target:null,nextWander:0,phase:Math.random()*Math.PI*2,blinkAt:performance.now()+2500,mixer:null,actions:{},currentAction:null,animState:'idle',movementMode:'auto'}));
+const slots=Array.from({length:4},(_,i)=>({vrm:null,root:null,name:`キャラ ${i+1}`,personality:personalities[i],pos:[-2.3+i*1.5,0,1.25],pose:{arms:0,spread:0,head:0,body:0},manualPose:{},expr:'',target:null,nextWander:0,phase:Math.random()*Math.PI*2,blinkAt:performance.now()+2500,mixer:null,actions:{},currentAction:null,animState:'idle',movementMode:'auto'}));
 let selected=0, drag=null, pointerStart=null; const selectionRing=new THREE.Mesh(new THREE.TorusGeometry(.43,.012,8,64),new THREE.MeshBasicMaterial({color:0xcbb8f4,transparent:true,opacity:.72,depthWrite:false}));selectionRing.rotation.x=-Math.PI/2;selectionRing.visible=false;selectionRing.renderOrder=3;scene.add(selectionRing); const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2(), ground=new THREE.Plane(new THREE.Vector3(0,1,0),0), hit=new THREE.Vector3();
 // pixiv公式サンプルと同じく、VRM / VRMA の両プラグインを同一Loaderに登録する。
 const loader=new GLTFLoader();
@@ -317,7 +381,17 @@ function playAction(slot,key,fade=.25){
   next.play(); slot.currentAction=next; slot.animState=key;
   const names=motionMeta[key]?.label||key;
   document.querySelector('#animStatus').textContent=names+'モーション再生中';
-  document.querySelectorAll('[data-motion]').forEach(b=>b.classList.toggle('active',b.dataset.motion===key));
+  
+document.querySelector('#callCharacter').onclick=()=>{
+ const s=slots[selected];if(!s.vrm||!s.root){document.querySelector('#callStatus').textContent='先にキャラクターを読み込んで選択してね';return;}
+ const staging=[[0,0.15],[0.8,0.15],[-0.8,0.15],[0,0.95]];
+ const [x,z]=staging[selected];
+ s.target=new THREE.Vector3(x,0,z);s.nextWander=performance.now()+60000;s.movementMode='walk';
+ if(s.actions?.walk)playAction(s,'walk',.2);
+ document.querySelector('#callStatus').textContent=s.name+' が中央へ向かっているよ。';
+ s.calling=true;
+};
+document.querySelectorAll('[data-motion]').forEach(b=>b.classList.toggle('active',b.dataset.motion===key));
   console.log('[v19] play action',key,'running=',next.isRunning());
 }
 
@@ -423,8 +497,14 @@ function updateCharacters(now,delta){
       s.root.position.y=onRug ? 0.085 : 0;
     }else{
       s.target=null;
-      s.nextWander=now+THREE.MathUtils.randFloat(2800,5200);
-      if(s.animState==='walk')playAction(s,'idle',.3);
+      if(s.calling){
+        s.calling=false;s.movementMode='idle';s.nextWander=Infinity;
+        playAction(s,'idle',.3);
+        document.querySelector('#callStatus').textContent=s.name+' が中央で待機しているよ。';
+      }else{
+        s.nextWander=now+THREE.MathUtils.randFloat(2800,5200);
+        if(s.animState==='walk')playAction(s,'idle',.3);
+      }
       s.root.position.y=(Math.hypot(p.x,p.z-.25)<2.58) ? 0.085 : 0;
     }
 
@@ -436,11 +516,78 @@ function updateCharacters(now,delta){
   });
 }
 function renderSlots(){const el=document.querySelector('#slots');el.innerHTML='';slots.forEach((s,i)=>{const d=document.createElement('div');d.className='slot';d.innerHTML=`<b>${i+1}人目 ${s.vrm?'● 読込済':'○ 空き'}</b><div style="font-size:10px;color:#8b7ca5;margin:0 0 5px">性格：${s.personality.label}</div><button style="width:100%;padding:6px" data-load="${i}">${s.vrm?'選択 / 入れ替え':'＋ VRMを読み込む'}</button><input type="file" accept=".vrm,model/gltf-binary" data-file="${i}">`;el.append(d);});el.querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>{const i=+b.dataset.load;select(i);el.querySelector(`[data-file="${i}"]`).click()});el.querySelectorAll('[data-file]').forEach(inp=>inp.onchange=e=>{if(e.target.files[0])loadVRM(+inp.dataset.file,e.target.files[0]);});}
-function select(i){selected=i;document.querySelector('#selectedName').textContent=slots[i].vrm?(slots[i].vrm.meta?.metaVersion||'VRM')+' / '+slots[i].name:slots[i].name+'（未読み込み）';let p=slots[i].pose;['arms','spread','head','body'].forEach(k=>{let el=document.querySelector('#'+k);el.value=p[k];el.nextElementSibling.value=p[k]+'°'});document.querySelector('#expression').value=slots[i].expr||'';selectionRing.visible=!!slots[i].root;document.querySelectorAll('[data-motion]').forEach(b=>b.classList.toggle('active',b.dataset.motion===slots[i].animState));}
+function select(i){
+ selected=i;
+ const label=document.querySelector('#selectedName');
+ if(label)label.textContent=slots[i].vrm?(slots[i].vrm.meta?.metaVersion||'VRM')+' / '+slots[i].name:slots[i].name+'（未読み込み）';
+ selectionRing.visible=!!slots[i].root;
+ document.querySelectorAll('[data-motion]').forEach(btn=>btn.classList.toggle('active',btn.dataset.motion===slots[i].animState));
+ renderPartEditor();
+}
 async function loadVRM(i,file){status.textContent='VRM読み込み中…';try{const url=URL.createObjectURL(file);const gltf=await loader.loadAsync(url);URL.revokeObjectURL(url);const vrm=gltf.userData.vrm;if(!vrm)throw new Error('VRMデータが見つかりません');const lookAtProxy=new VRMLookAtQuaternionProxy(vrm.lookAt);lookAtProxy.name='lookAtQuaternionProxy';vrm.scene.add(lookAtProxy);VRMUtils.removeUnnecessaryVertices(gltf.scene);VRMUtils.removeUnnecessaryJoints(gltf.scene);vrm.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});const root=new THREE.Group();root.add(vrm.scene);root.position.set(...slots[i].pos);root.scale.setScalar(1);scene.add(root);if(slots[i].root)scene.remove(slots[i].root);slots[i].vrm=vrm;slots[i].root=root;slots[i].movementMode='auto';slots[i].target=null;slots[i].nextWander=0;slots[i].name=file.name.replace(/\.vrm$/i,'');vrm.scene.rotation.y=Math.PI;select(i);renderSlots();status.textContent='モーションを準備中…';prepareActions(slots[i]).then(()=>{status.textContent='Wave準備完了 ✨';toast(slots[i].name+' のWaveモーション準備OK！')}).catch(()=>{});}catch(e){console.error(e);status.textContent='読み込み失敗';toast('読み込み失敗：'+e.message)}}
-function setPose(){const s=slots[selected];if(!s.vrm)return;const h=s.vrm.humanoid;const get=n=>h.getNormalizedBoneNode(n);const arm=get('leftUpperArm'),armR=get('rightUpperArm'),head=get('head'),spine=get('spine'),chest=get('chest');const p=s.pose; if(arm)arm.rotation.z=THREE.MathUtils.degToRad(70-p.arms*.75-p.spread*.5);if(armR)armR.rotation.z=THREE.MathUtils.degToRad(-70+p.arms*.75+p.spread*.5);if(head)head.rotation.z=THREE.MathUtils.degToRad(p.head);if(spine)spine.rotation.y=THREE.MathUtils.degToRad(p.body);if(chest)chest.rotation.y=THREE.MathUtils.degToRad(p.body*.5); }
-['arms','spread','head','body'].forEach(k=>{const el=document.querySelector('#'+k);el.oninput=()=>{const v=+el.value;slots[selected].pose[k]=v;el.nextElementSibling.value=v+'°';const s=slots[selected];s.movementMode='pose';s.target=null;if(s.mixer)s.mixer.stopAllAction();s.currentAction=null;s.animState='manual';setPose()};});
-document.querySelector('#expression').onchange=e=>{slots[selected].expr=e.target.value;const ex=slots[selected].vrm?.expressionManager;if(ex){ex.setValue('happy',0);ex.setValue('relaxed',0);ex.setValue('sad',0);ex.setValue('angry',0);ex.setValue('surprised',0);ex.setValue('aa',0);ex.setValue('blink',0);if(ex.expressionMap?.has?.('tongueOut'))ex.setValue('tongueOut',0);if(e.target.value==='tongueOut'&&!ex.expressionMap?.has?.('tongueOut')){document.querySelector('#animStatus').textContent='このVRMには舌出し表情が登録されていないみたい。';return;}if(e.target.value)ex.setValue(e.target.value,1)}};
+
+const partDefs=[
+ {id:'head',name:'頭',icon:'🙂',sliders:[['前後','head','x',-35,35],['左右','head','y',-45,45],['傾き','head','z',-45,45]]},
+ {id:'upper',name:'上半身',icon:'🧍',sliders:[['腰曲げ 前後','hips','x',-35,35],['腰曲げ 左右','hips','z',-35,35],['腰ひねり','hips','y',-45,45],['胸 前後','chest','x',-35,35],['首 前後','neck','x',-35,35],['右肩 上下','rightShoulder','z',-35,35],['左肩 上下','leftShoulder','z',-35,35]]},
+ {id:'rarm',name:'右腕',icon:'💪',sliders:[['前後','rightUpperArm','x',-100,100],['上下・開閉','rightUpperArm','z',-110,110],['ひねり','rightUpperArm','y',-90,90]]},
+ {id:'relbow',name:'右肘',icon:'🦾',sliders:[['曲げ','rightLowerArm','z',-140,10],['ひねり','rightLowerArm','y',-90,90]]},
+ {id:'rhand',name:'右手',icon:'🤚',sliders:[['指を曲げる','rightHandCurl','z',0,100],['ひねり','rightHand','y',-90,90],['手首 曲げ','rightHand','x',-80,80]]},
+ {id:'larm',name:'左腕',icon:'💪',sliders:[['前後','leftUpperArm','x',-100,100],['上下・開閉','leftUpperArm','z',-110,110],['ひねり','leftUpperArm','y',-90,90]]},
+ {id:'lelbow',name:'左肘',icon:'🦾',sliders:[['曲げ','leftLowerArm','z',-10,140],['ひねり','leftLowerArm','y',-90,90]]},
+ {id:'lhand',name:'左手',icon:'🤚',sliders:[['指を曲げる','leftHandCurl','z',0,100],['ひねり','leftHand','y',-90,90],['手首 曲げ','leftHand','x',-80,80]]},
+ {id:'rleg',name:'右足',icon:'🦵',sliders:[['前後','rightUpperLeg','x',-100,100],['左右','rightUpperLeg','z',-60,60],['ひねり','rightUpperLeg','y',-60,60]]},
+ {id:'rknee',name:'右膝',icon:'🦿',sliders:[['曲げ','rightLowerLeg','x',-5,140]]},
+ {id:'lleg',name:'左足',icon:'🦵',sliders:[['前後','leftUpperLeg','x',-100,100],['左右','leftUpperLeg','z',-60,60],['ひねり','leftUpperLeg','y',-60,60]]},
+ {id:'lknee',name:'左膝',icon:'🦿',sliders:[['曲げ','leftLowerLeg','x',-140,5]]},
+ {id:'rankle',name:'右足首',icon:'🦶',sliders:[['前後','rightFoot','x',-60,60],['ひねり','rightFoot','y',-45,45]]},
+ {id:'lankle',name:'左足首',icon:'🦶',sliders:[['前後','leftFoot','x',-60,60],['ひねり','leftFoot','y',-45,45]]},
+ {id:'face',name:'舌・目・表情',icon:'😛',sliders:[['まばたき','expr:blink','',0,100],['左目を閉じる','expr:lookLeft','',0,100],['右目を閉じる','expr:lookRight','',0,100],['口：あ','expr:aa','',0,100],['口：い','expr:ih','',0,100],['口：う','expr:ou','',0,100],['口：え','expr:ee','',0,100],['口：お','expr:oh','',0,100],['舌を出す','expr:tongueOut','',0,100],['舌を丸める','expr:tongueCurl','',0,100],['舌を左へ','expr:tongueLeft','',0,100],['舌を右へ','expr:tongueRight','',0,100],['舌をひねる','expr:tongueRoll','',0,100]]}
+];
+let activePart='head';
+function renderPartEditor(){
+ const grid=document.querySelector('#partGrid'),editor=document.querySelector('#partEditor');
+ if(!grid||!editor)return;
+ grid.innerHTML=partDefs.map((p,i)=>`<button class="part-card ${p.id===activePart?'active':''}" data-part="${p.id}"><span>${p.icon}</span><b>${i+1} ${p.name}</b></button>`).join('');
+ grid.querySelectorAll('[data-part]').forEach(btn=>btn.onclick=()=>{activePart=btn.dataset.part;renderPartEditor();});
+ const def=partDefs.find(p=>p.id===activePart);
+ editor.innerHTML=`<h3>${def.icon} ${def.name} の操作</h3>`+def.sliders.map(([label,bone,axis,min,max],i)=>{
+  const key=def.id+'_'+i,val=slots[selected].manualPose?.[key]||0;
+  return `<label class="part-slider"><span>${label}</span><input type="range" min="${min}" max="${max}" value="${val}" data-slider="${key}"><output>${val}${bone.startsWith('expr:')?'%':'°'}</output></label>`;
+ }).join('');
+ editor.querySelectorAll('[data-slider]').forEach(input=>input.oninput=()=>{const key=input.dataset.slider,val=+input.value;slots[selected].manualPose[key]=val;input.nextElementSibling.value=val+(key.includes('face_')?'%':'°');applyManualPose(slots[selected]);});
+}
+function applyManualPose(s){
+ if(!s?.vrm)return;
+ s.movementMode='pose';s.target=null;
+ if(s.mixer)s.mixer.stopAllAction();s.currentAction=null;s.animState='manual';
+ const h=s.vrm.humanoid;h.resetNormalizedPose();const get=n=>h.getNormalizedBoneNode(n);
+ const vals=s.manualPose||{};
+ partDefs.forEach(def=>def.sliders.forEach(([label,bone,axis],i)=>{
+   const v=vals[def.id+'_'+i]||0;
+   if(bone.startsWith('expr:'))return;
+   if(bone==='rightHandCurl'||bone==='leftHandCurl'){
+     const side=bone.startsWith('right')?'right':'left';
+     ['Thumb','Index','Middle','Ring','Little'].forEach(finger=>{
+       ['Proximal','Intermediate','Distal'].forEach(seg=>{
+         const node=get(side+finger+seg);
+         if(node){node.rotation.z+=(side==='right'?1:-1)*THREE.MathUtils.degToRad(v*.006);}
+       });
+     });
+     return;
+   }
+   const node=get(bone);
+   if(node&&axis)node.rotation[axis]=THREE.MathUtils.degToRad(v);
+ }));
+ const em=s.vrm.expressionManager;
+ if(em){
+   const names=['blink','lookLeft','lookRight','aa','ih','ou','ee','oh','tongueOut','tongueCurl','tongueLeft','tongueRight','tongueRoll'];
+   names.forEach(n=>{try{if(em.expressionMap?.has?.(n))em.setValue(n,0)}catch{}});
+   partDefs.find(p=>p.id==='face').sliders.forEach(([label,bone],i)=>{if(!bone.startsWith('expr:'))return;const name=bone.slice(5),v=(vals['face_'+i]||0)/100;try{if(em.expressionMap?.has?.(name))em.setValue(name,v)}catch{}});
+ }
+}
+renderPartEditor();
+document.querySelector('#poseReset').onclick=()=>{const s=slots[selected];s.manualPose={};if(s.vrm){s.vrm.humanoid.resetNormalizedPose();s.movementMode='pose';s.animState='manual';}renderPartEditor();};
+document.querySelector('#saveBtn').onclick=()=>{const data=JSON.stringify({name:slots[selected].name,manualPose:slots[selected].manualPose||{},pose:slots[selected].pose,expr:slots[selected].expr},null,2);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download='fuwari-pose.json';a.click();URL.revokeObjectURL(a.href);};
 document.querySelector('#poseReset').onclick=()=>{slots[selected].pose={arms:0,spread:0,head:0,body:0};slots[selected].expr='';select(selected);setPose();if(slots[selected].vrm?.expressionManager)slots[selected].vrm.expressionManager.resetValues()};
 document.querySelector('#clearBtn').onclick=()=>{const s=slots[selected];if(s.root)scene.remove(s.root);s.root=null;s.vrm=null;s.name=`キャラ ${selected+1}`;renderSlots();select(selected);toast('キャラクターを外したよ')};
 document.querySelector('#resetBtn').onclick=()=>{slots.forEach((s,i)=>{s.pos=[-2.3+i*1.5,0,1.25];if(s.root)s.root.position.set(...s.pos)});toast('配置をリセットしたよ')};
@@ -456,6 +603,12 @@ function resize(){const w=canvas.clientWidth,h=canvas.clientHeight;camera.aspect
 canvas.addEventListener('pointerdown',e=>{pointerStart={x:e.clientX,y:e.clientY,moved:false};const r=canvas.getBoundingClientRect();pointer.x=(e.clientX-r.left)/r.width*2-1;pointer.y=-(e.clientY-r.top)/r.height*2+1;raycaster.setFromCamera(pointer,camera);const roots=slots.filter(s=>s.root).map(s=>s.root);const hits=raycaster.intersectObjects(roots,true);if(hits.length){let obj=hits[0].object;while(obj.parent&&!roots.includes(obj))obj=obj.parent;const idx=slots.findIndex(s=>s.root===obj);if(idx>=0){select(idx);if(raycaster.ray.intersectPlane(ground,hit)){drag={idx,offset:slots[idx].root.position.clone().sub(hit)};controls.enabled=false;canvas.setPointerCapture(e.pointerId)}}}});
 canvas.addEventListener('pointermove',e=>{if(pointerStart&&Math.hypot(e.clientX-pointerStart.x,e.clientY-pointerStart.y)>8)pointerStart.moved=true;if(!drag)return;const r=canvas.getBoundingClientRect();pointer.x=(e.clientX-r.left)/r.width*2-1;pointer.y=-(e.clientY-r.top)/r.height*2+1;raycaster.setFromCamera(pointer,camera);if(raycaster.ray.intersectPlane(ground,hit)){const p=hit.clone().add(drag.offset);p.x=THREE.MathUtils.clamp(p.x,-5,5);p.z=THREE.MathUtils.clamp(p.z,-2.5,3.5);if(!isBlocked(p.x,p.z)){slots[drag.idx].root.position.set(p.x,slots[drag.idx].root.position.y,p.z);slots[drag.idx].pos=[p.x,0,p.z]}}});
 function endDrag(){if(drag&&pointerStart&&!pointerStart.moved)sayToCharacter(drag.idx);drag=null;pointerStart=null;controls.enabled=true}canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercancel',endDrag);
+document.querySelectorAll('[data-open]').forEach(btn=>btn.addEventListener('click',()=>{
+  const target=document.getElementById(btn.dataset.open);
+  document.querySelectorAll('.feature-panel').forEach(panel=>{panel.open=(panel===target);});
+  document.querySelector('#menuHint').textContent=btn.querySelector('b').textContent+' を開いたよ。';
+  target.scrollIntoView({behavior:'smooth',block:'start'});
+}));
 document.querySelector('#panelToggle').onclick=()=>{document.body.classList.add('panels-hidden')};
 document.querySelector('#showPanel').onclick=()=>{document.body.classList.remove('panels-hidden')};
 document.querySelector('#testWave').onclick=async()=>{const s=slots[selected],info=document.querySelector('#animStatus');if(!s.vrm){info.textContent='先にVRMを読み込んでね';return;}try{if(!s.actions?.wave)await prepareActions(s);playAction(s,'wave',.12);}catch(e){info.textContent='再生できなかったよ：'+(e?.message||e);}};
