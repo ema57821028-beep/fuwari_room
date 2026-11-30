@@ -139,6 +139,10 @@ body.posing.collapsed .bar{bottom:44px}
     </section>
     <section class="sec" id="sec-poses">
       <p class="label">お手本</p><div class="row" id="presetChips"></div>
+      <p class="label" style="margin-top:14px">2人ポーズ・配置アシスト</p>
+      <div class="row" id="pairPresetChips"></div>
+      <p class="hint">2人以上いると使えるよ。配置後はキャラを直接ドラッグして微調整してね。</p>
+      <button class="small" id="pairAlignBtn" type="button">2人の間隔と向きを整える</button>
       <p class="label">保存したポーズ</p><div class="row" id="savedChips"></div>
       <div class="row"><button class="small" id="savePose">今のポーズを保存</button><button class="small" id="clearSaved">保存を全部消す</button><button class="small" id="resetAll">最初の姿勢に戻す</button></div>
     </section>
@@ -573,9 +577,7 @@ body.posing.collapsed .bar{bottom:44px}
       const touched = findCharacterAt(e.clientX, e.clientY);
       if (touched){
         if (touched !== sel) select(touched);
-        const gp = groundPointFromScreen(e.clientX, e.clientY);
-        bodyDrag = {id:e.pointerId, c:touched, lastX:e.clientX, lastY:e.clientY,
-          offsetX:gp ? touched.pos.x-gp.x : 0, offsetZ:gp ? touched.pos.z-gp.z : 0,
+        bodyDrag = {id:e.pointerId, c:touched, startPointerX:e.clientX, startPointerY:e.clientY,
           startX:touched.pos.x, startZ:touched.pos.z};
         camId = null; dragMoved = 99;
         try { renderer.domElement.setPointerCapture(e.pointerId); } catch(_){ }
@@ -594,20 +596,22 @@ body.posing.collapsed .bar{bottom:44px}
       e.preventDefault(); return;
     }
     if (bodyDrag && e.pointerId === bodyDrag.id){
-      const gp = groundPointFromScreen(e.clientX, e.clientY);
-      if (gp){
-        const c = bodyDrag.c, nx = gp.x + bodyDrag.offsetX, nz = gp.z + bodyDrag.offsetZ;
-        // In pose mode, allow characters to be placed through furniture collision zones
-        // so close-contact compositions are not blocked. Keep only the room boundary.
-        if (inBounds(nx, nz) && (poseMode || !inObstacle(nx, nz))){ c.pos.x = nx; c.pos.z = nz; }
-      } else {
-        // Fallback for very low camera angles where the touch ray does not meet the floor.
-        const dx = e.clientX-bodyDrag.lastX, dy = e.clientY-bodyDrag.lastY;
-        const scale = Math.max(0.002, dist*0.0018), right = new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)), forward = new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
-        const c = bodyDrag.c, nx = c.pos.x + right.x*dx*scale + forward.x*(-dy)*scale, nz = c.pos.z + right.z*dx*scale + forward.z*(-dy)*scale;
-        if (inBounds(nx,nz) && (poseMode || !inObstacle(nx,nz))){ c.pos.x=nx; c.pos.z=nz; }
-      }
-      bodyDrag.lastX=e.clientX; bodyDrag.lastY=e.clientY; snapCam=false; e.preventDefault(); return;
+      // Progressive touch sensitivity: short drags stay precise; longer drags
+      // progressively increase the character's travel distance.
+      const dx = e.clientX - bodyDrag.startPointerX;
+      const dy = e.clientY - bodyDrag.startPointerY;
+      const pointerLen = Math.hypot(dx, dy);
+      const baseScale = Math.max(0.0012, dist * 0.0010);
+      const gain = 0.30 + Math.min(pointerLen / 110, 2.4) * 0.70;
+      const scale = baseScale * gain;
+      const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      const c = bodyDrag.c;
+      const nx = bodyDrag.startX + right.x * dx * scale + forward.x * (-dy) * scale;
+      const nz = bodyDrag.startZ + right.z * dx * scale + forward.z * (-dy) * scale;
+      // In pose mode, allow close contact and overlap; retain room boundaries.
+      if (inBounds(nx, nz) && (poseMode || !inObstacle(nx, nz))){ c.pos.x = nx; c.pos.z = nz; }
+      snapCam = false; e.preventDefault(); return;
     }
     if (e.pointerId === moveId){ let dx = e.clientX - moveO.x, dy = e.clientY - moveO.y, L = Math.hypot(dx,dy), M = 48; if (L > M){ dx *= M/L; dy *= M/L; }
       mv = {x:dx/M, y:dy/M}; knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`; return; }
@@ -616,7 +620,7 @@ body.posing.collapsed .bar{bottom:44px}
     if (e.pointerId !== camId) return;
     const dx = e.clientX - last.x, dy = e.clientY - last.y; dragMoved += Math.abs(dx) + Math.abs(dy);
     yaw -= dx*0.007;
-    pitch = THREE.MathUtils.clamp(pitch + dy*0.004, -5*D, 75*D);
+    pitch = THREE.MathUtils.clamp(pitch + dy*0.004, -65*D, 85*D);
     last = {x:e.clientX, y:e.clientY};
   });
   const up = e => { pinch.delete(e.pointerId); if (pinch.size < 2) pinchD = 0;
@@ -840,6 +844,42 @@ body.posing.collapsed .bar{bottom:44px}
       stool.visible = !!c && pr.label === 'いすに座る' && c.mode !== 'sit';
       if (stool.visible) stool.position.set(c.pos.x - Math.sin(c.heading)*0.05, c.pos.y, c.pos.z - Math.cos(c.heading)*0.05);
     }; presetChips.appendChild(b); });
+  // Two-character composition helpers: arrange both avatars, then leave fine posing to the user.
+  const pairPresetChips = document.getElementById('pairPresetChips');
+  function pairMembers(){ if (!sel || chars.length < 2) return null; const other = chars.find(x => x !== sel); return other ? [sel, other] : null; }
+  function faceHeading(from, to){ return Math.atan2(to.x-from.x, to.z-from.z); }
+  function applyPairLayout(kind){
+    const pair = pairMembers(); if (!pair){ say('もう1人呼んでね'); return; }
+    const [a,b] = pair, midX=(a.pos.x+b.pos.x)/2, midZ=(a.pos.z+b.pos.z)/2;
+    const heading = a.heading;
+    if (kind === 'side' || kind === 'hug'){
+      const sx=Math.cos(heading), sz=-Math.sin(heading), gap=kind==='hug'?0.58:0.95;
+      a.pos.set(midX-sx*gap/2,0,midZ-sz*gap/2); b.pos.set(midX+sx*gap/2,0,midZ+sz*gap/2); a.heading=b.heading=heading;
+      if (kind==='hug'){
+        const pa=poseStateFor(a), pb=poseStateFor(b); resetPose(pa); resetPose(pb);
+        // Raise the adjacent arms into a gentle shoulder-linking starting pose.
+        setVal('rArm','up',-28,pa); setVal('rArm','front',28,pa); setVal('rElbow','bend',72,pa);
+        setVal('lArm','up',-28,pb); setVal('lArm','front',28,pb); setVal('lElbow','bend',72,pb);
+        a.poseActive=b.poseActive=true;
+      }
+    } else if (kind === 'face'){
+      const gap=0.9; a.pos.set(midX-gap/2,0,midZ); b.pos.set(midX+gap/2,0,midZ);
+      a.heading=Math.PI/2; b.heading=-Math.PI/2;
+    } else if (kind === 'back'){
+      const gap=0.62; a.pos.set(midX-gap/2,0,midZ); b.pos.set(midX+gap/2,0,midZ);
+      a.heading=heading; b.heading=heading+Math.PI;
+    }
+    a.target=b.target=null; a.after=b.after=null; a.mode=b.mode='idle'; snapCam=false;
+  }
+  [['肩を組む','hug'],['隣に並ぶ','side'],['向かい合う','face'],['背中合わせ','back']].forEach(([label,key])=>{
+    const btn=document.createElement('button'); btn.className='small'; btn.textContent=label; btn.onclick=()=>applyPairLayout(key); pairPresetChips.appendChild(btn);
+  });
+  document.getElementById('pairAlignBtn').onclick=()=>{
+    const pair=pairMembers(); if(!pair){say('もう1人呼んでね');return;}
+    const [a,b]=pair, mx=(a.pos.x+b.pos.x)/2, mz=(a.pos.z+b.pos.z)/2, h=a.heading;
+    const dx=Math.cos(h)*0.72, dz=-Math.sin(h)*0.72;
+    a.pos.set(mx-dx,0,mz-dz); b.pos.set(mx+dx,0,mz+dz); b.heading=a.heading; snapCam=false;
+  };
   const KEY = 'life:saved-poses';
   const readSaved = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch(e){ return []; } };
   const writeSaved = l => { try { localStorage.setItem(KEY, JSON.stringify(l)); } catch(e){} };
@@ -1229,7 +1269,7 @@ body.posing.collapsed .bar{bottom:44px}
       const want = new THREE.Vector3(look.x + Math.sin(yaw)*Math.cos(pitch)*dist, look.y + Math.sin(pitch)*dist, look.z + Math.cos(yaw)*Math.cos(pitch)*dist);
       if (place === 'street'){ const dir = want.clone().sub(look); const full = dir.length(); dir.normalize(); ray.set(look, dir); ray.far = full;
         const hit = ray.intersectObjects(occluders, false)[0]; if (hit) want.copy(look).addScaledVector(dir, Math.max(0.9, hit.distance - 0.3)); }
-      want.y = Math.max(want.y, 0.35); // keep camera above the floor, not locked above the character
+      want.y = Math.max(want.y, 0.12); // allow a true low-angle view while keeping the camera above the floor
       if (snapCam){ camPos.copy(want); snapCam = false; } else camPos.lerp(want, Math.min(1, dt*6));
       camera.position.copy(camPos); camera.lookAt(look);
       sun.position.set(c.pos.x + 4, 9, c.pos.z + 6); sun.target.position.set(c.pos.x, 0, c.pos.z);
