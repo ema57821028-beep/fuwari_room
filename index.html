@@ -1571,8 +1571,12 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
           if (Number.isFinite(minY)){
             // Support surface is the floor, or the mattress when the avatar is positioned over the bed.
             const onBed = place === 'room' && Math.abs(c.pos.x-BED.x) <= BED.w*0.46 && Math.abs(c.pos.z-BED.z) <= BED.d*0.46;
-            const supportY = onBed ? BED.top : 0;
-            c.poseFloorOffset = THREE.MathUtils.clamp(c.poseFloorOffset + supportY - minY, -0.75, 2.5);
+            // Give the mattress a small visual clearance. A mathematically exact
+            // contact point still looks sunk because the duvet surface is rounded
+            // and the avatar mesh has broad, flat skin triangles.
+            const supportY = onBed ? BED.top + 0.085 : 0.015;
+            const correction = supportY - minY;
+            c.poseFloorOffset = THREE.MathUtils.clamp(c.poseFloorOffset + correction, -0.75, 2.5);
             c.group.position.y = c.pos.y + c.hop + c.poseFloorOffset;
             c.vrm.scene.updateWorldMatrix(true, true);
           }
