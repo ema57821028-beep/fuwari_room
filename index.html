@@ -379,7 +379,7 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     const c = { id, key: meta.key, name: meta.name || ('キャラ' + id), vrm:v, nodes, group:g, ring, ringHit, hipsRestY: nodes.hips.position.y,
       pos: new THREE.Vector3(), heading:0, mode:'idle', target:null, after:null, modeUntil:0, faceCamera:false, speed:0, walkPhase:Math.random()*6,
       hop:0, hopV:0, happyUntil:0, blinkAt:2 + Math.random()*2, nextIdea:3 + Math.random()*5, wearing: store.get('wearing:' + meta.key, 'default'),
-      origTex:new Map(), texCache:new Map(), bubble: makeBubble(), bubbleT:0, seat:null, poseData:null, poseActive:false, faceW:{happy:0, relaxed:0, surprised:0, sad:0, angry:0}, props:[], selectedProp:null };
+      origTex:new Map(), texCache:new Map(), bubble: makeBubble(), bubbleT:0, seat:null, poseData:null, poseActive:false, poseFloorOffset:0, faceW:{happy:0, relaxed:0, surprised:0, sad:0, angry:0}, props:[], selectedProp:null };
     const spot = freeSpot(); c.pos.set(spot[0], 0, spot[1]); c.heading = Math.random()*Math.PI*2;
     chars.push(c); try { applyOutfit(c); } catch(e){ console.error(e); }
     return c;
@@ -1437,6 +1437,21 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     // Manual eye sliders take control during pose editing; restore camera tracking outside pose mode.
     if (c.vrm.lookAt) c.vrm.lookAt.target = posing ? null : camera;
     c.vrm.update(dt);
+    // Pose floor correction: measure the actually deformed/skinned avatar and
+    // offset the whole character so its lowest point rests on the room floor.
+    // This also removes unwanted hovering when a pose's hipsDrop is too large.
+    if (posing){
+      try {
+        c.vrm.scene.updateWorldMatrix(true, true);
+        const floorBox = new THREE.Box3().setFromObject(c.vrm.scene, true);
+        if (Number.isFinite(floorBox.min.y) && floorBox.max.y > floorBox.min.y){
+          const localBottom = floorBox.min.y - c.group.position.y;
+          c.poseFloorOffset = THREE.MathUtils.clamp(-localBottom, -0.35, 1.25);
+        }
+      } catch(e) { /* Keep the last safe floor offset if precise bounds are unavailable. */ }
+    } else {
+      c.poseFloorOffset = 0;
+    }
   }
   function frame(){
     requestAnimationFrame(frame);
@@ -1462,7 +1477,7 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
       else if (c.faceTo && t >= c.modeUntil) c.faceTo = null;
       c.speed += ((moving ? (running ? 1.25 : 1) : 0) - c.speed)*Math.min(1, dt*6);
       if (c.hopV !== 0 || c.hop > 0){ c.hop += c.hopV*dt; c.hopV -= 9.8*dt; if (c.hop <= 0){ c.hop = 0; c.hopV = 0; } }
-      c.group.position.set(c.pos.x, c.pos.y + c.hop, c.pos.z); c.group.rotation.y = c.heading;
+      c.group.position.set(c.pos.x, c.pos.y + c.hop + ((poseMode && c.poseActive) ? (c.poseFloorOffset || 0) : 0), c.pos.z); c.group.rotation.y = c.heading;
       animate(c, t, dt, moving, running);
     });
 
