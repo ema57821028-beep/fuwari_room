@@ -193,10 +193,9 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
       <p class="note">POSE1コードを書き出したJSON・TXTファイル、またはPOSE1形式のJSONを選んでね。テキストの貼り付けは不要だよ。</p>
       <p class="label" style="margin-top:16px">ポーズを維持したままモーションを追加</p>
       <div class="row" style="margin-top:8px">
-        <button class="small primary" id="codeImportVRMA">VRMAを読み込む</button>
-        <button class="small" id="codeOpenMotions">読み込み済みモーション</button>
+        <button class="small primary" id="codeImportVRMA">VRMAを読み込んで再生</button>
       </div>
-      <p class="note">ポーズモード中でもVRMAを追加・再生できるよ。指だけのVRMAなど、動かすボーンが限定されたモーションなら、ほかのポーズを保ったまま動かせます。</p>
+      <p class="note">選んだVRMAを読み込むと、そのまま選択中のキャラで再生します。ポーズモードは解除しません。</p>
     </section>
   </div>
 </div>
@@ -1585,15 +1584,17 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   $('allBtn').onclick = () => { motionAll = !motionAll; $('allBtn').setAttribute('aria-pressed', motionAll); };
   $('vrmaAdd').onclick = () => $('vrmaFile').click();
   // ポーズパネルの「コード」タブからもVRMAを追加・再生できるようにする。
-  $('codeImportVRMA').onclick = () => $('vrmaFile').click();
-  $('codeOpenMotions').onclick = () => { renderMotions(); $('motionModal').hidden = false; };
+  let playImportedVRMAFromCode = false;
+  $('codeImportVRMA').onclick = () => { playImportedVRMAFromCode = true; $('vrmaFile').click(); };
   $('vrmaFile').onchange = async e => {
     const files = [...(e.target.files || [])]; e.target.value = '';
+    const autoPlay = playImportedVRMAFromCode; playImportedVRMAFromCode = false;
     for (const f of files){
       try { if (f.size > 40*1024*1024) throw new Error('big');
         const buf = await f.arrayBuffer(); const m = await parseVRMA(buf.slice(0)); const key = 'a' + Date.now() + Math.floor(Math.random()*1000);
         motions.set(key, m); await idb.put('motion:' + key, {name:f.name, buf});
         motionList.push({key, name: f.name.replace(/\.(vrma|glb)$/i, '').slice(0, 24)}); await idb.put('motions', motionList);
+        if (autoPlay){ const target = sel || chars[0]; if (target){ playMotion(target, key, m, motionLoop); say(`「${f.name}」を読み込んで再生中だよ`, 2200); } else { say('VRMAは保存できたけど、再生するキャラがいないよ', 2400); } }
       } catch(err){ console.error(err); say(err && err.message === 'notvrma' ? `「${f.name}」はVRMAじゃないみたい` : `「${f.name}」は読み込めなかったよ`, 2600); }
     }
     renderMotions();
