@@ -208,6 +208,10 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     <p>VRMAファイルを読み込むと、選んでいるキャラ（または全員）がその動きをします。ファイルはこのブラウザの中だけに保存されます。</p>
     <div class="row"><button id="vrmaAdd" class="primary">VRMAを読み込む</button><button id="motionStop">止める</button></div>
     <div class="row"><button id="loopBtn" aria-pressed="true">くり返す</button><button id="allBtn" aria-pressed="false">みんなで</button></div>
+    <div class="row" style="align-items:center;gap:10px;margin:10px 0">
+      <label for="motionSpeed" style="white-space:nowrap">再生速度 <strong id="motionSpeedValue">0.50倍</strong></label>
+      <input id="motionSpeed" type="range" min="0.10" max="2.00" step="0.05" value="0.50" style="flex:1;min-width:0">
+    </div>
     <div id="motionList"></div>
     <div style="display:flex;justify-content:flex-end;margin-top:12px"><button id="motionClose">とじる</button></div>
   </div>
@@ -620,9 +624,10 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
       if (offset.length() > 0.1){ dist = THREE.MathUtils.clamp(offset.length(), 0.7, 9); yaw = Math.atan2(offset.x, offset.z); pitch = Math.asin(THREE.MathUtils.clamp(offset.y / offset.length(), -1, 1)); }
       freeCamera = true; snapCam = false;
     } else { freeCamera = false; snapCam = true; }
-    $('camModeBtn').textContent = freeCamera ? '追従カメラ' : 'フリーカメラ';
+    $('camModeBtn').textContent = freeCamera ? '追従カメラに切替' : 'フリーカメラに切替';
     $('camModeBtn').setAttribute('aria-pressed', String(freeCamera));
   };
+  $('camModeBtn').textContent = 'フリーカメラに切替';
   const actionBtn = $('action'); let actionFn = null;
   actionBtn.onclick = () => { if (actionFn) actionFn(); };
 
@@ -1461,14 +1466,14 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     stopAnim(c); if (c.mode === 'sit') standUp(c); c.mode = 'idle'; c.target = null; c.after = null;
     c.clips = c.clips || {}; if (!c.clips[key]) c.clips[key] = buildClip(c, m);
     c.mixer = c.mixer || new THREE.AnimationMixer(c.vrm.scene);
-    const action = c.mixer.clipAction(c.clips[key]); action.reset(); action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); action.clampWhenFinished = true; action.play();
+    const action = c.mixer.clipAction(c.clips[key]); action.reset(); action.timeScale = motionSpeed; action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); action.clampWhenFinished = true; action.play();
     const exprI = []; for (const [name, t] of m.expr) exprI.push([name, new THREE.NumberKeyframeTrack('e.weight', t.times, t.values).createInterpolant()]);
     c.anim = {action, exprI, time:0, loop, dur: m.duration || 1};
   }
   function stopAnim(c){ if (!c || !c.anim) return; c.anim.action.stop(); c.anim = null;
     const em = c.vrm.expressionManager; if (em) ['aa','ih','ou','ee','oh','blink','happy','relaxed','surprised','sad','angry'].forEach(n => { try { em.setValue(n, 0); } catch(e){} }); }
   function runAnim(c, dt){
-    const a = c.anim; c.mixer.update(dt); a.time += dt; clampUpright(c);
+    const a = c.anim; c.mixer.update(dt); a.time += dt * motionSpeed; clampUpright(c);
     const em = c.vrm.expressionManager, tt = a.loop ? a.time % a.dur : Math.min(a.time, a.dur);
     if (em) a.exprI.forEach(([n, it]) => { try { em.setValue(n, it.evaluate(tt)[0]); } catch(e){} });
     if (!a.loop && a.time >= a.dur + 0.3) stopAnim(c);
@@ -1476,7 +1481,12 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   // library (kept in this browser only)
   const motions = new Map();          // key -> parsed motion
   let motionList = [];                // [{key, name}]
-  let motionLoop = true, motionAll = false;
+  let motionLoop = true, motionAll = false, motionSpeed = 0.5;
+  $('motionSpeed').addEventListener('input', e => {
+    motionSpeed = THREE.MathUtils.clamp(Number(e.target.value) || 0.5, 0.1, 2.0);
+    $('motionSpeedValue').textContent = motionSpeed.toFixed(2) + '倍';
+    chars.forEach(c => { if (c.anim && c.anim.action) c.anim.action.timeScale = motionSpeed; });
+  });
   async function loadMotions(){ motionList = (await idb.get('motions')) || []; renderMotions(); }
   async function getMotion(key){ if (motions.has(key)) return motions.get(key); const rec = await idb.get('motion:' + key); if (!rec) return null;
     const m = await parseVRMA(rec.buf.slice(0)); motions.set(key, m); return m; }
