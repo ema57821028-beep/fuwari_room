@@ -191,6 +191,12 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
       </div>
       <input type="file" id="poseDataFile" accept=".json,.txt,application/json,text/plain" hidden>
       <p class="note">POSE1コードを書き出したJSON・TXTファイル、またはPOSE1形式のJSONを選んでね。テキストの貼り付けは不要だよ。</p>
+      <p class="label" style="margin-top:16px">ポーズを維持したままモーションを追加</p>
+      <div class="row" style="margin-top:8px">
+        <button class="small primary" id="codeImportVRMA">VRMAを読み込む</button>
+        <button class="small" id="codeOpenMotions">読み込み済みモーション</button>
+      </div>
+      <p class="note">ポーズモード中でもVRMAを追加・再生できるよ。指だけのVRMAなど、動かすボーンが限定されたモーションなら、ほかのポーズを保ったまま動かせます。</p>
     </section>
   </div>
 </div>
@@ -1578,6 +1584,9 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   $('loopBtn').onclick = () => { motionLoop = !motionLoop; $('loopBtn').setAttribute('aria-pressed', motionLoop); };
   $('allBtn').onclick = () => { motionAll = !motionAll; $('allBtn').setAttribute('aria-pressed', motionAll); };
   $('vrmaAdd').onclick = () => $('vrmaFile').click();
+  // ポーズパネルの「コード」タブからもVRMAを追加・再生できるようにする。
+  $('codeImportVRMA').onclick = () => $('vrmaFile').click();
+  $('codeOpenMotions').onclick = () => { renderMotions(); $('motionModal').hidden = false; };
   $('vrmaFile').onchange = async e => {
     const files = [...(e.target.files || [])]; e.target.value = '';
     for (const f of files){
