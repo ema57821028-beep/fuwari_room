@@ -182,9 +182,13 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
       <p class="note">小道具は簡易3D形状で作成。手・首・頭に追従し、床置きにも対応するよ。</p>
     </section>
     <section class="sec" id="sec-code">
-      <p class="label">ポーズをコードにして、ほかのページとやりとりできます</p>
-      <textarea id="codeBox" placeholder="ここにコードを貼り付け" aria-label="ポーズのコード"></textarea>
-      <div class="row" style="margin-top:8px"><button class="small" id="toCode">今のポーズをコードにする</button><button class="small" id="fromCode">コードから読み込む</button></div>
+      <p class="label">ポーズデータをファイルから読み込めます</p>
+      <div class="row" style="margin-top:8px">
+        <button class="small primary" id="importPoseFile">ポーズデータをインポート</button>
+        <button class="small" id="exportPoseFile">今のポーズを保存</button>
+      </div>
+      <input type="file" id="poseDataFile" accept=".json,.txt,application/json,text/plain" hidden>
+      <p class="note">POSE1コードを書き出したJSON・TXTファイル、またはPOSE1形式のJSONを選んでね。テキストの貼り付けは不要だよ。</p>
     </section>
   </div>
 </div>
@@ -1054,13 +1058,44 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   document.getElementById('savePose').onclick = () => { const l = readSaved(); l.push(snapshot()); writeSaved(l.slice(-8)); renderSaved(); say('ポーズを保存したよ'); };
   document.getElementById('clearSaved').onclick = () => { writeSaved([]); renderSaved(); };
   document.getElementById('resetAll').onclick = () => { resetPose(); setFace('neutral'); renderSliders(); };
-  const codeBox = document.getElementById('codeBox');
-  document.getElementById('toCode').onclick = async () => {
-    codeBox.value = toCode(snapshot()); codeBox.focus(); codeBox.select();
-    try { await navigator.clipboard.writeText(codeBox.value); say('コードをコピーしたよ'); } catch(e){ say('コードを長押ししてコピーしてね'); }
+  const poseDataFile = document.getElementById('poseDataFile');
+  document.getElementById('importPoseFile').onclick = () => poseDataFile.click();
+  poseDataFile.onchange = async e => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      const raw = (await file.text()).trim();
+      let snap;
+      if (raw.startsWith('POSE1:')) {
+        snap = fromCode(raw);
+      } else {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed === 'string' && parsed.trim().startsWith('POSE1:')) {
+          snap = fromCode(parsed);
+        } else if (parsed && typeof parsed === 'object' && typeof parsed.code === 'string' && parsed.code.startsWith('POSE1:')) {
+          snap = fromCode(parsed.code);
+        } else {
+          snap = parsed;
+        }
+      }
+      if (!snap || typeof snap !== 'object' || !snap.v || typeof snap.v !== 'object') {
+        throw new Error('POSE1形式のポーズデータではありません');
+      }
+      restore(snap);
+      say('ポーズデータをインポートしたよ');
+    } catch(err) {
+      console.error(err);
+      say('インポートできなかったよ：' + (err.message || 'データ形式を確認してね'));
+    }
+    poseDataFile.value = '';
   };
-  document.getElementById('fromCode').onclick = () => {
-    try { restore(fromCode(codeBox.value)); say('ポーズを読み込んだよ'); } catch(e){ say('コードが読めなかったよ'); }
+  document.getElementById('exportPoseFile').onclick = () => {
+    const data = JSON.stringify(snapshot(), null, 2);
+    const url = URL.createObjectURL(new Blob([data], {type:'application/json'}));
+    const a = document.createElement('a');
+    a.href = url; a.download = 'pose1.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    say('ポーズJSONを保存したよ');
   };
   const faceChips = document.getElementById('faceChips');
   FACES.forEach(([k,l]) => { const b = document.createElement('button'); b.textContent = l; b.dataset.face = k; b.onclick = () => setFace(k); faceChips.appendChild(b); });
