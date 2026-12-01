@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>おへやとまち</title>
+<meta name="theme-color" content="#F6E9EE">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
@@ -102,6 +106,82 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   background:var(--chip);color:var(--chip-ink);-webkit-user-select:text;user-select:text;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .chat input:focus{outline:3px solid var(--accent);outline-offset:1px}
 .chat button{flex:none}
+
+/* ================= UI refresh: full screen, quiet controls ================= */
+:root{--dockH:56px;--glass:color-mix(in srgb,var(--card) 84%,transparent);--edge:color-mix(in srgb,var(--chip-ink) 14%,transparent);
+  --safeL:env(safe-area-inset-left,0px);--safeR:env(safe-area-inset-right,0px);--safeT:env(safe-area-inset-top,0px);--safeB:env(safe-area-inset-bottom,0px)}
+.top{flex-wrap:nowrap;overflow:hidden;gap:5px;padding:calc(var(--safeT) + 8px) calc(var(--safeR) + 10px) 0 calc(var(--safeL) + 10px)}
+.pill{padding:6px 11px;font-size:12px;background:var(--glass);border:1px solid var(--edge);white-space:nowrap}
+#selName:empty{display:none}
+body.posing #coins,body.posing #mood{display:none}
+@media (max-width:370px){ #clock{display:none} }
+
+/* bottom dock: one capsule instead of a wall of buttons */
+.bar{left:50%;right:auto;bottom:calc(var(--safeB) + 12px);transform:translateX(-50%);flex-wrap:nowrap;gap:4px;padding:5px;
+  max-width:calc(100vw - 20px);background:var(--glass);border:1px solid var(--edge);border-radius:999px;
+  box-shadow:0 6px 24px #0000001f;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);pointer-events:auto}
+.bar button{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;padding:11px 15px;white-space:nowrap}
+.bar button.primary{background:var(--accent);color:#fff}
+.bar button[aria-expanded="true"]{background:var(--chip-ink);color:var(--card)}
+body.posing .bar,body.posing .more{display:none}
+
+.more{position:fixed;z-index:23;left:50%;transform:translateX(-50%);bottom:calc(var(--safeB) + 12px + var(--dockH) + 10px);
+  width:min(360px,calc(100vw - 24px));display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px;
+  background:var(--glass);border:1px solid var(--edge);border-radius:22px;box-shadow:0 10px 30px #00000026;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.more[hidden]{display:none}
+.more button{background:color-mix(in srgb,var(--chip-ink) 7%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:14px;padding:13px 10px}
+
+/* camera rail: small round buttons on the edge */
+.rail{position:fixed;z-index:22;right:calc(var(--safeR) + 10px);top:calc(var(--safeT) + 50px);display:flex;flex-direction:column;gap:8px}
+.rail button,.zenExit{width:42px;height:42px;padding:0;display:grid;place-items:center;background:var(--glass);border:1px solid var(--edge);box-shadow:0 3px 12px #0000001f}
+.rail button[aria-pressed="true"]{background:var(--chip-ink);color:var(--card)}
+.rail svg,.zenExit svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.bar button[hidden],.more button[hidden],.rail button[hidden]{display:none}
+.zenExit{position:fixed;z-index:40;right:calc(var(--safeR) + 12px);bottom:calc(var(--safeB) + 12px);display:none;opacity:.5}
+.zenExit:hover,.zenExit:focus-visible{opacity:1}
+body.zen .top,body.zen .bar,body.zen .more,body.zen .rail,body.zen .sheet,body.zen .chat,body.zen .action{display:none !important}
+body.zen .zenExit{display:grid}
+.action{bottom:calc(var(--safeB) + 12px + var(--dockH) + 14px)}
+.chat{right:64px}
+
+.toast{position:fixed;z-index:45;left:50%;top:calc(var(--safeT) + 52px);transform:translate(-50%,-6px);max-width:min(86vw,360px);
+  padding:9px 14px;border-radius:14px;background:var(--chip-ink);color:var(--card);font-size:13px;font-weight:700;text-align:center;
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+.toast.show{opacity:.94;transform:translate(-50%,0)}
+
+/* pose panel: bottom sheet on phones (portrait), side panel when the screen is wide */
+.sheet{left:0;right:0;top:auto;bottom:0;width:auto;height:var(--sheetH,44vh);max-height:85vh;
+  border-radius:22px 22px 0 0;border-bottom:0;box-shadow:0 -8px 30px #0000002a;
+  background:color-mix(in srgb,var(--card) 93%,transparent);padding-bottom:var(--safeB)}
+.sheet.collapsed{height:auto;width:auto}
+.sheetHead{position:relative;display:flex;align-items:center;gap:8px;padding:14px 10px 6px;cursor:ns-resize;touch-action:none}
+.sheetHead .grip{position:absolute;left:50%;top:6px;width:40px;height:5px;margin-left:-20px;border-radius:3px;background:color-mix(in srgb,var(--chip-ink) 28%,transparent)}
+.sheetToggle{flex:1;font-size:13px;padding:9px 10px;color:var(--soft)}
+.sheetDone{padding:9px 16px;font-size:13px;background:var(--accent);color:#fff}
+.sheetHide,.sheetShow{display:none !important}
+.sheet .tabs{padding:4px 10px 8px}
+.sheet .tabs button{padding:8px 14px;font-size:13px}
+@media (orientation:landscape) and (min-width:700px){
+  .sheet{left:auto;right:calc(var(--safeR) + 10px);top:calc(var(--safeT) + 10px);bottom:calc(var(--safeB) + 10px);
+    width:min(380px,42vw);height:auto;max-height:none;border-radius:20px;border-bottom:1px solid var(--edge);padding-bottom:0}
+  .sheet.collapsed{bottom:auto;width:min(380px,42vw)}
+  .sheetHead{cursor:default;padding-top:8px}
+  .sheetHead .grip{display:none}
+  body.posing .rail{right:auto;left:calc(var(--safeL) + 10px)}
+  body.posing .top{padding-right:calc(var(--safeR) + min(380px,42vw) + 22px)}
+  body.posing .toast{left:calc((100vw - min(380px,42vw)) / 2)}
+}
+/* file picker: the real file input sits on top of the button so the tap opens the picker directly */
+.fileWrap{position:relative;display:grid}
+.fileWrap:has(> button[hidden]){display:none}
+.fileWrap > button{width:100%}
+.fileOverlay{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0;border:0;padding:0}
+.fileWrap:active > button{transform:scale(.95)}
+/* slider labels share the class name "top" with the header bar; keep them in place */
+.slider .top{position:static;padding:0;overflow:visible;flex-wrap:nowrap;z-index:auto;pointer-events:auto}
+.sheetToggle{background:transparent;text-align:left}
+@media (prefers-reduced-motion:reduce){ .toast,button{transition:none} }
 </style>
 </head>
 <body>
@@ -119,23 +199,34 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
 </div>
 <div class="stick" id="stick"><i id="knob"></i></div>
 <button class="action" id="action" hidden>…</button>
-<div class="bar">
+<div class="bar" id="bar">
   <button id="ctrlBtn" class="primary">じぶんで操作</button>
+  <button id="poseBtn">ポーズ</button>
+  <button id="motionBtn">モーション</button>
+  <button id="moreBtn" type="button" aria-expanded="false" aria-controls="moreMenu">その他</button>
+</div>
+<div class="more" id="moreMenu" hidden>
   <button id="callBtn">よぶ</button>
   <button id="sitBtn">ソファにすわって</button>
   <button id="windowBtn">窓の外を見て</button>
   <button id="outfitBtn">着替え</button>
-  <button id="centerBtn">カメラを戻す</button>
-  <button id="camModeBtn" class="primary" aria-pressed="false">フリーカメラ</button>
-  <button id="poseBtn">ポーズ</button>
-  <button id="motionBtn">モーション</button>
   <button id="modelBtn">モデルを追加</button>
   <button id="modelRemove" hidden>このキャラを外す</button>
-  <input type="file" id="modelFile" accept=".vrm" hidden>
 </div>
+<input type="file" id="modelFile" hidden>
+<div class="rail" id="rail">
+  <button id="centerBtn" type="button" aria-label="カメラを戻す" title="カメラを戻す"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/></svg></button>
+  <button id="camModeBtn" type="button" aria-pressed="false" aria-label="フリーカメラにする" title="フリーカメラにする"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></button>
+  <button id="fsBtn" type="button" aria-pressed="false" aria-label="全画面にする" title="全画面にする"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+  <button id="hideUiBtn" type="button" aria-label="ボタンを隠す" title="ボタンを隠す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.9 4.2A10 10 0 0 1 12 4c5 0 9 4.5 10 8a13 13 0 0 1-2.2 3.6M6.6 6.6C4.4 8 2.8 10 2 12c1 3.5 5 8 10 8 1.9 0 3.6-.6 5.1-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2M2 2l20 20"/></svg></button>
+</div>
+<button id="zenExit" class="zenExit" type="button" aria-label="ボタンを表示" title="ボタンを表示"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="sheet" id="sheet" hidden>
   <div class="sheetHead" id="sheetHead">
-    <button class="sheetToggle" id="sheetToggle" aria-expanded="true">⠿ ポーズパネル</button>
+    <span class="grip" aria-hidden="true"></span>
+    <button class="sheetToggle" id="sheetToggle" aria-expanded="true">パネルをたたむ</button>
+    <button class="sheetDone primary" id="poseDone" type="button">ポーズをおわる</button>
     <button class="sheetHide" id="sheetHide" type="button" aria-label="パネルを隠す">✕</button>
   </div>
   <div class="tabs">
@@ -238,6 +329,9 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   const statusEl = $('status');
   if (!window.THREE || !THREE.GLTFLoader || !window.THREE_VRM){ statusEl.textContent = '表示に必要な部品を読み込めませんでした。ページを開き直してください。'; return; }
   const D = Math.PI/180;
+  let toastTimer = 0;
+  function toast(msg){ const el = $('toast'); if (!el) return; el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 1800); }
   const renderer = new THREE.WebGLRenderer({antialias:true});
   renderer.setPixelRatio(Math.min(devicePixelRatio||1, 2)); renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -621,7 +715,7 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     $('callBtn').hidden = !inRoom || controlled; $('sitBtn').hidden = !inRoom || controlled; $('windowBtn').hidden = !inRoom || controlled;
   }
   $('ctrlBtn').onclick = () => { controlled = !controlled; const c = sel; if (c){ if (c.mode === 'sit') standUp(c); c.mode = 'idle'; c.target = null; } updateBar(); if (controlled && c) say('どこに行こうかな？', 1800); };
-  $('centerBtn').onclick = () => { if (freeCamera){ freeLook.set(0, 1.0, 0); yaw = 0.25; pitch = 18*D; dist = 7.2; } else if (sel) yaw = sel.heading + Math.PI; pitch = 22*D; if (!freeCamera) dist = 4.6; snapCam = true; };
+  $('centerBtn').onclick = () => { if (freeCamera){ freeLook.set(0, 1.0, 0); yaw = 0.25; pitch = 18*D; dist = 7.2; } else if (sel) yaw = sel.heading + Math.PI; pitch = 22*D; if (!freeCamera) dist = 4.6; snapCam = true; toast('カメラを戻しました'); };
   $('camModeBtn').onclick = () => {
     if (!freeCamera){
       if (sel) freeLook.set(sel.pos.x, sel.pos.y + (poseMode ? 0.8 : 0.9), sel.pos.z);
@@ -631,10 +725,10 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
       if (offset.length() > 0.1){ dist = THREE.MathUtils.clamp(offset.length(), 0.7, 9); yaw = Math.atan2(offset.x, offset.z); pitch = Math.asin(THREE.MathUtils.clamp(offset.y / offset.length(), -1, 1)); }
       freeCamera = true; snapCam = false;
     } else { freeCamera = false; snapCam = true; }
-    $('camModeBtn').textContent = freeCamera ? '追従カメラに切替' : 'フリーカメラに切替';
+    setCamLabel(); toast(freeCamera ? 'フリーカメラ：ドラッグで自由に見回せます' : '追従カメラに戻しました');
     $('camModeBtn').setAttribute('aria-pressed', String(freeCamera));
   };
-  $('camModeBtn').textContent = 'フリーカメラに切替';
+  function setCamLabel(){ const t = freeCamera ? '追従カメラに戻す' : 'フリーカメラにする'; $('camModeBtn').setAttribute('aria-label', t); $('camModeBtn').title = t; }
   const actionBtn = $('action'); let actionFn = null;
   actionBtn.onclick = () => { if (actionFn) actionFn(); };
 
@@ -1137,11 +1231,18 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     updateBar(); updateViewOffset();
   }
   function updateViewOffset(){
-    // Keep the 3D room rendered over the full screen at all times.
-    // The pose sheet is a translucent overlay and never resizes/crops the camera viewport.
-    camera.clearViewOffset();
+    // The scene always fills the whole screen. While the pose panel is open, the picture is
+    // shifted so the character sits in the middle of the part of the screen that is still visible.
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
+    let ox = 0, oy = 0;
+    if (poseMode && !sheet.hidden && !document.body.classList.contains('zen')){
+      const r = sheet.getBoundingClientRect();
+      if (r.width < innerWidth * 0.85){ if (!sheet.classList.contains('collapsed')) ox = Math.max(0, innerWidth - r.left) / 2; }   // side panel
+      else oy = Math.max(0, innerHeight - r.top) / 2;                              // bottom sheet
+    }
+    if (ox || oy) camera.setViewOffset(innerWidth, innerHeight, ox, oy, innerWidth, innerHeight);
+    else camera.clearViewOffset();
     camera.updateProjectionMatrix();
   }
   addEventListener('resize', () => setTimeout(updateViewOffset, 50));
@@ -1152,27 +1253,39 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   let sheetDrag = null, sheetDragged = false, suppressSheetClick = false;
   function setCollapsed(cl){
     sheet.classList.toggle('collapsed', cl); document.body.classList.toggle('collapsed', cl);
-    sheetToggle.textContent = cl ? '▼ ポーズパネルを開く' : '⠿ ポーズパネル（移動）'; sheetToggle.setAttribute('aria-expanded', !cl); updateViewOffset();
+    sheetToggle.textContent = cl ? 'パネルをひらく' : 'パネルをたたむ'; sheetToggle.setAttribute('aria-expanded', !cl); requestAnimationFrame(updateViewOffset);
   }
   sheetToggle.onclick = () => { if (suppressSheetClick){ suppressSheetClick=false; return; } setCollapsed(!sheet.classList.contains('collapsed')); };
   sheetHide.onclick = () => { sheet.hidden = true; sheetShow.hidden = false; };
   sheetShow.onclick = () => { sheet.hidden = false; sheetShow.hidden = true; };
+  // Bottom sheet: drag the header up/down to resize; drag low to fold it. (Side panel in landscape: fixed.)
+  const isSidePanel = () => sheet.getBoundingClientRect().width < innerWidth * 0.85;
+  try { const h = Number(localStorage.getItem('life:sheetH')); if (h > 0) sheet.style.setProperty('--sheetH', h + 'px'); } catch(_){}
   sheetHead.addEventListener('pointerdown', e => {
-    if (e.target === sheetHide) return;
-    sheetDrag = {id:e.pointerId,x:e.clientX,y:e.clientY,left:sheet.offsetLeft,top:sheet.offsetTop}; sheetDragged=false;
-    try{sheetHead.setPointerCapture(e.pointerId);}catch(_){}
+    if (e.target.closest('button') || isSidePanel()) return;
+    sheetDrag = {id:e.pointerId, y:e.clientY, h:sheet.getBoundingClientRect().height}; sheetDragged = false;
+    try { sheetHead.setPointerCapture(e.pointerId); } catch(_){}
   });
   sheetHead.addEventListener('pointermove', e => {
     if (!sheetDrag || e.pointerId !== sheetDrag.id) return;
-    const dx=e.clientX-sheetDrag.x, dy=e.clientY-sheetDrag.y;
-    if (Math.abs(dx)+Math.abs(dy)>5) sheetDragged=true;
+    const dy = sheetDrag.y - e.clientY;
+    if (Math.abs(dy) > 6) sheetDragged = true;
     if (!sheetDragged) return;
-    const maxL=Math.max(0,innerWidth-sheet.offsetWidth), maxT=Math.max(0,innerHeight-sheet.offsetHeight);
-    sheet.style.left=Math.max(0,Math.min(maxL,sheetDrag.left+dx))+'px'; sheet.style.top=Math.max(0,Math.min(maxT,sheetDrag.top+dy))+'px';
-    sheet.style.right='auto'; sheet.style.bottom='auto';
+    if (sheet.classList.contains('collapsed') && dy > 0){ setCollapsed(false); sheetDrag.h = 120; }
+    const h = Math.max(110, Math.min(innerHeight * 0.85, sheetDrag.h + dy));
+    sheet.style.setProperty('--sheetH', h + 'px'); updateViewOffset();
   });
-  function endSheetDrag(e){ if(sheetDrag && e.pointerId===sheetDrag.id){ if(sheetDragged){suppressSheetClick=true;setTimeout(()=>suppressSheetClick=false,250);} sheetDrag=null; } }
-  sheetHead.addEventListener('pointerup',endSheetDrag); sheetHead.addEventListener('pointercancel',endSheetDrag);
+  function endSheetDrag(e){
+    if (!sheetDrag || e.pointerId !== sheetDrag.id) return;
+    const h = sheet.getBoundingClientRect().height;
+    if (sheetDragged){
+      if (h < 150) setCollapsed(true);
+      else { try { localStorage.setItem('life:sheetH', Math.round(h)); } catch(_){} }
+      suppressSheetClick = true; setTimeout(() => suppressSheetClick = false, 250);
+    } else if (!e.target.closest || !e.target.closest('button')) setCollapsed(!sheet.classList.contains('collapsed'));
+    sheetDrag = null; updateViewOffset();
+  }
+  sheetHead.addEventListener('pointerup', endSheetDrag); sheetHead.addEventListener('pointercancel', endSheetDrag);
   function startPose(){
     const c = sel; if (!c) return; stopAnim(c); c.target = null; c.after = null;
     setPoseMode(true); setCollapsed(false);
@@ -1180,6 +1293,46 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   }
   poseBtn.onclick = () => { if (!poseMode) startPose(); else { setPoseMode(false); if (sel && sel.mode === 'sit') restore({v:{}}); } };
   resetPose(); setFace('neutral'); poseReady = true;
+
+  // ================= SCREEN CONTROLS =================
+  $('poseDone').onclick = () => poseBtn.click();
+  // "その他" menu
+  const moreBtn = $('moreBtn'), moreMenu = $('moreMenu');
+  function setMore(open){ moreMenu.hidden = !open; moreBtn.setAttribute('aria-expanded', String(open)); }
+  moreBtn.onclick = () => setMore(moreMenu.hidden);
+  moreMenu.addEventListener('click', e => { if (e.target.closest('button')) setTimeout(() => setMore(false), 0); });
+  $('modelFile').addEventListener('change', () => setMore(false));
+  document.addEventListener('pointerdown', e => { if (!moreMenu.hidden && !moreMenu.contains(e.target) && !moreBtn.contains(e.target)) setMore(false); }, true);
+  // Fullscreen
+  const fsBtn = $('fsBtn'), docEl = document.documentElement;
+  const fsReq = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+  const fsExit = document.exitFullscreen || document.webkitExitFullscreen;
+  const isFS = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  if (!fsReq) fsBtn.hidden = true;
+  function syncFS(){ const on = isFS(); fsBtn.setAttribute('aria-pressed', String(on));
+    const t = on ? '全画面をやめる' : '全画面にする'; fsBtn.setAttribute('aria-label', t); fsBtn.title = t;
+    setTimeout(updateViewOffset, 120); }
+  fsBtn.onclick = () => {
+    if (isFS()) { fsExit && fsExit.call(document); return; }
+    try { const p = fsReq.call(docEl, {navigationUI:'hide'}); if (p && p.catch) p.catch(() => toast('このブラウザでは全画面にできませんでした')); }
+    catch(_) { toast('このブラウザでは全画面にできませんでした'); }
+  };
+  const nativeClick = HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click = function(){
+    if (this.type === 'file' && isFS() && fsExit){
+      const input = this, p = fsExit.call(document);
+      (p && p.then ? p : Promise.resolve()).catch(() => {}).then(() => setTimeout(() => nativeClick.call(input), 80));
+      toast('ファイルを選ぶため全画面を解除しました');
+      return;
+    }
+    return nativeClick.call(this);
+  };
+  document.addEventListener('fullscreenchange', syncFS); document.addEventListener('webkitfullscreenchange', syncFS);
+  // Hide all buttons to look at the scene
+  function setZen(on){ document.body.classList.toggle('zen', on); setMore(false); requestAnimationFrame(updateViewOffset); }
+  $('hideUiBtn').onclick = () => { setZen(true); toast('右下の目のボタンで元に戻せます'); };
+  $('zenExit').onclick = () => setZen(false);
+  addEventListener('orientationchange', () => setTimeout(updateViewOffset, 200));
 
   // ================= PROP LIBRARY =================
   // Procedural, lightweight props; each prop is parented to a normalized humanoid bone or the character root.
