@@ -1365,7 +1365,7 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
       if (en && path === 'translation'){ const vals = new Float32Array(tk.values.length/3); for (let j=0;j<vals.length;j++) vals[j] = tk.values[3*j]; expr.set(en, {times:tk.times, values:vals}); }
     });
     if (!rot.size) throw new Error('notvrma');
-    return {duration: clip.duration, rot, tr, expr, hipsY: hipsRest.y > 0.1 ? hipsRest.y : 1};
+    return {duration: clip.duration, rot, tr, expr, hipsY: hipsRest.y > 0.1 ? hipsRest.y : 1, allowProne: !!(ext.extras && ext.extras.allowProne), tongue: (ext.extras && ext.extras.tongue) || null};
   }
   function buildClip(c, m){
     const vrm0 = c.vrm.meta && c.vrm.meta.metaVersion === '0', tracks = [];
@@ -1378,13 +1378,17 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   }
   // keep the body upright and in place (as with the pose sliders)
   const _e = new THREE.Euler();
-  const LIM = {hips:[25,180,25], spine:[35,60,30], chest:[30,45,25], upperChest:[20,30,20]};
+  const LIM_UPRIGHT = {hips:[25,180,25], spine:[35,60,30], chest:[30,45,25], upperChest:[20,30,20]};
+  const LIM_PRONE = {hips:[180,180,180], spine:[90,60,90], chest:[90,45,90], upperChest:[90,30,90]};
   function clampUpright(c){
+    const LIM = c.anim && c.anim.allowProne ? LIM_PRONE : LIM_UPRIGHT;
     for (const b in LIM){ const n = c.vrm.humanoid.getNormalizedBoneNode(b); if (!n) continue; const L = LIM[b];
       _e.setFromQuaternion(n.quaternion, 'YXZ');
       _e.x = THREE.MathUtils.clamp(_e.x, -L[0]*D, L[0]*D); _e.z = THREE.MathUtils.clamp(_e.z, -L[2]*D, L[2]*D);
       n.quaternion.setFromEuler(_e); }
-    const h = c.nodes.hips; h.position.y = Math.max(h.position.y, c.hipsRestY*0.55);
+    const h = c.nodes.hips;
+    if (c.anim && c.anim.allowProne){ const drop = legDropOf(c.nodes); h.position.y = Math.max(c.hipsRestY - drop, c.hipsRestY*0.55); }
+    else { h.position.y = Math.max(h.position.y, c.hipsRestY*0.55); }
     h.position.x = THREE.MathUtils.clamp(h.position.x, -0.6, 0.6); h.position.z = THREE.MathUtils.clamp(h.position.z, -0.6, 0.6);
   }
   function playMotion(c, key, m, loop){
@@ -1393,14 +1397,16 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
     c.mixer = c.mixer || new THREE.AnimationMixer(c.vrm.scene);
     const action = c.mixer.clipAction(c.clips[key]); action.reset(); action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); action.clampWhenFinished = true; action.play();
     const exprI = []; for (const [name, t] of m.expr) exprI.push([name, new THREE.NumberKeyframeTrack('e.weight', t.times, t.values).createInterpolant()]);
-    c.anim = {action, exprI, time:0, loop, dur: m.duration || 1};
+    c.anim = {action, exprI, time:0, loop, dur: m.duration || 1, allowProne: !!m.allowProne, tongue: m.tongue || null};
   }
   function stopAnim(c){ if (!c || !c.anim) return; c.anim.action.stop(); c.anim = null;
+    setTongueExpressions(c, null, 0.05, false); applyTongueMeshMorphs(c);
     const em = c.vrm.expressionManager; if (em) ['aa','ih','ou','ee','oh','blink','happy','relaxed','surprised','sad','angry'].forEach(n => { try { em.setValue(n, 0); } catch(e){} }); }
   function runAnim(c, dt){
     const a = c.anim; c.mixer.update(dt); a.time += dt; clampUpright(c);
     const em = c.vrm.expressionManager, tt = a.loop ? a.time % a.dur : Math.min(a.time, a.dur);
     if (em) a.exprI.forEach(([n, it]) => { try { em.setValue(n, it.evaluate(tt)[0]); } catch(e){} });
+    setTongueExpressions(c, {tongue:a.tongue}, dt, !!a.tongue); applyTongueMeshMorphs(c);
     if (!a.loop && a.time >= a.dur + 0.3) stopAnim(c);
   }
   // library (kept in this browser only)
