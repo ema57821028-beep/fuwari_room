@@ -1599,7 +1599,17 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
         await idb.put('motion:'+key,{name:f.name,buf,format:'fbx'});
         motionList.push({key,name:(f.name.replace(/\.fbx$/i,'')+' [FBX]').slice(0,24)}); await idb.put('motions',motionList);
         say('FBXのアニメーションを追加したよ',1800);
-      }catch(err){console.error(err); const msg=err.message==='fbx-no-animation'?'このFBXにはアニメーションが入っていないみたい':err.message==='fbx-no-humanoid-tracks'?'対応するHumanoidボーンの動きが見つからなかったよ':'FBXを読み込めなかったよ'; say(`${f.name}: ${msg}`,3000);}
+      }catch(err){
+        console.error('FBX motion import failed:',err);
+        let displayName=f.name;
+        try { displayName=decodeURIComponent(displayName); } catch(_){}
+        const detail=(err && (err.message || String(err))) || '原因不明のエラー';
+        const msg=detail==='fbx-no-animation'?'このFBXにはアニメーションが入っていないみたい':
+          detail==='fbx-no-humanoid-tracks'?'アニメーションはあるけど、対応するHumanoidボーンの動きが見つからなかったよ':
+          detail==='big'?'ファイルサイズが大きすぎるよ（80MBまで）':
+          `読み込み処理でエラー：${detail}`;
+        say(`${displayName}: ${msg}`,6500);
+      }
     }
     renderMotions();
   };
