@@ -208,6 +208,10 @@ body.zen .zenExit{display:grid}
 .scrollThumb::after{content:"";position:absolute;left:7px;right:7px;top:50%;height:8px;margin-top:-4px;
   border-top:2px solid color-mix(in srgb,var(--card) 80%,transparent);border-bottom:2px solid color-mix(in srgb,var(--card) 80%,transparent)}
 .scrollRail.active .scrollThumb{background:var(--accent)}
+.motionNote{display:flex;flex-direction:column;gap:8px;margin:2px 0 12px;padding:10px 12px;border-radius:14px;font-size:12px;line-height:1.55;
+  background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--chip-ink)}
+.motionNote[hidden]{display:none}
+.motionNote button{align-self:flex-start}
 @media (prefers-reduced-motion:reduce){ .toast,button{transition:none} }
 </style>
 </head>
@@ -264,6 +268,10 @@ body.zen .zenExit{display:grid}
     <button data-tab="code" aria-pressed="false">コード</button>
   </div>
   <div class="body">
+    <div class="motionNote" id="motionNote" hidden>
+      <span>モーション再生中です。表情・口の形・舌はそのまま反映されます。体の向きや手足を変えるときは、モーションを止めてください。</span>
+      <button class="small" id="motionNoteStop" type="button">モーションを止めて体を編集</button>
+    </div>
     <section class="sec on" id="sec-parts">
       <div class="row" id="partChips"></div>
       <div id="sliders"></div>
@@ -1332,7 +1340,13 @@ body.zen .zenExit{display:grid}
   }
   sheetHead.addEventListener('pointerup', endSheetDrag); sheetHead.addEventListener('pointercancel', endSheetDrag);
   function startPose(){
-    const c = sel; if (!c) return; stopAnim(c); c.target = null; c.after = null;
+    const c = sel; if (!c) return;
+    if (c.anim){   // keep the motion running; only the face layer can be edited
+      setPoseMode(true); setCollapsed(false);
+      const ft = sheet.querySelector('.tabs button[data-tab="face"]'); if (ft) ft.click();
+      syncMotionNote(); return;
+    }
+    c.target = null; c.after = null;
     setPoseMode(true); setCollapsed(false);
     if (c.mode === 'sit') restore({v:PRESETS[1].v}); else { c.mode = 'idle'; restore({v:{}}); }
   }
@@ -1340,6 +1354,18 @@ body.zen .zenExit{display:grid}
   resetPose(); setFace('neutral'); poseReady = true;
 
   // ================= SCREEN CONTROLS =================
+  function syncMotionNote(){
+    const n = document.getElementById('motionNote'); if (!n) return;
+    const show = !!(poseMode && sel && sel.anim);
+    if (n.hidden === show) n.hidden = !show;
+  }
+  setInterval(syncMotionNote, 300);
+  $('motionNoteStop').onclick = () => {
+    const c = sel; if (!c) return; stopAnim(c);
+    const ps = poseStateFor(c); if (!ps.initialized) resetPose(ps); c.poseActive = true;
+    renderSliders(); syncMotionNote();
+    const pt = sheet.querySelector('.tabs button[data-tab="parts"]'); if (pt) pt.click();
+  };
   $('poseDone').onclick = () => poseBtn.click();
   // "その他" menu
   const moreBtn = $('moreBtn'), moreMenu = $('moreMenu');
@@ -1808,6 +1834,25 @@ body.zen .zenExit{display:grid}
   }
   function stopAnim(c){ if (!c || !c.anim) return; c.anim.action.stop(); c.anim = null;
     const em = c.vrm.expressionManager; if (em) ['aa','ih','ou','ee','oh','blink','happy','relaxed','surprised','sad','angry'].forEach(n => { try { em.setValue(n, 0); } catch(e){} }); }
+  // Face layer on top of a playing motion. Expressions that the VRMA itself animates keep the VRMA's values.
+  function applyMotionFace(c, t, dt){
+    const em = c.vrm.expressionManager, a = c.anim, ps = poseStateFor(c);
+    if (!a.driven) a.driven = new Set(a.exprI.map(x => x[0]));
+    const free = n => !a.driven.has(n);
+    if (em){
+      for (const f in c.faceW){
+        c.faceW[f] += ((ps.face === f ? ps.faceAmount/100 : 0) - c.faceW[f]) * 0.15;
+        if (free(f)) try { em.setValue(f, c.faceW[f]); } catch(e){}
+      }
+      if (free('blink')){
+        let bl = 0; if (t > c.blinkAt){ const d = t - c.blinkAt; bl = d < 0.08 ? d/0.08 : d < 0.16 ? 1-(d-0.08)/0.08 : 0; if (d >= 0.16) c.blinkAt = t + 2 + Math.random()*3; }
+        try { em.setValue('blink', bl*(1 - Math.min(1, c.faceW.happy + c.faceW.relaxed)*0.9)); } catch(e){}
+      }
+      const vowel = c.mouthVowel || 'neutral';
+      ['aa','ih','ou','ee','oh'].forEach(n => { if (free(n)) try { em.setValue(n, vowel === n ? 1 : 0); } catch(e){} });
+    }
+    setTongueExpressions(c, ps, dt, true);
+  }
   function runAnim(c, dt){
     const a = c.anim; c.mixer.update(dt); a.time += dt * motionSpeed; clampUpright(c);
     const em = c.vrm.expressionManager, tt = a.loop ? a.time % a.dur : Math.min(a.time, a.dur);
@@ -1978,7 +2023,7 @@ body.zen .zenExit{display:grid}
   }
 
   function animate(c, t, dt, moving, running){
-    if (c.anim){ runAnim(c, dt); c.vrm.update(dt); return; }
+    if (c.anim){ runAnim(c, dt); applyMotionFace(c, t, dt); c.vrm.update(dt); applyTongueMeshMorphs(c); return; }
     const N = c.nodes, posing = poseMode && c.poseActive;
     const ps = poseStateFor(c);
     let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'sit' ? sitTargets() : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
