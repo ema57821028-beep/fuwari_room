@@ -1525,12 +1525,9 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
   const _e = new THREE.Euler();
   const LIM = {hips:[25,180,25], spine:[35,60,30], chest:[30,45,25], upperChest:[20,30,20]};
   function clampUpright(c){
-    for (const b in LIM){ const n = c.vrm.humanoid.getNormalizedBoneNode(b); if (!n) continue; const L = LIM[b];
-      _e.setFromQuaternion(n.quaternion, 'YXZ');
-      _e.x = THREE.MathUtils.clamp(_e.x, -L[0]*D, L[0]*D); _e.z = THREE.MathUtils.clamp(_e.z, -L[2]*D, L[2]*D);
-      n.quaternion.setFromEuler(_e); }
-    const h = c.nodes.hips; h.position.y = Math.max(h.position.y, c.hipsRestY*0.55);
-    h.position.x = THREE.MathUtils.clamp(h.position.x, -0.6, 0.6); h.position.z = THREE.MathUtils.clamp(h.position.z, -0.6, 0.6);
+    const h = c.nodes.hips;
+    h.position.x = THREE.MathUtils.clamp(h.position.x, -0.6, 0.6);
+    h.position.z = THREE.MathUtils.clamp(h.position.z, -0.6, 0.6);
   }
   function playMotion(c, key, m, loop){
     stopAnim(c); if (c.mode === 'sit') standUp(c); c.mode = 'idle'; c.target = null; c.after = null;
