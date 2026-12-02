@@ -442,7 +442,8 @@ body.posing .placeMenu{display:none}
   [-1.05, 1.05].forEach(x => { for (let i=0;i<4;i++){ const m = new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.09,1.6,8), lam(0xffb7c9)); m.position.set(x + (i-1.5)*0.1*Math.sign(x), -0.05, 0.12); win.add(m); } });
   walls.push({m:win, test:c => c.z > -RD});
   // furniture
-  const rug = new THREE.Mesh(new THREE.CircleGeometry(1.3, 40), lam(0xfff2c7)); rug.rotation.x = -Math.PI/2; rug.position.set(0.2, 0.005, 0.2); room.add(rug);
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(1.3, 40), lam(0xe2ccff)); rug.rotation.x = -Math.PI/2; rug.position.set(0.2, 0.005, 0.2); room.add(rug);
+  const rugRing = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.1, 40), lam(0xffc9d9)); rugRing.rotation.x = -Math.PI/2; rugRing.position.set(0.2, 0.007, 0.2); room.add(rugRing);
   // Princess-style pink lace bed. Characters can be placed on the mattress in pose mode.
   const BED = {x:-1.72, z:-1.05, w:1.72, d:2.18, top:0.72};
   const bed = new THREE.Group(); bed.position.set(BED.x, 0, BED.z); room.add(bed);
@@ -485,18 +486,22 @@ body.posing .placeMenu{display:none}
   // Reserve the footprint for normal walking; pose-mode dragging can still place avatars on it.
   roomObs.push({x0:BED.x-BED.w/2-0.12,x1:BED.x+BED.w/2+0.12,z0:BED.z-BED.d/2-0.12,z1:BED.z+BED.d/2+0.12});
   const SOFA = {x:-3.35, z:0.2};
-  rbox(SOFA.x, 0.21, SOFA.z, 0.8, 0.42, 1.9, lam(0x9fc9b8), true);
-  rbox(SOFA.x-0.32, 0.6, SOFA.z, 0.18, 0.8, 1.9, lam(0x86b3a1));
-  rbox(SOFA.x, 0.5, SOFA.z-1.0, 0.8, 0.6, 0.16, lam(0x86b3a1)); rbox(SOFA.x, 0.5, SOFA.z+1.0, 0.8, 0.6, 0.16, lam(0x86b3a1));
+  rbox(SOFA.x, 0.21, SOFA.z, 0.8, 0.42, 1.9, lam(0xbfe6d6), true);
+  rbox(SOFA.x-0.32, 0.6, SOFA.z, 0.18, 0.8, 1.9, lam(0xa9d9c6));
+  rbox(SOFA.x, 0.5, SOFA.z-1.0, 0.8, 0.6, 0.16, lam(0xa9d9c6)); rbox(SOFA.x, 0.5, SOFA.z+1.0, 0.8, 0.6, 0.16, lam(0xa9d9c6));
   [[-0.45,0xffd27f],[0.45,0xffb7c9]].forEach(([dz,c]) => { const m = rbox(SOFA.x-0.2, 0.6, SOFA.z+dz, 0.14, 0.38, 0.38, lam(c)); m.rotation.z = 0.15; });
-  const wood = lam(0xc59a72), woodD = lam(0xa97f5b);
+  const wood = lam(0xfffaf3), woodD = lam(0xf3c6d3);
   rbox(2.7, 0.74, -2.6, 1.4, 0.05, 0.7, wood, true);
   [[-0.65,-0.3],[0.65,-0.3],[-0.65,0.3],[0.65,0.3]].forEach(([dx,dz]) => rbox(2.7+dx, 0.36, -2.6+dz, 0.05, 0.72, 0.05, woodD));
-  rbox(2.5, 0.88, -2.75, 0.5, 0.22, 0.05, lam(0x6b6f88)); rbox(3.1, 0.83, -2.65, 0.12, 0.14, 0.12, lam(0xffffff));
+  // vanity mirror and little cosmetics on the desk
+  { const mir = new THREE.Mesh(new THREE.CircleGeometry(0.27, 32), lam(0xe3f3fd)); mir.position.set(2.6, 1.22, -2.86); room.add(mir);
+    const mf = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.03, 8, 32), lam(0xffb3c6)); mf.position.set(2.6, 1.22, -2.85); room.add(mf);
+    rbox(2.6, 0.86, -2.86, 0.06, 0.2, 0.04, lam(0xffb3c6));
+    [[2.15, 0xffd6e0, 0.12], [2.25, 0xd9c9f2, 0.09], [2.34, 0xc4ead9, 0.15]].forEach(([x, col, h]) => { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, h, 12), lam(col)); b.position.set(x, 0.765 + h/2, -2.55); room.add(b); }); } rbox(3.1, 0.83, -2.65, 0.12, 0.14, 0.12, lam(0xffffff));
   rbox(2.7, 0.45, -1.95, 0.45, 0.05, 0.45, lam(0xffffff), true); rbox(2.7, 0.7, -1.75, 0.45, 0.5, 0.05, lam(0xffffff));
-  rbox(3.8, 0.9, 0.4, 0.35, 1.8, 1.1, wood, true);
+  rbox(3.8, 0.9, 1.3, 0.35, 1.8, 1.1, wood, true);
   const bookCols = [0xff9aa2,0xffdac1,0xb5ead7,0xc7ceea,0xe2f0cb,0xffb7b2];
-  [0.45,0.95,1.45].forEach((y,r) => { for (let i=0;i<7;i++) rbox(3.66, y+0.13, 0.0+i*0.13, 0.22, 0.26+((i+r)%3)*0.03, 0.1, lam(bookCols[(i+r)%6])); });
+  [0.45,0.95,1.45].forEach((y,r) => { for (let i=0;i<7;i++) rbox(3.66, y+0.13, 0.9+i*0.13, 0.22, 0.26+((i+r)%3)*0.03, 0.1, lam(bookCols[(i+r)%6])); });
   function plant(grp, x, z, s, obs){ const pot = new THREE.Mesh(new THREE.BoxGeometry(0.3*s,0.36*s,0.3*s), lam(0xffffff)); pot.position.set(x,0.18*s,z); pot.castShadow = true; grp.add(pot);
     if (obs) obs.push({x0:x-0.4*s, x1:x+0.4*s, z0:z-0.4*s, z1:z+0.4*s});
     for (let i=0;i<5;i++){ const l = new THREE.Mesh(new THREE.SphereGeometry(0.16*s,8,6), lam(0x7fbf7f)); l.scale.set(1,1.6,0.6); l.position.set(x+Math.cos(i*1.3)*0.1*s, 0.55*s+(i%2)*0.12*s, z+Math.sin(i*1.3)*0.1*s); l.rotation.z = Math.cos(i*1.3)*0.5; l.castShadow = true; grp.add(l); } }
@@ -506,6 +511,74 @@ body.posing .placeMenu{display:none}
   const lampLight = new THREE.PointLight(0xffd6a0, 0, 5); lampLight.position.set(-3.5,1.45,1.9); room.add(lampLight);
   const ROOM_BOUNDS = {x0:-3.7, x1:3.7, z0:-2.7, z1:2.7};
   const ROOM_DOOR = {x:2.5, z:2.55};
+
+  // ---------- bedroom decorations: plushies, twinkle lights, heart ----------
+  function bear(grp, x, y, z, s, col, ry){
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry || 0; grp.add(g);
+    const m = lam(col), m2 = lam(0xfff6ee), ey = lam(0x3a2f3a);
+    const sp = (r, px, py, pz, mat, sx, sy, sz) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r*s, 14, 10), mat); o.position.set(px*s, py*s, pz*s); if (sx) o.scale.set(sx, sy, sz); o.castShadow = true; g.add(o); return o; };
+    sp(0.16, 0, 0.16, 0, m, 1, 1.05, 0.9); sp(0.12, 0, 0.38, 0.01, m);
+    sp(0.045, -0.085, 0.48, 0, m); sp(0.045, 0.085, 0.48, 0, m);
+    sp(0.05, 0, 0.355, 0.105, m2, 1, 0.8, 0.8); sp(0.012, 0, 0.37, 0.15, ey);
+    sp(0.015, -0.045, 0.41, 0.105, ey); sp(0.015, 0.045, 0.41, 0.105, ey);
+    sp(0.055, -0.15, 0.2, 0.06, m); sp(0.055, 0.15, 0.2, 0.06, m);
+    sp(0.06, -0.09, 0.04, 0.12, m, 1, 0.8, 1.2); sp(0.06, 0.09, 0.04, 0.12, m, 1, 0.8, 1.2);
+    const bow = new THREE.Mesh(new THREE.BoxGeometry(0.1*s, 0.04*s, 0.03*s), lam(0xff8fb1)); bow.position.set(0, 0.29*s, 0.1*s); g.add(bow);
+    return g;
+  }
+  bear(room, -1.0, 0.82, -0.12, 1.0, 0xffe0c2, -0.5);
+  bear(room, -2.45, 0.82, -0.12, 0.9, 0xe9dcff, 0.5);
+  bear(room, 3.72, 1.8, 1.3, 0.9, 0xffd6e0, -Math.PI/2);
+  bear(room, -0.9, 0, 2.2, 1.7, 0xfff0c9, 0.45); roomObs.push({x0:-1.35, x1:-0.45, z0:1.75, z1:2.65});
+  [[0.95, 0.85, 0xffc9d9], [-0.45, 1.05, 0xc4ead9]].forEach(([x, z, col]) => {
+    const cu = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.29, 0.12, 24), lam(col)); cu.position.set(x, 0.06, z); cu.castShadow = true; room.add(cu);
+    roomObs.push({x0:x - 0.35, x1:x + 0.35, z0:z - 0.35, z1:z + 0.35}); });
+  const starCols = [0xfff1c4, 0xffc9d9, 0xc9e8ff, 0xe3d4ff];
+  for (let i=0;i<26;i++){ const x = -3.7 + i*0.296, y = 2.62 - Math.abs(Math.sin(i/25*Math.PI*3))*0.16;
+    const st = new THREE.Mesh(i%3 ? new THREE.SphereGeometry(0.03, 8, 6) : new THREE.OctahedronGeometry(0.06), new THREE.MeshBasicMaterial({color:starCols[i%4]}));
+    st.position.set(x, y, -RD + 0.04); room.add(st); walls.push({m:st, test:c => c.z > -RD}); }
+  { const hs = new THREE.Shape(); hs.moveTo(0, -0.3); hs.bezierCurveTo(-0.05, -0.2, -0.35, -0.05, -0.33, 0.1); hs.bezierCurveTo(-0.31, 0.28, -0.08, 0.3, 0, 0.15);
+    hs.bezierCurveTo(0.08, 0.3, 0.31, 0.28, 0.33, 0.1); hs.bezierCurveTo(0.35, -0.05, 0.05, -0.2, 0, -0.3);
+    const heart = new THREE.Mesh(new THREE.ShapeGeometry(hs), lam(0xffb3c6, {side:THREE.DoubleSide})); heart.position.set(-3.985, 1.85, SOFA.z); heart.rotation.y = Math.PI/2; room.add(heart);
+    walls.push({m:heart, test:c => c.x > -RW}); }
+
+  // ---------- bedroom closet (opens toward the room; outfits are added once outfits exist) ----------
+  const CLOSET = {x:3.68, z:-0.55, w:1.5, stand:{x:2.95, z:-0.55}, open:0, openUntil:0, garments:[], hits:[], doors:[]};
+  (() => {
+    const {x:cx, z:cz, w:Wc} = CLOSET, H = 2.05, Dd = 0.6, body = lam(0xfffaf3);
+    rbox(cx + 0.28, H/2, cz, 0.04, H, Wc, body);
+    rbox(cx, H/2, cz - Wc/2, Dd, H, 0.04, body); rbox(cx, H/2, cz + Wc/2, Dd, H, 0.04, body);
+    rbox(cx, H + 0.03, cz, Dd + 0.06, 0.06, Wc + 0.06, lam(0xf2b6c8)); rbox(cx, 0.06, cz, Dd, 0.12, Wc, body);
+    roomObs.push({x0:cx - Dd/2 - 0.25, x1:4.2, z0:cz - Wc/2 - 0.25, z1:cz + Wc/2 + 0.25});
+    const inside = new THREE.Mesh(new THREE.PlaneGeometry(Wc - 0.06, H - 0.14), lam(0xf6e3ea)); inside.position.set(cx + 0.255, H/2 + 0.02, cz); inside.rotation.y = -Math.PI/2; room.add(inside);
+    rbox(cx + 0.04, 0.42, cz, 0.44, 0.6, Wc - 0.1, lam(0xfff0f4));
+    [0.27, 0.57].forEach(y => { rbox(cx - 0.185, y, cz, 0.012, 0.004, Wc - 0.14, lam(0xf2b6c8)); [-0.35, 0.35].forEach(dz => rbox(cx - 0.19, y - 0.02 + 0.15, cz + dz, 0.02, 0.025, 0.12, lam(0xe8c66a))); });
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, Wc - 0.08, 8), lam(0xe8c66a)); rod.rotation.x = Math.PI/2; rod.position.set(cx + 0.05, 1.8, cz); room.add(rod);
+    [-1, 1].forEach(side => {
+      const pv = new THREE.Group(); pv.position.set(cx - Dd/2, 0, cz + side*Wc/2); room.add(pv);
+      const pm = lam(0xffd6e0), panel = new THREE.Mesh(new THREE.BoxGeometry(0.03, H - 0.1, Wc/2 - 0.01), pm); panel.position.set(-0.015, H/2 + 0.03, -side*Wc/4); panel.castShadow = true; pv.add(panel);
+      const ins = new THREE.Mesh(new THREE.BoxGeometry(0.012, H - 0.5, Wc/2 - 0.2), lam(0xfff0f4)); ins.position.set(-0.035, H/2 + 0.03, -side*Wc/4); pv.add(ins);
+      const hd = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), lam(0xe8c66a)); hd.position.set(-0.05, 1.05, -side*(Wc/2 - 0.08)); pv.add(hd);
+      pv.userData.closet = true; CLOSET.doors.push({pv, side}); CLOSET.hits.push(pv);
+    });
+  })();
+  function fillCloset(){
+    CLOSET.garments.forEach(g => room.remove(g)); CLOSET.garments = [];
+    const n = OUTFITS.length, {x:cx, z:cz, w:Wc} = CLOSET;
+    OUTFITS.forEach((o, i) => {
+      const z = cz - Wc/2 + 0.2 + i*(Wc - 0.4)/Math.max(1, n - 1), have = owned.includes(o.id);
+      const g = new THREE.Group(); g.position.set(cx + 0.02, 0, z); g.userData.outfit = o.id; room.add(g);
+      const mk = col => lam(new THREE.Color(col).getHex(), have ? {} : {transparent:true, opacity:0.35});
+      const hook = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.006, 6, 12, Math.PI*1.4), mk('#e8c66a')); hook.rotation.y = Math.PI/2; hook.position.y = 1.79; g.add(hook);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.28), mk('#ffffff')); bar.position.y = 1.72; g.add(bar);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.42, 0.26), mk(o.sw[0])); top.position.y = 1.5; g.add(top);
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.05, 0.14), mk('#ffffff')); col.position.y = 1.69; g.add(col);
+      const tie = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.04), mk(o.sw[2] || o.sw[0])); tie.position.set(-0.004, 1.6, 0); g.add(tie);
+      const sk = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 16, 1, true), mk(o.sw[1])); sk.scale.x = 0.3; sk.position.y = 1.08; g.add(sk);
+      CLOSET.garments.push(g);
+    });
+    CLOSET.hits = CLOSET.doors.map(d => d.pv).concat(CLOSET.garments);
+  }
 
 
   // ================= HOUSE: living-kitchen and hallway =================
@@ -668,9 +741,61 @@ body.posing .placeMenu{display:none}
     [[0.72, 1.7, 0xffe7a3], [1.28, 1.6, 0xbfe0f5]].forEach(([x, y, col]) => {
       const fr = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.46, 0.03), lam(0xffffff)); fr.position.set(x, y, -0.985); W(fr, onBack);
       const pic = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.036), lam(col)); pic.position.set(x, y, -0.982); W(pic, onBack); });
-    [-1.8, 4.0].forEach(x => { const sc = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 8), new THREE.MeshBasicMaterial({color:0xfff1c4})); sc.position.set(x, 2.0, -0.93); W(sc, onBack); });
-    plant(g, 4.55, -0.7, 0.8, obs);
+    [-1.8, 3.33].forEach(x => { const sc = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 8), new THREE.MeshBasicMaterial({color:0xfff1c4})); sc.position.set(x, 2.0, -0.93); W(sc, onBack); });
+    plant(g, 4.5, 0.62, 0.75, obs);
+    makeDoor(HALL, 'master', {x:4.05, z:-1, ry:0, color:0x6e5a80, label:'しんしつ', go:'しんしつに入る', to:'master', toDoor:'hall', test:onBack, stand:[4.05, -0.45], arrive:[4.05, -0.3, 0]});
     const hl = new THREE.PointLight(0xffe2b8, 0, 7); hl.position.set(0, 2.4, 0); g.add(hl); houseLamps.push(hl);
+  })();
+
+
+  // ---------- master bedroom: small, dim, king-size bed in the middle ----------
+  const MASTER = makeArea(-2.6, 2.6, -2.2, 2.2, 0x5f4a6b, 0x54425f, pastelFloor('#7a5a4a', '#6f5243', '#5e4538'));
+  MASTER.dim = true;
+  (() => {
+    const {group:g, box, obs} = MASTER, Z0 = -2.2, onBack = c => c.z > Z0, onLeft = c => c.x > -2.6, onRight = c => c.x < 2.6;
+    const W = (m, test) => { g.add(m); walls.push({m, test}); return m; };
+    const wains = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.0), lam(0x4a3a56)); wains.position.set(0, 0.5, Z0 + 0.004); W(wains, onBack);
+    // tufted headboard
+    box(0, 0.8, -2.12, 2.5, 1.6, 0.12, lam(0x3b3150));
+    for (let r=0;r<3;r++) for (let i=0;i<6;i++){ const b = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), lam(0x5a4d76)); b.position.set(-1.1 + i*0.4 + (r%2)*0.2, 0.95 + r*0.22, -2.055); g.add(b); }
+    // king-size bed
+    const BX = {x:0, z:-0.95, w:2.2, d:2.2, top:0.62};
+    box(0, 0.2, BX.z, 2.32, 0.4, 2.32, lam(0x3b3046));
+    box(0, 0.48, BX.z, 2.2, 0.18, 2.2, lam(0xf1e9f5));
+    box(0, 0.6, -0.6, 2.24, 0.08, 1.55, lam(0x8a5a7c));
+    box(0, 0.66, 0.0, 2.26, 0.04, 0.42, lam(0xc9a96e));
+    [-0.55, 0.55].forEach(x => box(x, 0.68, -1.75, 0.8, 0.18, 0.42, lam(0xf6eefa)));
+    [-0.97, 0.97].forEach(x => { const cu = box(x, 0.74, -1.55, 0.14, 0.26, 0.3, lam(0x8a5a7c)); cu.rotation.z = x < 0 ? 0.2 : -0.2; });
+    obs.push({x0:-1.3, x1:1.3, z0:-2.2, z1:0.3});
+    // nightstands with glowing lamps (always on)
+    [-1.6, 1.6].forEach(x => {
+      box(x, 0.28, -1.75, 0.5, 0.56, 0.45, lam(0x2f2840), true);
+      box(x, 0.36, -1.522, 0.42, 0.18, 0.012, lam(0x45395a)); box(x, 0.36, -1.51, 0.08, 0.025, 0.02, lam(0xc9a96e));
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.3, 14), lam(0xc9a96e)); base.position.set(x, 0.71, -1.8); g.add(base);
+      const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.22, 20, 1, true), new THREE.MeshBasicMaterial({color:0xffd9a0, side:THREE.DoubleSide})); shade.position.set(x, 0.96, -1.8); g.add(shade);
+      const L = new THREE.PointLight(0xffb070, 1.2, 4.5, 1.6); L.position.set(x, 1.0, -1.55); g.add(L);
+    });
+    const mood = new THREE.PointLight(0x9a86ff, 0.35, 7); mood.position.set(0, 2.5, 0.6); g.add(mood);
+    // twinkle lights above the headboard
+    for (let i=0;i<14;i++){ const m = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({color:[0xffe2a8, 0xffc2d6, 0xfff1c4][i%3]}));
+      m.position.set(-1.3 + i*0.2, 2.05 - Math.sin(i/13*Math.PI)*0.18, Z0 + 0.04); W(m, onBack); }
+    // night window with heavy curtains on the right wall
+    const win = new THREE.Group(); win.position.set(2.59, 1.5, -0.3); win.rotation.y = -Math.PI/2; W(win, onRight);
+    win.add(new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.1), new THREE.MeshBasicMaterial({map:skyTex})));
+    [-1, 1].forEach(sd => { for (let i=0;i<4;i++){ const cu = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.9, 8), lam(0x4a3a5a)); cu.position.set(sd*(0.22 + i*0.11), -0.25, 0.1); win.add(cu); } });
+    const rodW = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.6, 8), lam(0xc9a96e)); rodW.rotation.z = Math.PI/2; rodW.position.set(0, 0.72, 0.12); win.add(rodW);
+    // rug and a bench with candles at the foot of the bed
+    const rb = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.5), lam(0xc9a96e)); rb.rotation.x = -Math.PI/2; rb.position.set(0, 0.004, 0.95); g.add(rb);
+    const rr = new THREE.Mesh(new THREE.PlaneGeometry(3.05, 1.35), lam(0x6e4a5e)); rr.rotation.x = -Math.PI/2; rr.position.set(0, 0.006, 0.95); g.add(rr);
+    box(0, 0.36, 0.62, 1.6, 0.1, 0.38, lam(0x8a5a7c), true);
+    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([a, b]) => box(a*0.72, 0.16, 0.62 + b*0.14, 0.05, 0.32, 0.05, lam(0x2f2840)));
+    [-0.4, -0.25, 0.5].forEach((x, i) => { const h = [0.14, 0.09, 0.12][i];
+      const cd = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, h, 12), lam(0xfff6ee)); cd.position.set(x, 0.41 + h/2, 0.62); g.add(cd);
+      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), new THREE.MeshBasicMaterial({color:0xffc870})); fl.scale.y = 1.6; fl.position.set(x, 0.43 + h, 0.62); g.add(fl); });
+    plant(g, -2.2, 1.75, 1.0, obs);
+    makeDoor(MASTER, 'hall', {x:-2.6, z:0.9, ry:Math.PI/2, color:0x6e5a80, label:'ろうか', go:'廊下に出る', to:'hall', toDoor:'master', test:onLeft, stand:[-2.05, 0.9], arrive:[-1.95, 0.9, Math.PI/2]});
+    MASTER.bed = {box:BX, access:{x:1.65, z:-0.55}, sitX:0.9, sitY:BX.top - 0.42, lieY:BX.top + 0.14, lieZ:-1.0};
+    MASTER.bed.slots = [{lane:0.45, sitZ:-0.9, by:null, bed:MASTER.bed}, {lane:-0.45, sitZ:-0.35, by:null, bed:MASTER.bed}];
   })();
 
   // ================= STREET =================
@@ -867,7 +992,7 @@ body.posing .placeMenu{display:none}
       if ('map' in m) m.map = tex; else m.uniforms.map.value = tex;
       if (o0.shade && 'shadeMultiplyTexture' in m) m.shadeMultiplyTexture = fn ? tex : o0.shade; }); });
   }
-  function wear(c, id){ c.wearing = id; store.set('wearing:' + c.key, id); try { applyOutfit(c); } catch(e){ console.error(e); } }
+  function wear(c, id){ if (typeof fillCloset === 'function' && CLOSET.garments.length) fillCloset(); c.wearing = id; store.set('wearing:' + c.key, id); try { applyOutfit(c); } catch(e){ console.error(e); } }
   $('outfitBtn').onclick = () => { const c = sel; if (!c) return; const list = OUTFITS.filter(o => owned.includes(o.id)); const i = list.findIndex(o => o.id === c.wearing);
     const next = list[(i+1) % list.length]; wear(c, next.id); say(next.id === 'default' ? 'やっぱりいつもの服が落ち着くね' : next.name + '、どうかな？', 2200); c.happyUntil = clock.elapsedTime + 2; };
   function renderShop(){
@@ -895,6 +1020,7 @@ body.posing .placeMenu{display:none}
   const PLACES = {
     living: Object.assign(LIV, {label:'🏠 リビング', entry:'hall'}),
     hall: Object.assign(HALL, {label:'🚪 ろうか', entry:'living'}),
+    master: Object.assign(MASTER, {label:'🌙 しんしつ', entry:'hall'}),
     room: {group:room, obs:roomObs, bounds:ROOM_BOUNDS, label:'🛏 じぶんのへや', entry:'hall', seats:SEATS, window:{x:0.6, z:-2.1, spread:1.2},
       doors:{hall:{stand:[ROOM_DOOR.x, ROOM_DOOR.z], label:'ろうか', go:'廊下に出る', to:'hall', toDoor:'bedroom', arrive:[ROOM_DOOR.x, 2.0, Math.PI]}}},
     street: {group:street, obs:streetObs, bounds:STREET_BOUNDS, label:'🛍️ 商店街', entry:'home', doors:{home:{to:'hall', toDoor:'entrance'}}}
@@ -907,7 +1033,7 @@ body.posing .placeMenu{display:none}
   const placeMenu = $('placeMenu');
   function renderPlaceMenu(){
     placeMenu.innerHTML = '';
-    [['living','🏠 リビング'],['hall','🚪 ろうか'],['room','🛏 じぶんのへや'],['toilet','🚽 トイレ（準備中）'],['wash','🛁 せんめんじょ・おふろ（準備中）'],['street','🛍️ 商店街にお出かけ']].forEach(([k, label]) => {
+    [['living','🏠 リビング'],['hall','🚪 ろうか'],['room','🛏 じぶんのへや'],['master','🌙 しんしつ'],['toilet','🚽 トイレ（準備中）'],['wash','🛁 せんめんじょ・おふろ（準備中）'],['street','🛍️ 商店街にお出かけ']].forEach(([k, label]) => {
       const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
       if (!PLACES[k]) b.disabled = true; else if (k === place) b.setAttribute('aria-current', 'true');
       b.onclick = () => { placeMenu.hidden = true; if (PLACES[k] && k !== place) goTo(k); };
@@ -944,11 +1070,11 @@ body.posing .placeMenu{display:none}
     }, 360);
   }
   function applyTime(){
-    const s = paintSky(); hemi.intensity = 0.35 + s.light*0.35; sun.intensity = s.light*0.75;
+    const s = paintSky(), dim = !!PLACES[place].dim; hemi.intensity = (0.35 + s.light*0.35)*(dim ? 0.22 : 1); sun.intensity = s.light*0.75*(dim ? 0.08 : 1);
     const lampV = s.name === 'night' ? 1.2 : s.name === 'evening' ? 0.5 : 0;
     [lampLight, ...houseLamps].forEach(l => { l.intensity = lampV; });
     if (LIV.setClock) LIV.setClock(new Date());
-    const bg = place === 'street' ? s.bg : (s.name === 'night' ? 0x2a2440 : 0xf6e9ee);
+    const bg = place === 'street' ? s.bg : dim ? 0x1d1726 : (s.name === 'night' ? 0x2a2440 : 0xf6e9ee);
     scene.background = new THREE.Color(bg); scene.fog = place === 'street' ? new THREE.Fog(bg, 30, 70) : null;
   }
   applyTime(); setInterval(applyTime, 60000);
@@ -1006,6 +1132,41 @@ body.posing .placeMenu{display:none}
   function windowTalk(c){ const s = sky(hour()).name; say(s === 'night' ? '星がきれい…' : s === 'evening' ? '夕焼け、きれいだね' : s === 'morning' ? '朝の光って気持ちいいね' : 'いい天気〜', 2600, c); }
   function lookWindow(c){ const w = PLACES[place].window; if (!w) return false; const x = w.x + (Math.random()-0.5)*w.spread;
     walkTo(c, x, w.z, () => { c.mode = 'window'; c.heading = Math.PI; c.modeUntil = clock.elapsedTime + 7 + Math.random()*5; windowTalk(c); }); return true; }
+  // ---------- closet ----------
+  fillCloset();
+  function openCloset(sec){ CLOSET.openUntil = clock.elapsedTime + (sec || 8); }
+  function changeInto(c, id){
+    const o = OUTFITS.find(x => x.id === id); if (!o) return;
+    c.heading = Math.PI/2; openCloset(4); wear(c, id);
+    say(id === 'default' ? 'やっぱりいつもの服が落ち着くね' : o.name + '、どうかな？', 2200, c);
+    c.happyUntil = clock.elapsedTime + 2.5; if (c.hop === 0) c.hopV = 2.0;
+    setTimeout(() => { if (c.mode === 'idle'){ c.faceCamera = true; c.modeUntil = clock.elapsedTime + 4; } }, 900);
+  }
+  function pickOutfit(c, id){
+    if (!c) return;
+    if (!owned.includes(id)){ say('この服は商店街のようふく屋さんで買えるよ', 2400, c); return; }
+    if (c.wearing === id){ say('いま着てるよ〜', 1600, c); return; }
+    if (Math.hypot(c.pos.x - CLOSET.stand.x, c.pos.z - CLOSET.stand.z) < 0.6){ changeInto(c, id); return; }
+    if (c === sel && canMove()){ say('クローゼットの前まで来てね', 1800, c); return; }
+    if (c.seat) standUp(c);
+    walkTo(c, CLOSET.stand.x, CLOSET.stand.z, () => changeInto(c, id));
+  }
+  function goChange(c){
+    const list = OUTFITS.filter(o => owned.includes(o.id) && o.id !== c.wearing); if (!list.length) return false;
+    const o = list[Math.floor(Math.random()*list.length)];
+    walkTo(c, CLOSET.stand.x, CLOSET.stand.z, () => { openCloset(5); setTimeout(() => changeInto(c, o.id), 700); }); return true;
+  }
+  function tapCloset(e){
+    if (place !== 'room' || poseMode) return false;
+    ndc.set(e.clientX/innerWidth*2 - 1, -(e.clientY/innerHeight)*2 + 1); ray.setFromCamera(ndc, camera);
+    const h = ray.intersectObjects(CLOSET.hits, true)[0]; if (!h) return false;
+    let o = h.object; while (o && !o.userData.outfit && !o.userData.closet) o = o.parent; if (!o) return false;
+    if (o.userData.closet || CLOSET.open < 0.5){
+      if (CLOSET.openUntil > clock.elapsedTime && o.userData.closet) CLOSET.openUntil = 0;
+      else { openCloset(15); toast('着たい服をタップしてね'); }
+      return true; }
+    openCloset(15); pickOutfit(sel, o.userData.outfit); return true;
+  }
   // ---------- kitchen ----------
   const COOK_LINES = ['なに作ろうかな〜', 'とんとんとん♪', 'いいにおいしてきた！'], DONE_LINES = ['できた〜！', 'おいしくできたよ', '味見してみる？'];
   const pickLine = L => L[Math.floor(Math.random()*L.length)];
@@ -1076,32 +1237,39 @@ body.posing .placeMenu{display:none}
   }
 
   // ---------- bed: walk beside it, sit on the edge, lie down, get up ----------
-  const BED_ACCESS = {x: BED.x + BED.w/2 + 0.32, z: -1.0};
-  const bedSlots = [{lane: BED.x + 0.36, sitZ: -1.25, by: null}, {lane: BED.x - 0.36, sitZ: -0.7, by: null}];
+  const ROOM_BED = {box:BED, access:{x: BED.x + BED.w/2 + 0.32, z: -1.0}, sitX:BED.x + BED.w/2 - 0.2, sitY:BED.top - 0.42, lieY:BED.top + 0.14, lieZ:-1.13};
+  ROOM_BED.slots = [{lane: BED.x + 0.36, sitZ: -1.25, by: null, bed:ROOM_BED}, {lane: BED.x - 0.36, sitZ: -0.7, by: null, bed:ROOM_BED}];
+  PLACES.room.bed = ROOM_BED;
+  const bedSlots = ROOM_BED.slots.concat(MASTER.bed.slots);
+  // a blanket over whoever is lying in each place
+  function addBlanket(slot, grp, col){ const B = slot.bed; const m = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.12, 1.3), lam(col));
+    m.position.set(slot.lane, B.box.top + 0.14, B.lieZ + 0.5); m.castShadow = m.receiveShadow = true; m.visible = false; grp.add(m); slot.blanket = m; }
+  ROOM_BED.slots.forEach(sl => addBlanket(sl, room, 0xffc6da)); MASTER.bed.slots.forEach(sl => addBlanket(sl, MASTER.group, 0x9a6a8c));
   const LIE_HIPS = -90, LIE_HEADING = 0;   // supine, head toward the headboard
   function goToBed(c){
-    const slot = bedSlots.find(s => !s.by); if (!slot) return false;
-    slot.by = c; walkTo(c, BED_ACCESS.x, BED_ACCESS.z, () => { if (slot.by !== c) return; c.bedSlot = slot; bedSit(c, 'down'); });
+    const B = PLACES[place].bed; if (!B) return false;
+    const slot = B.slots.find(s => !s.by); if (!slot) return false;
+    slot.by = c; walkTo(c, B.access.x, B.access.z, () => { if (slot.by !== c) return; c.bedSlot = slot; bedSit(c, 'down'); });
     slot.by = c; return true;
   }
   function bedSit(c, phase){
     const slot = c.bedSlot; if (!slot) return;
-    c.mode = 'bedsit'; c.bedPhase = phase; c.pos.set(BED.x + BED.w/2 - 0.2, BED.top - 0.42, slot.sitZ); c.heading = Math.PI/2;
+    const B = slot.bed; c.mode = 'bedsit'; c.bedPhase = phase; c.pos.set(B.sitX, B.sitY, slot.sitZ); c.heading = Math.PI/2;
     c.modeUntil = clock.elapsedTime + (phase === 'down' ? 3 + Math.random()*2 : 1.8);
     if (phase === 'down') say(Math.random() < 0.5 ? 'ちょっと横になろうかな' : 'ベッドふかふか〜', 2000, c);
   }
   function lieDown(c){
     const slot = c.bedSlot; if (!slot) return;
     const night = sky(hour()).name === 'night';
-    c.mode = 'lie'; c.sleeping = night || Math.random() < 0.35;
-    c.pos.set(slot.lane, 0.86 - c.hipsRestY, -1.13); c.heading = LIE_HEADING;
+    const B = slot.bed; c.mode = 'lie'; c.sleeping = night || Math.random() < (B === MASTER.bed ? 0.6 : 0.35);
+    c.pos.set(slot.lane, B.lieY - c.hipsRestY, B.lieZ); c.heading = LIE_HEADING;
     c.modeUntil = clock.elapsedTime + (c.sleeping ? 22 : 12) + Math.random()*10;
     say(c.sleeping ? 'すやすや…' : 'ごろーん', 2200, c);
   }
   function leaveBed(c){
     if (c.mode === 'cook') c.mode = 'idle';
     for (const k in PLACES){ const S = PLACES[k].stove; if (S && S.by === c) S.by = null; }
-    if (c.mode === 'bedsit' || c.mode === 'lie'){ c.pos.set(BED_ACCESS.x, 0, BED_ACCESS.z); c.mode = 'idle'; }
+    if (c.mode === 'bedsit' || c.mode === 'lie'){ const A = c.bedSlot ? c.bedSlot.bed.access : ROOM_BED.access; c.pos.set(A.x, 0, A.z); c.mode = 'idle'; }
     if (c.bedSlot){ c.bedSlot.by = null; c.bedSlot = null; }
     bedSlots.forEach(s => { if (s.by === c) s.by = null; });
     c.pos.y = 0; c.sleeping = false;
@@ -1269,6 +1437,7 @@ body.posing .placeMenu{display:none}
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
   const TAP_LINES = ['えへへ、なあに？','呼んだ？','今日はなにしてたの？','このおへや、気に入ってるんだ','いっしょにいると楽しいな','次はどこに行く？'];
   function tapCharacter(e){
+    if (tapCloset(e)) return;
     ndc.set(e.clientX/innerWidth*2 - 1, -(e.clientY/innerHeight)*2 + 1); ray.setFromCamera(ndc, camera);
     let best = null, bd = Infinity;
     chars.forEach(c => { const h = ray.intersectObject(c.vrm.scene, true)[0]; if (h && h.distance < bd){ bd = h.distance; best = c; } });
@@ -2412,7 +2581,8 @@ body.posing .placeMenu{display:none}
         const P = PLACES[place], opts = [['walk', 3]];
         if (chars.length > 1) opts.push(['friend', 1.2]);
         if (seatsHere().length) opts.push(['sofa', 1.4]);
-        if (place === 'room') opts.push(['bed', 1]);
+        if (P.bed) opts.push(['bed', place === 'master' ? 2.5 : 1]);
+        if (place === 'room') opts.push(['closet', 0.6]);
         if (P.stove) opts.push(['cook', 1.2]);
         if (P.window) opts.push(['window', 0.8]);
         let rr = Math.random()*opts.reduce((n, o) => n + o[1], 0), pick = 'walk';
@@ -2427,6 +2597,7 @@ body.posing .placeMenu{display:none}
         }
         else if (pick === 'sofa'){ if (!sitOnSofa(c)) wander(); }
         else if (pick === 'bed'){ if (!goToBed(c)) wander(); }
+        else if (pick === 'closet'){ if (!goChange(c)) wander(); }
         else if (pick === 'cook'){ if (!goCook(c)) wander(); }
         else if (pick === 'window'){ if (!lookWindow(c)) wander(); }
         else wander();
@@ -2573,11 +2744,12 @@ body.posing .placeMenu{display:none}
           });
           if (Number.isFinite(minY)){
             // Support surface is the floor, or the mattress when the avatar is positioned over the bed.
-            const onBed = place === 'room' && Math.abs(c.pos.x-BED.x) <= BED.w*0.46 && Math.abs(c.pos.z-BED.z) <= BED.d*0.46;
+            const BB = PLACES[place].bed && PLACES[place].bed.box;
+            const onBed = !!BB && Math.abs(c.pos.x-BB.x) <= BB.w*0.46 && Math.abs(c.pos.z-BB.z) <= BB.d*0.46;
             // Give the mattress a small visual clearance. A mathematically exact
             // contact point still looks sunk because the duvet surface is rounded
             // and the avatar mesh has broad, flat skin triangles.
-            const supportY = onBed ? BED.top + 0.085 : 0.015;
+            const supportY = onBed ? BB.top + 0.085 : 0.015;
             const correction = supportY - minY;
             c.poseFloorOffset = THREE.MathUtils.clamp(c.poseFloorOffset + correction, -0.75, 2.5);
             c.group.position.y = c.pos.y + c.hop + c.poseFloorOffset;
@@ -2634,6 +2806,8 @@ body.posing .placeMenu{display:none}
         else if (c.mode === 'sit'){ act = () => standUp(c); label = '立ち上がる'; }
         else if (P.stove && Math.hypot(c.pos.x - P.stove.x, c.pos.z - P.stove.z) < 0.9 && (!P.stove.by || P.stove.by === c)){
           act = () => { if (c.mode === 'cook') finishCook(c); else startCook(c); }; label = c.mode === 'cook' ? 'できあがり！' : 'りょうりする'; }
+        else if (place === 'room' && Math.hypot(c.pos.x - CLOSET.stand.x, c.pos.z - CLOSET.stand.z) < 0.8){
+          act = () => { if (CLOSET.openUntil > clock.elapsedTime) CLOSET.openUntil = 0; else { openCloset(15); toast('着たい服をタップしてね'); } }; label = CLOSET.open > 0.5 ? 'クローゼットをしめる' : 'クローゼットをあける'; }
         else if (P.window && Math.hypot(c.pos.x - P.window.x, c.pos.z - P.window.z) < 0.9){ act = () => { c.heading = Math.PI; windowTalk(c); }; label = '窓の外を見る'; }
       } else if (place === 'street'){
         if (Math.hypot(c.pos.x - HOME.x, c.pos.z - HOME.z) < 1.4){ act = () => goTo('hall', 'home'); label = 'おうちに帰る'; }
@@ -2669,6 +2843,9 @@ body.posing .placeMenu{display:none}
     if (place !== 'street') walls.forEach(w => { w.m.visible = w.test(camera.position); });
     { const PD = PLACES[place].doors; for (const id in PD){ const d = PD[id]; if (!d.pivot) continue;
         d.open += ((d.openUntil > t ? 1 : 0) - d.open)*Math.min(1, dt*8); d.pivot.rotation.y = -1.25*d.open; } }
+    if (place === 'room'){ CLOSET.open += ((CLOSET.openUntil > t ? 1 : 0) - CLOSET.open)*Math.min(1, dt*6);
+      CLOSET.doors.forEach(d => { d.pv.rotation.y = d.side*1.75*CLOSET.open; }); }
+    for (const sl of bedSlots) if (sl.blanket) sl.blanket.visible = !!(sl.by && sl.by.mode === 'lie');
     if (place === 'living'){
       LIV.tvMat.color.setHex(LIV.seats.some(s => s.by && s.by.mode === 'sit') ? 0x9fd6ff : 0x2c2a3a);
       LIV.burnerMat.color.setHex(LIV.stove.by && LIV.stove.by.mode === 'cook' ? 0xff8a7a : 0x8a8496);
