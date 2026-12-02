@@ -229,6 +229,16 @@ body.posing .placeMenu{display:none}
 .placeMenu .hchip.sel{outline:2px solid var(--accent)}
 .placeMenu .hname:focus-visible,.placeMenu .hchip:focus-visible{outline:2px solid var(--accent)}
 .hnotify{display:flex;align-items:center;gap:6px;font-size:12px;padding:6px 4px 0;color:var(--soft)}
+#voiceModal .vrow{display:flex;align-items:center;gap:10px;margin:10px 0}
+#voiceModal .vrow > span{flex:none;width:52px;font-size:13px;font-weight:700;color:var(--soft)}
+#voiceModal .vrow input[type=range]{flex:1;min-width:0}
+#voiceModal .vrow b{flex:none;min-width:52px;text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+#voiceModal .vcheck{font-weight:700;font-size:14px}
+#voiceModal select{flex:1;min-width:0;padding:8px;border-radius:10px;border:1px solid var(--edge);background:var(--card);color:var(--chip-ink);font:inherit}
+#voiceModal .vwho{margin:16px 0 4px;font-size:15px}
+#voiceModal .vnote{margin:4px 0;font-size:12px;color:var(--soft)}
+#voiceModal .vnote:empty{display:none}
+.hhide{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 8px;font-size:13px;font-weight:800;color:var(--chip-ink)}
 @media (prefers-reduced-motion:reduce){ .toast,button{transition:none} }
 </style>
 </head>
@@ -259,6 +269,8 @@ body.posing .placeMenu{display:none}
   <button id="sitBtn">ソファにすわって</button>
   <button id="windowBtn">窓の外を見て</button>
   <button id="outfitBtn">着替え</button>
+  <button id="voiceBtn">🔊 声の設定</button>
+  <button id="hideBtn">🙈 かくれんぼ</button>
   <button id="modelBtn">モデルを追加</button>
   <button id="modelRemove" hidden>このキャラを外す</button>
 </div>
@@ -352,6 +364,19 @@ body.posing .placeMenu{display:none}
     <p>買った服は「着替え」ボタンでいつでも着られます。コインは街に落ちているよ。</p>
     <div id="shopList"></div>
     <div style="display:flex;justify-content:flex-end;margin-top:12px"><button id="shopClose">お店を出る</button></div>
+  </div>
+</div>
+<div class="modal" id="voiceModal" hidden>
+  <div class="card" role="dialog" aria-label="キャラの声">
+    <div class="cardHead"><h2>キャラの声</h2><button class="modalX" type="button" data-close="voiceModal" aria-label="とじる">✕</button></div>
+    <label class="vrow vcheck"><input type="checkbox" id="voiceOn"> 吹き出しのセリフをしゃべる</label>
+    <p class="vnote" id="voiceNote"></p>
+    <div class="vrow"><span>音量</span><input type="range" id="voiceVol" min="0" max="100" aria-label="音量"><b id="voiceVolV"></b></div>
+    <h3 class="vwho" id="voiceWho"></h3>
+    <div class="vrow"><span>声</span><select id="voiceSel" aria-label="声の種類"></select></div>
+    <div class="vrow"><span>高さ</span><input type="range" id="voicePitch" min="50" max="200" aria-label="声の高さ"><b id="voicePitchV"></b></div>
+    <div class="vrow"><span>はやさ</span><input type="range" id="voiceRate" min="60" max="150" aria-label="話すはやさ"><b id="voiceRateV"></b></div>
+    <div class="row"><button class="primary" id="voiceTest" type="button">ためしに話す</button><button id="voiceReset" type="button">この子の声を元に戻す</button></div>
   </div>
 </div>
 <div class="modal" id="motionModal" hidden>
@@ -1027,7 +1052,7 @@ body.posing .placeMenu{display:none}
         c.target = null; c.after = null;
       }
     }
-    chars.forEach(x => { x.ring.visible = x === c && (chars.length > 1 || poseMode); x.ringHit.visible = x === c && poseMode; });
+    chars.forEach(x => { x.ring.visible = x === c && !hideGame && (chars.length > 1 || poseMode); x.ringHit.visible = x === c && poseMode; });
     $('selName').textContent = c ? '👤 ' + c.name : '';
     refreshModelUI(); if (typeof renderSliders === 'function' && poseReady) renderSliders();
   }
@@ -1067,7 +1092,8 @@ body.posing .placeMenu{display:none}
   }, 30);
 
   // ---------- talk & stats ----------
-  function say(text, ms, c){ c = c || sel; if (!c) return; const b = c.bubble; b.textContent = text; b.classList.add('show'); clearTimeout(c.bubbleT); c.bubbleT = setTimeout(() => b.classList.remove('show'), ms || 2600); }
+  let quietSay = false;
+  function say(text, ms, c){ c = c || sel; if (!c || quietSay) return; if (typeof speak === 'function') speak(c, text); const b = c.bubble; b.textContent = text; b.classList.add('show'); clearTimeout(c.bubbleT); c.bubbleT = setTimeout(() => b.classList.remove('show'), ms || 2600); }
   let affection = store.get('affection', 0), coinCount = store.get('coins', 200);
   const showStats = () => { $('mood').textContent = '♡ ' + affection; $('coins').textContent = '🪙 ' + coinCount; };
   showStats();
@@ -1166,7 +1192,8 @@ body.posing .placeMenu{display:none}
   // everyone else keeps living where they are.
   function viewPlace(where, movers, ad){
     const prev = place;
-    chars.forEach(c => { if (c.place === prev && !movers.includes(c)){ c.off = deriveOff(c); softReset(c); } });
+    chars.forEach(c => { if (c.place === prev && !movers.includes(c) && !c.hiding){ c.off = deriveOff(c); softReset(c); } });
+    if (hideGame){ hideGame.hintAt = clock.elapsedTime + 25; hideGame.giggleAt = clock.elapsedTime + 5 + Math.random()*4; }
     place = where; for (const k in PLACES) PLACES[k].group.visible = k === where;
     const others = movers.filter(x => x !== sel);
     movers.forEach(c => { softReset(c); c.off = null; c.transit = null; c.place = where;
@@ -1180,8 +1207,8 @@ body.posing .placeMenu{display:none}
       c.pos.set(x, 0, z); c.heading = ah; c.nextIdea = clock.elapsedTime + 2 + Math.random()*3; });
     chars.forEach(c => { if (c.place === where && !movers.includes(c) && c.off) materialize(c); });
     if (ad && ad.pivot && movers.length){ ad.open = 1; ad.openUntil = clock.elapsedTime + 0.7; }
-    if (sel && sel.place !== where){ const here = chars.find(c => c.place === where); if (here) select(here); }
-    if (!sel || sel.place !== where){ const b = PLACES[where].bounds; freeLook.set((b.x0 + b.x1)/2, 1.0, (b.z0 + b.z1)/2); }
+    if (sel && sel.place !== where){ const here = chars.find(c => c.place === where && !c.hiding); if (here) select(here); }
+    if (!sel || sel.place !== where || hideGame){ const b = PLACES[where].bounds; freeLook.set((b.x0 + b.x1)/2, 1.0, (b.z0 + b.z1)/2); }
     else { yaw = sel.heading + Math.PI; if (freeCamera) freeLook.set(sel.pos.x, 1.0, sel.pos.z); }
     $('place').textContent = PLACES[where].label + ' ▾';
     snapCam = true; updateBar(); applyTime();
@@ -1400,7 +1427,7 @@ body.posing .placeMenu{display:none}
     c.place = to; c.off = pickOffAct(c); notify(c, 'went', to);
   }
   function offTick(c, t){
-    if (place === 'street' || c.place === 'street' || (c.holdUntil && t < c.holdUntil)) return;
+    if (c.hiding || place === 'street' || c.place === 'street' || (c.holdUntil && t < c.holdUntil)) return;
     if (!c.off) c.off = pickOffAct(c);
     if (t < c.off.until) return;
     if (Math.random() < 0.55) moveOff(c); else c.off = pickOffAct(c);
@@ -1443,7 +1470,7 @@ body.posing .placeMenu{display:none}
       const head = document.createElement('button'); head.type = 'button'; head.className = 'hname'; head.textContent = em + ' ' + nm;
       head.onclick = () => { placeMenu.hidden = true; if (target !== place) goTo(target); };
       cell.appendChild(head);
-      chars.filter(c => whereOf(c) === k).forEach(c => {
+      chars.filter(c => whereOf(c) === k && !c.hiding).forEach(c => {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'hchip' + (c === sel ? ' sel' : '');
         const n = document.createElement('b'); n.textContent = c.name; const a = document.createElement('span'); a.textContent = activityOf(c); b.append(n, a);
         b.onclick = () => { placeMenu.hidden = true; const go = target !== place && c.place !== 'street';
@@ -1451,12 +1478,97 @@ body.posing .placeMenu{display:none}
         cell.appendChild(b); });
       grid.appendChild(cell);
     });
+    if (hideGame){ const hb = document.createElement('div'); hb.className = 'hhide';
+      const tx = document.createElement('span'); tx.textContent = '🙈 かくれんぼ中・のこり ' + (hideGame.total - hideGame.found) + '人';
+      const stop = document.createElement('button'); stop.type = 'button'; stop.className = 'small'; stop.textContent = 'やめる';
+      stop.onclick = () => { placeMenu.hidden = true; endHide(false); };
+      hb.append(tx, stop); placeMenu.appendChild(hb); }
     placeMenu.appendChild(grid);
     const nt = document.createElement('label'); nt.className = 'hnotify';
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = notifyOn; cb.onchange = () => { notifyOn = cb.checked; store.set('notify', notifyOn); };
     nt.append(cb, document.createTextNode(' 出入りのお知らせ')); placeMenu.appendChild(nt);
   }
   setInterval(() => { if (!placeMenu.hidden && !placeMenu.contains(document.activeElement)) renderMap(); }, 1000);
+
+  // ---------- hide-and-seek ----------
+  let hideGame = null;
+  const HIDE_SPOTS = [
+    {place:'living', kind:'crouch', x:-0.55, z:-0.62, h:Math.PI}, {place:'living', kind:'crouch', x:3.25, z:0.75, h:-Math.PI/2}, {place:'living', kind:'crouch', x:3.7, z:-1.95, h:Math.PI},
+    {place:'room', kind:'closet', x:3.78, z:-0.55, h:-Math.PI/2}, {place:'room', kind:'bed'}, {place:'room', kind:'crouch', x:2.7, z:-2.55, h:0},
+    {place:'master', kind:'bed'}, {place:'master', kind:'crouch', x:2.25, z:-0.3, h:-Math.PI/2}, {place:'master', kind:'crouch', x:-1.95, z:-0.6, h:Math.PI/2},
+    {place:'bath', kind:'bath'}, {place:'bath', kind:'crouch', x:-1.95, z:-0.95, h:Math.PI/2},
+    {place:'hall', kind:'crouch', x:1.0, z:-0.78, h:0}, {place:'genkan', kind:'crouch', x:1.75, z:-0.72, h:-Math.PI/2},
+  ];
+  function hideAt(c, sp){
+    if (c.seat){ c.seat.by = null; c.seat = null; }
+    stopAnim(c); leaveBed(c); endSocial(c); c.target = null; c.after = null; c.path = null; c.faceTo = null; c.transit = null; c.off = null; c.faceCamera = false;
+    c.place = sp.place; c.hiding = sp; c.pos.y = 0;
+    if (sp.kind === 'bed'){ const sl = PLACES[sp.place].bed.slots.find(x => !x.by); if (sl){ sl.by = c; c.bedSlot = sl; lieDown(c); c.sleeping = false; c.modeUntil = 1e9; return; } }
+    if (sp.kind === 'bath' && !BATH.tub.by){ const T = BATH.tub; T.by = c; c.mode = 'bath'; c.pos.set(T.x, T.y, T.z); c.heading = -Math.PI/2; c.modeUntil = 1e9; return; }
+    const s2 = sp.x === undefined ? {x:0, z:0, h:0} : sp;
+    c.mode = 'hide'; c.pos.set(s2.x, 0, s2.z); c.heading = s2.h; c.modeUntil = 1e9;
+    if (sp.kind === 'closet') CLOSET.openUntil = 0;
+  }
+  function startHide(){
+    if (hideGame){ endHide(false); return; }
+    if (place === 'street'){ say('かくれんぼはおうちでやろうよ！', 1800); return; }
+    if (poseMode || !chars.length) return;
+    if (controlled){ controlled = false; updateBar(); }
+    const kids = chars.filter(c => c.place !== 'street');
+    say('かくれんぼしよ！10かぞえてね', 2200, kids.includes(sel) ? sel : kids[0]);
+    setTimeout(() => {
+      fade.classList.add('on'); toast('いーち、にーい、さーん…');
+      setTimeout(() => {
+        const byPlace = {}; HIDE_SPOTS.forEach(sp => { (byPlace[sp.place] = byPlace[sp.place] || []).push(sp); });
+        for (const k in byPlace) byPlace[k].sort(() => Math.random() - 0.5);
+        const used = {}; quietSay = true;
+        kids.slice().sort(() => Math.random() - 0.5).forEach(c => {
+          const open = Object.keys(byPlace).filter(k => byPlace[k].length);
+          if (!open.length) return;
+          const least = Math.min(...open.map(k => used[k] || 0)), cand = open.filter(k => (used[k] || 0) === least);
+          const k = cand[Math.floor(Math.random()*cand.length)]; used[k] = (used[k] || 0) + 1;
+          hideAt(c, byPlace[k].shift());
+        });
+        quietSay = false;
+        chars.forEach(x => { x.bubble.classList.remove('show'); x.ring.visible = false; });
+        const t = clock.elapsedTime;
+        hideGame = {t0:t, total:kids.filter(c => c.hiding).length, found:0, giggleAt:t + 6, hintAt:t + 25};
+        $('hideBtn').textContent = '🙈 かくれんぼをやめる';
+        fade.classList.remove('on'); toast('もういいよ〜！ 家の中をさがしてね');
+      }, 900);
+    }, 1400);
+  }
+  function unhide(c){
+    const sp = c.hiding; c.hiding = null;
+    if (c.seat){ c.seat.by = null; c.seat = null; }
+    leaveBed(c); c.mode = 'idle'; c.modeUntil = 0; c.pos.y = 0;
+    if (sp && sp.kind === 'closet'){ c.pos.set(CLOSET.stand.x, 0, CLOSET.stand.z); c.heading = -Math.PI/2; }
+  }
+  function foundChar(c){
+    unhide(c); const t = clock.elapsedTime;
+    c.faceCamera = true; c.modeUntil = t + 4; c.nextIdea = t + 6; c.happyUntil = t + 3; if (c.hop === 0) c.hopV = 2.4;
+    say(pickLine(['みつかっちゃった〜！', 'え〜、もう見つかった！', 'あはは、バレた〜']), 2200, c);
+    hideGame.found++; const left = hideGame.total - hideGame.found;
+    if (left <= 0) endHide(true); else toast('みーつけた！ のこり ' + left + '人');
+  }
+  function endHide(won){
+    if (!hideGame) return; const sec = Math.round(clock.elapsedTime - hideGame.t0), total = hideGame.total;
+    chars.forEach(c => { if (c.hiding) unhide(c); });
+    hideGame = null; $('hideBtn').textContent = '🙈 かくれんぼ'; if (sel) select(sel);
+    if (won){ const bonus = 20*total; coinCount += bonus; store.set('coins', coinCount); showStats();
+      setTimeout(() => toast('ぜんいん見つけた！ ' + (sec >= 60 ? Math.floor(sec/60) + '分' : '') + (sec%60) + '秒 🪙+' + bonus), 900); }
+    else toast('かくれんぼをおわりにしたよ');
+  }
+  function hideTick(t){
+    if (!hideGame) return;
+    const here = chars.filter(c => c.hiding && c.place === place);
+    if (here.length && t > hideGame.giggleAt){ const c = here[Math.floor(Math.random()*here.length)];
+      say(pickLine(['くすくす…', 'ふふっ', '（しーっ…）']), 1600, c); hideGame.giggleAt = t + 9 + Math.random()*6; }
+    if (!here.length && t > hideGame.hintAt){ const rest = chars.filter(c => c.hiding);
+      if (rest.length){ const c = rest[Math.floor(Math.random()*rest.length)]; toast('ヒント：' + PLACES[c.place].label + ' のほうから笑い声がする…'); }
+      hideGame.hintAt = t + 30; }
+  }
+  $('hideBtn').onclick = () => startHide();
 
   // ---------- closet ----------
   fillCloset();
@@ -1505,14 +1617,14 @@ body.posing .placeMenu{display:none}
   function comeHere(c){ const b = bounds(); let x = THREE.MathUtils.clamp(camera.position.x*0.25 + 0.2 + (chars.indexOf(c) - 1)*0.6, b.x0 + 0.5, b.x1 - 0.5), z = Math.max(b.z0 + 0.3, Math.min(1.5, b.z1 - 0.9));
     if (inObstacle(x, z)) [x, z] = freeSpot();
     walkTo(c, x, z, () => { c.mode = 'idle'; c.faceCamera = true; c.modeUntil = clock.elapsedTime + 8; say('きたよ！', 1800, c); c.happyUntil = clock.elapsedTime + 2; }); }
-  $('callBtn').onclick = () => chars.forEach((c, i) => setTimeout(() => { if (place === 'street' || c.place === 'street') return; if (c.place !== place) arriveInView(c, c.place); comeHere(c); }, i*450));
+  $('callBtn').onclick = () => chars.forEach((c, i) => setTimeout(() => { if (place === 'street' || c.place === 'street' || c.hiding) return; if (c.place !== place) arriveInView(c, c.place); comeHere(c); }, i*450));
   $('sitBtn').onclick = () => { if (sel){ say('ちょっと休憩〜', 1800); sitOnSofa(sel); } };
   $('windowBtn').onclick = () => { if (sel && !lookWindow(sel)) say('ここには窓がないみたい', 1800); };
   const FRIEND_LINES = [['やっほー！','やっほ〜'],['今日なにしてた？','のんびりしてたよ'],['その服かわいいね','えへへ、ありがと'],['おなかすいたね','パン屋さん行く？']];
   const SOFA_LINES = [['ねえねえ、聞いて！','なになに？'],['このソファ、ふかふかだね','ずっと座ってたい〜'],['今度いっしょにお出かけしよ','いいね、どこ行く？'],
     ['最近ハマってることある？','えっとね…ひみつ！'],['ふふっ、なんか眠くなってきた','わたしも〜'],['その髪型、似合ってるね','ほんと？うれしい']];
   const HUG_LINES = [['ぎゅ〜っ！','えへへ、あったかい'],['会いたかった〜！','わたしも！'],['ぎゅってしていい？','もちろん！']];
-  const STATIC_MODES = new Set(['sit','bedsit','lie','hug','cook','bedmove','bath','brush','away']);
+  const STATIC_MODES = new Set(['sit','bedsit','lie','hug','cook','bedmove','bath','brush','away','hide']);
 
   // ---------- navigation: grid A* around furniture ----------
   const NAV = {};
@@ -1631,7 +1743,7 @@ body.posing .placeMenu{display:none}
   // ---------- meeting: chat or hug when two characters come close ----------
   const pairCool = new Map();
   const pairKey = (a, b) => a.id < b.id ? a.id + '-' + b.id : b.id + '-' + a.id;
-  function isAuto(c){ return place !== 'street' && c.place === place && !(c === sel && canMove()) && !(poseMode && c.poseActive) && !c.anim; }
+  function isAuto(c){ return place !== 'street' && c.place === place && !c.hiding && !(c === sel && canMove()) && !(poseMode && c.poseActive) && !c.anim; }
   function endSocial(c){ if (!c.social) return; const o = c.social.partner; c.social = null; if (c.mode === 'hug') c.mode = 'idle';
     if (o && o.social && o.social.partner === c){ o.social = null; if (o.mode === 'hug') o.mode = 'idle'; } }
   function startMeet(a, b, t){
@@ -1773,6 +1885,7 @@ body.posing .placeMenu{display:none}
     let best = null, bd = Infinity;
     chars.forEach(c => { if (c.mode === 'away' || c.place !== place) return; const h = ray.intersectObject(c.vrm.scene, true)[0]; if (h && h.distance < bd){ bd = h.distance; best = c; } });
     if (!best) return;
+    if (hideGame && best.hiding){ foundChar(best); return; }
     if (best !== sel){ select(best); if (!poseMode) say('わたしの番？', 1600, best); }
     else { say(TAP_LINES[Math.floor(Math.random()*TAP_LINES.length)], 2600, best); }
     best.happyUntil = clock.elapsedTime + 2.2;
@@ -1808,6 +1921,8 @@ body.posing .placeMenu{display:none}
   const longSitTargets = (t, c) => { const w = Math.sin((c.scoot || 0)); return {leftUpperLeg:[-86,0,-7], rightUpperLeg:[-86,0,7], leftLowerLeg:[8,0,0], rightLowerLeg:[8,0,0],
     leftFoot:[-12,0,0], rightFoot:[-12,0,0], spine:[-6,0,w*3], chest:[0,0,w*2], head:[4,0,0],
     leftUpperArm:[0,-22,-72], rightUpperArm:[0,22,72], leftLowerArm:[0,-25,0], rightLowerArm:[0,25,0]}; };
+  const crouchTargets = t => ({leftUpperLeg:[-112,0,-12], rightUpperLeg:[-112,0,12], leftLowerLeg:[140,0,0], rightLowerLeg:[140,0,0], leftFoot:[-28,0,0], rightFoot:[-28,0,0],
+    spine:[24 + Math.sin(t*2)*1.5,0,0], chest:[8,0,0], head:[10,0,0], leftUpperArm:[0,-58,-58], rightUpperArm:[0,58,58], leftLowerArm:[0,-105,0], rightLowerArm:[0,105,0]});
   const sitTargets = () => ({leftUpperLeg:[-85,0,-3], rightUpperLeg:[-85,0,3], leftLowerLeg:[85,0,0], rightLowerLeg:[85,0,0],
     leftUpperArm:[0,-28,-75], rightUpperArm:[0,28,75], leftLowerArm:[0,-45,0], rightLowerArm:[0,45,0], spine:[-3,0,0]});
   function legDropOf(nodes){ const thigh = nodes.leftLowerLeg ? nodes.leftLowerLeg.position.length() : 0.4, shin = nodes.leftFoot ? nodes.leftFoot.position.length() : 0.4;
@@ -2299,6 +2414,54 @@ body.posing .placeMenu{display:none}
   }
   document.querySelectorAll('#gazeMode [data-gaze]').forEach(b => b.onclick = () => { currentPose().gaze = b.dataset.gaze; syncGazeUI(); });
   renderGaze();
+
+  // ================= VOICES (the browser's own speech) =================
+  const VS = ('speechSynthesis' in window) ? window.speechSynthesis : null;
+  let voiceOn = store.get('voiceOn', true), voiceVol = store.get('voiceVol', 80), jaVoices = [], speakQ = 0;
+  function loadVoices(){ if (!VS) return; const all = VS.getVoices() || []; jaVoices = all.filter(v => /^ja/i.test(v.lang || '')); }
+  if (VS){ loadVoices(); try { VS.addEventListener('voiceschanged', loadVoices); } catch(_){ VS.onvoiceschanged = loadVoices; } }
+  const defaultVoice = c => ({pitch: 1.15 + ((c.id*3)%5)*0.13, rate: 1.05, name: ''});
+  function voiceOf(c){ return Object.assign(defaultVoice(c), store.get('voice:' + c.key, {})); }
+  function cleanSpeech(t){
+    return String(t).replace(/[〜~]/g, 'ー').replace(/…+/g, '、').replace(/[♪♡☆★]/g, '').replace(/\p{Extended_Pictographic}/gu, '').replace(/\s+/g, ' ').trim(); }
+  function speak(c, text, force){
+    if (!VS || !c || (!voiceOn && !force) || (!force && c.place !== place)) return;
+    const t = cleanSpeech(text); if (!t) return;
+    if (speakQ > 1){ VS.cancel(); speakQ = 0; chars.forEach(x => { x.talking = false; }); }
+    const u = new SpeechSynthesisUtterance(t), v = voiceOf(c);
+    u.lang = 'ja-JP'; u.pitch = Math.max(0, Math.min(2, v.pitch)); u.rate = Math.max(0.5, Math.min(2, v.rate));
+    u.volume = (voiceVol/100)*(c.sleeping ? 0.4 : 1);
+    const vv = jaVoices.find(x => x.name === v.name) || jaVoices[0]; if (vv) u.voice = vv;
+    u.onstart = () => { c.talking = true; };
+    u.onend = u.onerror = () => { c.talking = false; speakQ = Math.max(0, speakQ - 1); };
+    speakQ++; try { VS.speak(u); } catch(_){ speakQ--; }
+  }
+  // phones only allow speech after the first tap on the page
+  let voiceUnlocked = false;
+  addEventListener('pointerdown', () => { if (voiceUnlocked || !VS) return; voiceUnlocked = true;
+    try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; VS.speak(u); } catch(_){} }, true);
+  function renderVoiceUI(){
+    const c = sel, v = c ? voiceOf(c) : null;
+    $('voiceOn').checked = voiceOn; $('voiceVol').value = voiceVol; $('voiceVolV').textContent = voiceVol + '%';
+    $('voiceNote').textContent = !VS ? 'このブラウザは読み上げに対応していません。' : jaVoices.length ? '' : '日本語の声が見つかりませんでした。端末の設定で日本語の読み上げ音声を入れると話せます。';
+    $('voiceWho').textContent = c ? c.name + ' の声' : 'キャラを選んでね';
+    const vs = $('voiceSel'); vs.innerHTML = '';
+    const auto = document.createElement('option'); auto.value = ''; auto.textContent = 'おまかせ'; vs.appendChild(auto);
+    jaVoices.forEach(x => { const o = document.createElement('option'); o.value = x.name; o.textContent = x.name; vs.appendChild(o); });
+    if (v){ vs.value = jaVoices.some(x => x.name === v.name) ? v.name : '';
+      $('voicePitch').value = Math.round(v.pitch*100); $('voicePitchV').textContent = v.pitch.toFixed(2);
+      $('voiceRate').value = Math.round(v.rate*100); $('voiceRateV').textContent = v.rate.toFixed(2) + '倍'; }
+    ['voiceSel','voicePitch','voiceRate','voiceTest','voiceReset'].forEach(id => { $(id).disabled = !c || !VS; });
+  }
+  function saveVoice(patch){ const c = sel; if (!c) return; store.set('voice:' + c.key, Object.assign(store.get('voice:' + c.key, {}), patch)); renderVoiceUI(); }
+  $('voiceBtn').onclick = () => { loadVoices(); renderVoiceUI(); $('voiceModal').hidden = false; };
+  $('voiceOn').onchange = () => { voiceOn = $('voiceOn').checked; store.set('voiceOn', voiceOn); if (!voiceOn && VS){ VS.cancel(); speakQ = 0; chars.forEach(x => { x.talking = false; }); } };
+  $('voiceVol').oninput = () => { voiceVol = +$('voiceVol').value; store.set('voiceVol', voiceVol); $('voiceVolV').textContent = voiceVol + '%'; };
+  $('voiceSel').onchange = () => saveVoice({name: $('voiceSel').value});
+  $('voicePitch').oninput = () => saveVoice({pitch: +$('voicePitch').value/100});
+  $('voiceRate').oninput = () => saveVoice({rate: +$('voiceRate').value/100});
+  $('voiceTest').onclick = () => { const c = sel; if (!c) return; if (VS){ VS.cancel(); speakQ = 0; } speak(c, 'やっほー！わたしの声、どうかな？', true); };
+  $('voiceReset').onclick = () => { const c = sel; if (!c) return; store.set('voice:' + c.key, {}); renderVoiceUI(); };
   // ================= SCREEN CONTROLS =================
   function syncMotionNote(){
     const n = document.getElementById('motionNote'); if (!n) return;
@@ -2800,8 +2963,8 @@ body.posing .placeMenu{display:none}
         let bl = 0; if (t > c.blinkAt){ const d = t - c.blinkAt; bl = d < 0.08 ? d/0.08 : d < 0.16 ? 1-(d-0.08)/0.08 : 0; if (d >= 0.16) c.blinkAt = t + 2 + Math.random()*3; }
         try { em.setValue('blink', bl*(1 - Math.min(1, c.faceW.happy + c.faceW.relaxed)*0.9)); } catch(e){}
       }
-      const vowel = c.mouthVowel || 'neutral';
-      ['aa','ih','ou','ee','oh'].forEach(n => { if (free(n)) try { em.setValue(n, vowel === n ? 1 : 0); } catch(e){} });
+      const vowel = c.mouthVowel || 'neutral', talk = c.talking ? 0.25 + 0.6*Math.abs(Math.sin(t*15 + Math.sin(t*4.3)*2)) : 0;
+      ['aa','ih','ou','ee','oh'].forEach(n => { if (free(n)) try { em.setValue(n, (talk && vowel === 'neutral') ? (n === 'aa' ? talk : n === 'oh' ? talk*0.3 : 0) : (vowel === n ? 1 : 0)); } catch(e){} });
     }
     setTongueExpressions(c, ps, dt, true);
     const gz = gazeOf(c, ps);
@@ -2907,6 +3070,7 @@ body.posing .placeMenu{display:none}
     return moved;
   }
   function autopilot(c, t, dt){
+    if (c.hiding) return false;
     if (c.mode === 'hug') return hugTick(c, t, dt);
     if (c.mode === 'sit') sofaTick(c, t, dt);
     if (c.mode === 'bedsit' && t > c.modeUntil){ if (c.bedPhase === 'down') lieDown(c); else { leaveBed(c); c.nextIdea = t + 2; } return false; }
@@ -3021,7 +3185,7 @@ body.posing .placeMenu{display:none}
     if (c.anim){ runAnim(c, dt); applyMotionFace(c, t, dt); c.vrm.update(dt); applyTongueMeshMorphs(c); return; }
     const N = c.nodes, posing = poseMode && c.poseActive;
     const ps = poseStateFor(c);
-    let T = posing ? Object.assign({}, editTargets(t, ps)) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : (c.mode === 'sit' || c.mode === 'bedsit') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
+    let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'hide' ? crouchTargets(t) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : (c.mode === 'sit' || c.mode === 'bedsit') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
     if (!posing && c.mode === 'brush'){ const w = Math.sin(t*14);
       Object.assign(T, {rightUpperArm:[0,62,58], rightLowerArm:[0,135 + w*6,0], leftUpperArm:[0,-30,-60], leftLowerArm:[0,-70,0], head:[-4,0,0]}); }
     if (!posing && c.mode === 'cook'){ const w = Math.sin(t*7);
@@ -3035,7 +3199,7 @@ body.posing .placeMenu{display:none}
     const k = 1 - Math.pow(0.002, dt);
     for (const n in N){ const b = N[n], q = T[n] || [0,0,0];
       b.rotation.x += (-q[0]*D - b.rotation.x)*k; b.rotation.y += (q[1]*D - b.rotation.y)*k; b.rotation.z += (-q[2]*D - b.rotation.z)*k; }
-    const drop = (posing || c.mode === 'sit' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath') ? legDropOf(N) : c.mode === 'lie' ? 0 : -(T._bob || 0);
+    const drop = (posing || c.mode === 'sit' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'hide') ? legDropOf(N) : c.mode === 'lie' ? 0 : -(T._bob || 0);
     const postureDrop = posing ? (ps.postureDrop || 0) : 0;
     N.hips.position.y += (c.hipsRestY - drop - postureDrop - N.hips.position.y)*k;
     const em = c.vrm.expressionManager;
@@ -3046,8 +3210,8 @@ body.posing .placeMenu{display:none}
       let bl = 0; if (t > c.blinkAt){ const d = t - c.blinkAt; bl = d < 0.08 ? d/0.08 : d < 0.16 ? 1-(d-0.08)/0.08 : 0; if (d >= 0.16) c.blinkAt = t + 2 + Math.random()*3; }
       em.setValue('blink', (c.mode === 'lie' && c.sleeping) ? 1 : bl*(1 - Math.min(1, c.faceW.happy + c.faceW.relaxed)*0.9));
       // Keep the selected Japanese vowel shape active while other face controls animate.
-      const vowel = c.mouthVowel || 'neutral';
-      ['aa','ih','ou','ee','oh'].forEach(n => { try { em.setValue(n, vowel === n ? 1 : 0); } catch(e){} });
+      const vowel = c.mouthVowel || 'neutral', talk = c.talking ? 0.25 + 0.6*Math.abs(Math.sin(t*15 + Math.sin(t*4.3)*2)) : 0;
+      ['aa','ih','ou','ee','oh'].forEach(n => { try { em.setValue(n, (talk && vowel === 'neutral') ? (n === 'aa' ? talk : n === 'oh' ? talk*0.3 : 0) : (vowel === n ? 1 : 0)); } catch(e){} });
     }
     setTongueExpressions(c, ps, dt, posing);
     // Manual eye sliders take control during pose editing; restore camera tracking outside pose mode.
@@ -3156,7 +3320,7 @@ body.posing .placeMenu{display:none}
 
     // context actions for the selected character
     let act = null, label = ''; const c = sel;
-    if (c && !poseMode && c.place === place){
+    if (c && !poseMode && c.place === place && !hideGame){
       if (place !== 'street' && canMove()){
         const P = PLACES[place]; let door = null, dd = 0.9;
         for (const id in P.doors){ const d = P.doors[id]; if (!d.stand) continue; const k = Math.hypot(c.pos.x - d.stand[0], c.pos.z - d.stand[1]); if (k < dd){ dd = k; door = [id, d]; } }
@@ -3195,7 +3359,7 @@ body.posing .placeMenu{display:none}
     });
 
     // Camera: character-follow mode or independent room free-camera mode.
-    if (freeCamera || !c || c.place !== place){
+    if (freeCamera || !c || c.place !== place || hideGame){
       const want = new THREE.Vector3(freeLook.x + Math.sin(yaw)*Math.cos(pitch)*dist, freeLook.y + Math.sin(pitch)*dist, freeLook.z + Math.cos(yaw)*Math.cos(pitch)*dist);
       if (place === 'street'){ const dir = want.clone().sub(freeLook); const full = dir.length(); dir.normalize(); ray.set(freeLook, dir); ray.far = full; const hit = ray.intersectObjects(occluders, false)[0]; if (hit) want.copy(freeLook).addScaledVector(dir, Math.max(0.45, hit.distance - 0.2)); }
       if (snapCam){ camPos.copy(want); snapCam = false; } else camPos.lerp(want, Math.min(1, dt*6));
@@ -3225,6 +3389,7 @@ body.posing .placeMenu{display:none}
     if (place === 'bath'){ const on = !!(BATH.tub.by && BATH.tub.by.mode === 'bath');
       BATH.steam.forEach((st, i) => { const ph = (t*0.35 + i/6)%1; st.position.y = 0.6 + ph*1.0; st.scale.setScalar(0.6 + ph); st.material.opacity = on ? 0.28*(1 - ph) : 0; });
       BATH.foam.forEach((f, i) => { f.position.y = 0.53 + Math.sin(t*1.5 + i)*0.008 + (on ? 0.04 : 0); }); }
+    hideTick(t);
     if (place === 'living'){
       LIV.tvMat.color.setHex(LIV.seats.some(s => s.by && s.by.mode === 'sit') ? 0x9fd6ff : 0x2c2a3a);
       LIV.burnerMat.color.setHex(LIV.stove.by && LIV.stove.by.mode === 'cook' ? 0xff8a7a : 0x8a8496);
