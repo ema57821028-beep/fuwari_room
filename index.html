@@ -212,6 +212,12 @@ body.zen .zenExit{display:grid}
   background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--chip-ink)}
 .motionNote[hidden]{display:none}
 .motionNote button{align-self:flex-start}
+#place{pointer-events:auto;cursor:pointer}
+.placeMenu{top:calc(var(--safeT) + 50px);bottom:auto;left:calc(var(--safeL) + 10px);transform:none;width:min(270px,calc(100vw - 24px));grid-template-columns:1fr;z-index:30}
+.placeMenu button{text-align:left}
+.placeMenu button[aria-current="true"]{background:var(--accent);color:#fff}
+.placeMenu button:disabled{opacity:.45}
+body.posing .placeMenu{display:none}
 @media (prefers-reduced-motion:reduce){ .toast,button{transition:none} }
 </style>
 </head>
@@ -224,6 +230,7 @@ body.zen .zenExit{display:grid}
   <div class="pill" id="coins">🪙 200</div>
   <div class="pill" id="mood">♡ 0</div>
 </div>
+<div class="more placeMenu" id="placeMenu" hidden></div>
 <div class="chat" id="chatRow" hidden>
   <input id="chatIn" type="text" placeholder="例：右手を上げてピースして" aria-label="キャラへのお願い" enterkeyhint="send" autocomplete="off">
   <button id="chatGo" class="primary">うごかす</button>
@@ -500,6 +507,172 @@ body.zen .zenExit{display:grid}
   const ROOM_BOUNDS = {x0:-3.7, x1:3.7, z0:-2.7, z1:2.7};
   const ROOM_DOOR = {x:2.5, z:2.55};
 
+
+  // ================= HOUSE: living-kitchen and hallway =================
+  // Every area is its own group at the same origin; only the area you are in is shown.
+  const houseLamps = [];
+  function pastelFloor(a, b, line){ const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+    for (let i=0;i<8;i++){ g.fillStyle = i%2 ? a : b; g.fillRect(0,i*32,256,32); g.fillStyle = line; g.fillRect(0,i*32+31,256,1); g.fillRect((i*97)%256,i*32,1,32); }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; return t; }
+  function makeArea(x0, x1, z0, z1, wallC, wallC2, ftex){
+    const g = new THREE.Group(); g.visible = false; scene.add(g);
+    const obs = [], W = x1 - x0, Dp = z1 - z0, cx = (x0 + x1)/2, cz = (z0 + z1)/2;
+    const box = (x,y,z,w,h,d,mat,block) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat); m.position.set(x,y,z); m.castShadow = m.receiveShadow = true; g.add(m);
+      if (block) obs.push({x0:x-w/2-0.25, x1:x+w/2+0.25, z0:z-d/2-0.25, z1:z+d/2+0.25}); return m; };
+    ftex.repeat.set(W/2.7, Dp/2.7);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(W, Dp), new THREE.MeshLambertMaterial({map:ftex})); fl.rotation.x = -Math.PI/2; fl.position.set(cx, 0, cz); fl.receiveShadow = true; g.add(fl);
+    const wm = lam(wallC, {side:THREE.DoubleSide}), wm2 = lam(wallC2, {side:THREE.DoubleSide});
+    const wall = (w,x,y,z,ry,h,mat,test) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w,h), mat); m.position.set(x,y,z); m.rotation.y = ry; m.receiveShadow = true; g.add(m); walls.push({m, test}); return m; };
+    wall(W, cx, RH/2, z0, 0, RH, wm, c => c.z > z0);
+    wall(W, cx, RH/2, z1, Math.PI, RH, wm, c => c.z < z1);
+    wall(Dp, x0, RH/2, cz, Math.PI/2, RH, wm2, c => c.x > x0);
+    wall(Dp, x1, RH/2, cz, -Math.PI/2, RH, wm2, c => c.x < x1);
+    return {group:g, obs, box, bounds:{x0:x0 + 0.3, x1:x1 - 0.3, z0:z0 + 0.3, z1:z1 - 0.3}, doors:{}, seats:[]};
+  }
+  function doorSignTex(text){ const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d'), r = 50;
+    g.fillStyle = '#fffaf3'; g.beginPath(); g.moveTo(r,6); g.arcTo(506,6,506,122,r); g.arcTo(506,122,6,122,r); g.arcTo(6,122,6,6,r); g.arcTo(6,6,506,6,r); g.closePath(); g.fill();
+    g.lineWidth = 8; g.strokeStyle = '#f2b6c8'; g.stroke();
+    g.fillStyle = '#7a5566'; g.font = 'bold 58px "Hiragino Maru Gothic ProN","Rounded Mplus 1c","Noto Sans JP",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 68, 470);
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; }
+  // A door on a wall. o.ry turns the door so that its front faces into the area.
+  function makeDoor(A, id, o){
+    const g = new THREE.Group(); g.position.set(o.x, 0, o.z); g.rotation.y = o.ry; A.group.add(g);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.14, 2.2, 0.04), lam(0xffffff)); frame.position.set(0, 1.1, 0.01); g.add(frame);
+    const hole = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 2.04), lam(0xfff3e4)); hole.position.set(0, 1.02, 0.035); g.add(hole);
+    const pivot = new THREE.Group(); pivot.position.set(-0.48, 0, 0.05); g.add(pivot);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.04, 0.04), lam(o.color)); panel.position.set(0.48, 1.02, 0.02); panel.castShadow = true; pivot.add(panel);
+    const inset = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.012), lam(0xffffff)); inset.position.set(0.48, 1.45, 0.045); pivot.add(inset);
+    const inset2 = inset.clone(); inset2.position.y = 0.6; pivot.add(inset2);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), lam(0xe8c66a)); knob.position.set(0.84, 1.0, 0.07); pivot.add(knob);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.18), new THREE.MeshBasicMaterial({map:doorSignTex(o.label + (o.locked ? '（準備中）' : '')), transparent:true}));
+    sign.position.set(0, 2.38, 0.04); g.add(sign);
+    walls.push({m:g, test:o.test});
+    A.doors[id] = Object.assign({pivot, open:0, openUntil:0}, o);
+  }
+
+  // ---------- living-kitchen ----------
+  const LIV = makeArea(-4, 4, -3, 3, 0xfdf1e4, 0xfbe7d8, pastelFloor('#f3dcc2', '#eed3b6', '#e1c3a2'));
+  (() => {
+    const {group:g, box, obs} = LIV, Z0 = -3, onBack = c => c.z > Z0, onLeft = c => c.x > -4, onRight = c => c.x < 4;
+    const W = (m, test) => { g.add(m); walls.push({m, test}); return m; };
+    // mint wainscot on the back wall
+    const wains = new THREE.Mesh(new THREE.PlaneGeometry(8, 0.9), lam(0xd5efe4)); wains.position.set(0, 0.45, Z0 + 0.004); W(wains, onBack);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(8, 0.05, 0.03), lam(0xffffff)); rail.position.set(0, 0.92, Z0 + 0.015); W(rail, onBack);
+    // window with lemon curtains and bunting
+    const win = new THREE.Group(); win.position.set(-2.4, 1.55, Z0 + 0.01); W(win, onBack);
+    win.add(new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.15), new THREE.MeshBasicMaterial({map:skyTex})));
+    [[0,0.6,1.65,0.07],[0,-0.6,1.65,0.07],[-0.79,0,0.07,1.25],[0.79,0,0.07,1.25],[0,0,0.05,1.15]].forEach(([x,y,w,h]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,0.06), lam(0xffffff)); m.position.set(x,y,0.02); win.add(m); });
+    [-1.0, 1.0].forEach(x => { for (let i=0;i<3;i++){ const m = new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.09,1.55,8), lam(0xffe7a3)); m.position.set(x + (i-1)*0.1*Math.sign(x), -0.05, 0.12); win.add(m); } });
+    const flagCols = [0xffb3c6, 0xbfe6d6, 0xffe7a3, 0xd9c9f2, 0xbfe0f5];
+    for (let i=0;i<9;i++){ const f = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.17, 3), lam(flagCols[i%5])); f.rotation.x = Math.PI; f.scale.z = 0.25;
+      f.position.set(-3.32 + i*0.23, 2.45 - Math.sin(i/8*Math.PI)*0.12, Z0 + 0.05); W(f, onBack); }
+    // sofa (same shape as the bedroom sofa, so sitting works the same way)
+    const LS = {x:-3.35, z:0.5}, sofaA = lam(0xd9c9f2), sofaB = lam(0xc8b4ec);
+    box(LS.x, 0.21, LS.z, 0.8, 0.42, 1.9, sofaA, true);
+    box(LS.x - 0.32, 0.6, LS.z, 0.18, 0.8, 1.9, sofaB);
+    box(LS.x, 0.5, LS.z - 1.0, 0.8, 0.6, 0.16, sofaB); box(LS.x, 0.5, LS.z + 1.0, 0.8, 0.6, 0.16, sofaB);
+    [[-0.8, 0xffb3c6], [0.8, 0xffe7a3]].forEach(([dz, col]) => { const p = box(LS.x - 0.17, 0.64, LS.z + dz, 0.14, 0.32, 0.3, lam(col)); p.rotation.z = -0.25; });
+    LIV.seats = [-0.6, 0, 0.6].map(dz => ({x:LS.x + 0.05, z:LS.z + dz, sx:LS.x + 0.75, by:null}));
+    // picture frames above the sofa
+    [[-0.3, 1.75, 0xffb3c6], [0.5, 1.92, 0xbfe0f5], [1.3, 1.75, 0xffe7a3]].forEach(([dz, y, col]) => {
+      const fr = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.42, 0.34), lam(0xffffff)); fr.position.set(-3.98, y, LS.z + dz); W(fr, onLeft);
+      const pic = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.32, 0.24), lam(col)); pic.position.set(-3.975, y, LS.z + dz); W(pic, onLeft); });
+    // rug
+    const rug = new THREE.Mesh(new THREE.CircleGeometry(1.15, 40), lam(0xaed6f5)); rug.rotation.x = -Math.PI/2; rug.position.set(-1.95, 0.005, LS.z); g.add(rug);
+    const rug2 = new THREE.Mesh(new THREE.RingGeometry(0.85, 0.95, 40), lam(0xffffff)); rug2.rotation.x = -Math.PI/2; rug2.position.set(-1.95, 0.007, LS.z); g.add(rug2);
+    // TV on a low board
+    box(-0.55, 0.22, LS.z, 0.42, 0.44, 1.5, lam(0xffffff), true);
+    [-0.37, 0.37].forEach((dz, i) => box(-0.765, 0.22, LS.z + dz, 0.012, 0.3, 0.6, lam(i ? 0xffd6e0 : 0xc4ead9)));
+    box(-0.55, 0.465, LS.z, 0.2, 0.03, 0.42, lam(0xd9c9f2));
+    box(-0.52, 0.86, LS.z, 0.06, 0.66, 1.16, lam(0x4a4560));
+    LIV.tvMat = new THREE.MeshBasicMaterial({color:0x2c2a3a});
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 0.58), LIV.tvMat); scr.rotation.y = -Math.PI/2; scr.position.set(-0.556, 0.86, LS.z); g.add(scr);
+    // floor lamp beside the sofa
+    const lx = -3.45, lz = -1.2;
+    box(lx, 0.02, lz, 0.32, 0.04, 0.32, lam(0xffffff)); obs.push({x0:lx-0.4, x1:lx+0.4, z0:lz-0.4, z1:lz+0.4});
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.4, 8), lam(0xffffff)); pole.position.set(lx, 0.72, lz); g.add(pole);
+    const shd = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.3, 20, 1, true), lam(0xffd6e0, {side:THREE.DoubleSide})); shd.position.set(lx, 1.5, lz); g.add(shd);
+    const ll = new THREE.PointLight(0xffd6a8, 0, 6); ll.position.set(lx, 1.4, lz); g.add(ll); houseLamps.push(ll);
+    plant(g, -3.55, -2.55, 1.1, obs); plant(g, 3.55, 2.5, 1.2, obs);
+    // kitchen counter, sink and stove
+    const K = {x0:0.6, x1:3.05, z:-2.68}, kc = (K.x0 + K.x1)/2;
+    box(kc, 0.44, K.z, K.x1 - K.x0, 0.88, 0.62, lam(0xc4ead9), true);
+    box(kc, 0.9, K.z + 0.01, K.x1 - K.x0 + 0.04, 0.05, 0.66, lam(0xfffaf3));
+    for (let i=0;i<4;i++){ const x = K.x0 + 0.31 + i*0.61; box(x, 0.45, K.z + 0.315, 0.55, 0.7, 0.012, lam(0xd8f3e8)); box(x + (i%2 ? -0.2 : 0.2), 0.62, K.z + 0.33, 0.1, 0.025, 0.02, lam(0xe8c66a)); }
+    box(1.15, 0.93, K.z + 0.02, 0.55, 0.02, 0.4, lam(0xcfd9de));
+    box(1.15, 1.06, K.z - 0.2, 0.03, 0.24, 0.03, lam(0xdfe6ea)); box(1.15, 1.17, K.z - 0.12, 0.03, 0.03, 0.18, lam(0xdfe6ea));
+    box(2.4, 0.935, K.z + 0.02, 0.6, 0.02, 0.45, lam(0x55506a));
+    LIV.burnerMat = lam(0x8a8496);
+    [-0.14, 0.14].forEach(dx => { const b = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.012, 6, 20), LIV.burnerMat); b.rotation.x = Math.PI/2; b.position.set(2.4 + dx, 0.95, K.z + 0.02); g.add(b); });
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.1, 0.14, 18), lam(0xffb3c6)); pot.position.set(2.26, 1.03, K.z + 0.02); g.add(pot);
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 6, 0, Math.PI*2, 0, Math.PI/2), lam(0xffd6e0)); lid.scale.y = 0.35; lid.position.set(2.26, 1.1, K.z + 0.02); g.add(lid);
+    box(1.25, 2.0, -2.82, 1.3, 0.6, 0.34, lam(0xfff1c4)); [0.95, 1.55].forEach(x => box(x, 1.78, -2.645, 0.1, 0.025, 0.02, lam(0xe8c66a)));
+    box(2.4, 1.95, -2.75, 0.7, 0.3, 0.5, lam(0xffffff)); box(2.4, 2.42, -2.88, 0.3, 0.66, 0.24, lam(0xffffff));
+    // fridge with magnets
+    box(3.5, 0.92, -2.62, 0.74, 1.84, 0.7, lam(0xffd6e0), true);
+    box(3.5, 1.25, -2.265, 0.72, 0.015, 0.012, lam(0xf2b6c8)); box(3.2, 1.55, -2.255, 0.03, 0.4, 0.03, lam(0xffffff)); box(3.2, 0.85, -2.255, 0.03, 0.3, 0.03, lam(0xffffff));
+    [[3.55, 1.6, 0xbfe0f5], [3.7, 1.45, 0xffe7a3], [3.45, 1.4, 0xc4ead9]].forEach(([x, y, col]) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.02, 14), lam(col)); m.rotation.x = Math.PI/2; m.position.set(x, y, -2.26); g.add(m); });
+    LIV.stove = {x:2.4, z:-1.85, by:null};
+    // dining table with four pastel chairs
+    const Dn = {x:2.2, z:0.75};
+    box(Dn.x, 0.72, Dn.z, 1.3, 0.05, 0.85, lam(0xfffaf3));
+    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([a, b]) => box(Dn.x + a*0.57, 0.36, Dn.z + b*0.36, 0.06, 0.72, 0.06, lam(0xf3c6d3)));
+    [[-0.33,-1,0xffb3c6],[0.33,-1,0xc4ead9],[-0.33,1,0xffe7a3],[0.33,1,0xd9c9f2]].forEach(([dx, side, col]) => {
+      const cz = Dn.z + side*0.62, m = lam(col);
+      box(Dn.x + dx, 0.45, cz, 0.42, 0.05, 0.4, m); box(Dn.x + dx, 0.74, cz + side*0.19, 0.42, 0.55, 0.04, m);
+      [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([a, b]) => box(Dn.x + dx + a*0.18, 0.22, cz + b*0.17, 0.04, 0.44, 0.04, lam(0xffffff))); });
+    obs.push({x0:Dn.x - 0.95, x1:Dn.x + 0.95, z0:Dn.z - 1.1, z1:Dn.z + 1.1});
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 8, 0, Math.PI*2, Math.PI/2, Math.PI/2), lam(0xbfe0f5)); bowl.position.set(Dn.x, 0.9, Dn.z); g.add(bowl);
+    [[0.05,0.02,0xff9aa8],[-0.06,0.03,0xffd98a],[0,-0.06,0xb7e3a0]].forEach(([x, z, col]) => { const f = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 8), lam(col)); f.position.set(Dn.x + x, 0.92, Dn.z + z); g.add(f); });
+    [[-0.4, 0xffffff], [0.42, 0xffd6e0]].forEach(([dx, col]) => { const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.09, 14), lam(col)); mug.position.set(Dn.x + dx, 0.79, Dn.z + 0.15); g.add(mug); });
+    // pendant light over the table
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.7, 6), lam(0xffffff)); cord.position.set(Dn.x, 2.45, Dn.z); g.add(cord);
+    const pend = new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 10, 0, Math.PI*2, 0, Math.PI/2), lam(0xfff1c4, {side:THREE.DoubleSide})); pend.position.set(Dn.x, 2.0, Dn.z); g.add(pend);
+    const pl = new THREE.PointLight(0xffe2b8, 0, 6); pl.position.set(Dn.x, 1.9, Dn.z); g.add(pl); houseLamps.push(pl);
+    // clock on the right wall, showing the real time
+    const clk = new THREE.Group(); clk.position.set(3.97, 1.95, 0.75); clk.rotation.y = -Math.PI/2; W(clk, onRight);
+    const face = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 28), lam(0xfffaf3)); face.rotation.x = Math.PI/2; clk.add(face);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.025, 8, 28), lam(0xffb3c6)); clk.add(rim);
+    const hh = new THREE.Group(), mh = new THREE.Group(); hh.position.z = mh.position.z = 0.025; clk.add(hh, mh);
+    const hb = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.1, 0.01), lam(0x7a5566)); hb.position.y = 0.05; hh.add(hb);
+    const mb = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.15, 0.01), lam(0x7a5566)); mb.position.y = 0.075; mh.add(mb);
+    LIV.setClock = d => { mh.rotation.z = -d.getMinutes()/60*Math.PI*2; hh.rotation.z = -((d.getHours()%12) + d.getMinutes()/60)/12*Math.PI*2; };
+    makeDoor(LIV, 'hall', {x:-0.4, z:Z0, ry:0, color:0xffc9d9, label:'ろうか', go:'廊下に出る', to:'hall', toDoor:'living', test:onBack, stand:[-0.4, -2.35], arrive:[-0.4, -2.2, 0]});
+    const mat = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.55), lam(0xffe7a3)); mat.rotation.x = -Math.PI/2; mat.position.set(-0.4, 0.006, -2.6); g.add(mat);
+    LIV.window = {x:-2.4, z:-2.25, spread:0.8};
+  })();
+
+  // ---------- hallway ----------
+  const HALL = makeArea(-5, 5, -1, 1, 0xfdf4ec, 0xfbeadf, pastelFloor('#f1d7bc', '#ecd0b2', '#ddbf9e'));
+  HALL.bounds = {x0:-4.7, x1:4.7, z0:-0.72, z1:0.72};
+  (() => {
+    const {group:g, box, obs} = HALL, onBack = c => c.z > -1;
+    const W = (m, test) => { g.add(m); walls.push({m, test}); return m; };
+    const wains = new THREE.Mesh(new THREE.PlaneGeometry(10, 0.9), lam(0xfde0e8)); wains.position.set(0, 0.45, -0.996); W(wains, onBack);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(10, 0.05, 0.03), lam(0xffffff)); rail.position.set(0, 0.92, -0.985); W(rail, onBack);
+    const rc = document.createElement('canvas'); rc.width = 256; rc.height = 32; const rg = rc.getContext('2d');
+    ['#bfe0f5','#fffaf3','#ffd6e0','#fffaf3','#c4ead9','#fffaf3','#ffe7a3','#fffaf3'].forEach((col, i) => { rg.fillStyle = col; rg.fillRect(i*32, 0, 32, 32); });
+    const rt = new THREE.CanvasTexture(rc); rt.encoding = THREE.sRGBEncoding; rt.wrapS = THREE.RepeatWrapping; rt.repeat.set(4, 1);
+    const runner = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 0.7), new THREE.MeshLambertMaterial({map:rt})); runner.rotation.x = -Math.PI/2; runner.position.set(0, 0.005, 0.1); g.add(runner);
+    makeDoor(HALL, 'living', {x:-5, z:0, ry:Math.PI/2, color:0xffc9d9, label:'リビング', go:'リビングに入る', to:'living', toDoor:'hall', test:c => c.x > -5, stand:[-4.45, 0], arrive:[-4.3, 0, Math.PI/2]});
+    makeDoor(HALL, 'bedroom', {x:-3.0, z:-1, ry:0, color:0xd9c9f2, label:'じぶんのへや', go:'じぶんのへやに入る', to:'room', toDoor:'hall', test:onBack, stand:[-3.0, -0.45], arrive:[-3.0, -0.3, 0]});
+    makeDoor(HALL, 'toilet', {x:-0.6, z:-1, ry:0, color:0xc4ead9, label:'トイレ', locked:true, test:onBack, stand:[-0.6, -0.45]});
+    makeDoor(HALL, 'wash', {x:2.6, z:-1, ry:0, color:0xbfe0f5, label:'せんめんじょ', locked:true, test:onBack, stand:[2.6, -0.45]});
+    makeDoor(HALL, 'entrance', {x:5, z:0, ry:-Math.PI/2, color:0xffe7a3, label:'げんかん', go:'外に出かける', to:'street', toDoor:'home', test:c => c.x < 5, stand:[4.45, 0], arrive:[4.3, 0, -Math.PI/2]});
+    // console table with flowers, pictures above
+    box(1.0, 0.78, -0.84, 0.8, 0.04, 0.3, lam(0xffffff));
+    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([a, b]) => box(1.0 + a*0.36, 0.39, -0.84 + b*0.12, 0.04, 0.78, 0.04, lam(0xffd6e0)));
+    obs.push({x0:0.45, x1:1.55, z0:-1, z1:-0.45});
+    const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.2, 14), lam(0xbfe0f5)); vase.position.set(0.85, 0.9, -0.84); g.add(vase);
+    [[0,0.18,0xffb3c6],[0.06,0.15,0xffe7a3],[-0.06,0.14,0xd9c9f2]].forEach(([x, y, col]) => { const f = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), lam(col)); f.position.set(0.85 + x, 0.9 + y, -0.84); g.add(f); });
+    [[0.72, 1.7, 0xffe7a3], [1.28, 1.6, 0xbfe0f5]].forEach(([x, y, col]) => {
+      const fr = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.46, 0.03), lam(0xffffff)); fr.position.set(x, y, -0.985); W(fr, onBack);
+      const pic = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.036), lam(col)); pic.position.set(x, y, -0.982); W(pic, onBack); });
+    [-1.8, 4.0].forEach(x => { const sc = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 8), new THREE.MeshBasicMaterial({color:0xfff1c4})); sc.position.set(x, 2.0, -0.93); W(sc, onBack); });
+    plant(g, 4.55, -0.7, 0.8, obs);
+    const hl = new THREE.PointLight(0xffe2b8, 0, 7); hl.position.set(0, 2.4, 0); g.add(hl); houseLamps.push(hl);
+  })();
+
   // ================= STREET =================
   const street = new THREE.Group(); street.visible = false; scene.add(street);
   const streetObs = [], occluders = [];
@@ -717,26 +890,64 @@ body.zen .zenExit{display:grid}
   $('shopClose').onclick = () => { $('shop').hidden = true; };
 
   // ---------- places ----------
-  let place = 'room';
   const fade = $('fade');
-  const SEATS = [-0.6, 0, 0.6].map(dz => ({x:SOFA.x + 0.05, z:SOFA.z + dz, by:null}));
-  function goTo(where){
+  const SEATS = [-0.6, 0, 0.6].map(dz => ({x:SOFA.x + 0.05, z:SOFA.z + dz, sx:SOFA.x + 0.75, by:null}));
+  const PLACES = {
+    living: Object.assign(LIV, {label:'🏠 リビング', entry:'hall'}),
+    hall: Object.assign(HALL, {label:'🚪 ろうか', entry:'living'}),
+    room: {group:room, obs:roomObs, bounds:ROOM_BOUNDS, label:'🛏 じぶんのへや', entry:'hall', seats:SEATS, window:{x:0.6, z:-2.1, spread:1.2},
+      doors:{hall:{stand:[ROOM_DOOR.x, ROOM_DOOR.z], label:'ろうか', go:'廊下に出る', to:'hall', toDoor:'bedroom', arrive:[ROOM_DOOR.x, 2.0, Math.PI]}}},
+    street: {group:street, obs:streetObs, bounds:STREET_BOUNDS, label:'🛍️ 商店街', entry:'home', doors:{home:{to:'hall', toDoor:'entrance'}}}
+  };
+  let place = 'living';
+  for (const k in PLACES) PLACES[k].group.visible = k === place;
+  $('place').textContent = PLACES[place].label + ' ▾';
+  const seatsHere = () => PLACES[place].seats || [];
+  const allSeats = () => Object.values(PLACES).flatMap(p => p.seats || []);
+  const placeMenu = $('placeMenu');
+  function renderPlaceMenu(){
+    placeMenu.innerHTML = '';
+    [['living','🏠 リビング'],['hall','🚪 ろうか'],['room','🛏 じぶんのへや'],['toilet','🚽 トイレ（準備中）'],['wash','🛁 せんめんじょ・おふろ（準備中）'],['street','🛍️ 商店街にお出かけ']].forEach(([k, label]) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+      if (!PLACES[k]) b.disabled = true; else if (k === place) b.setAttribute('aria-current', 'true');
+      b.onclick = () => { placeMenu.hidden = true; if (PLACES[k] && k !== place) goTo(k); };
+      placeMenu.appendChild(b); });
+  }
+  $('place').setAttribute('role', 'button'); $('place').tabIndex = 0;
+  $('place').onclick = () => { if (document.body.classList.contains('posing')) return; renderPlaceMenu(); placeMenu.hidden = !placeMenu.hidden; };
+  $('place').onkeydown = e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); $('place').click(); } };
+  document.addEventListener('pointerdown', e => { if (!placeMenu.hidden && !placeMenu.contains(e.target) && !$('place').contains(e.target)) placeMenu.hidden = true; }, true);
+  function goTo(where, viaDoor){
+    if (where === place || !PLACES[where]) return;
+    const from = PLACES[place], d = viaDoor ? from.doors[viaDoor] : null;
+    if (d && d.pivot) d.openUntil = clock.elapsedTime + 1.0;
+    placeMenu.hidden = true;
     fade.classList.add('on');
     setTimeout(() => {
-      place = where; room.visible = where === 'room'; street.visible = where === 'street';
-      chars.forEach((c, i) => { if (c.seat){ c.seat.by = null; c.seat = null; } leaveBed(c); endSocial(c); c.mode = 'idle'; c.target = null; c.after = null; c.path = null;
-        const off = c === sel ? 0 : (i % 2 ? -1 : 1)*0.7*Math.ceil(i/2);
-        if (where === 'street'){ c.pos.set(HOME.x + off, 0, HOME.z + 0.6 + (c === sel ? 0 : 0.6)); c.heading = 0; }
-        else { c.pos.set(ROOM_DOOR.x + off*0.6, 0, ROOM_DOOR.z - 0.6 - (c === sel ? 0 : 0.6)); c.heading = Math.PI; } });
-      $('place').textContent = where === 'street' ? '🛍️ 商店街' : '🏠 おへや';
-      if (sel){ yaw = sel.heading + Math.PI; } snapCam = true; updateBar(); applyTime();
+      const dest = PLACES[where], ad = dest.doors[d && d.toDoor ? d.toDoor : dest.entry];
+      place = where; for (const k in PLACES) PLACES[k].group.visible = k === where;
+      const others = chars.filter(x => x !== sel);
+      chars.forEach(c => { if (c.seat){ c.seat.by = null; c.seat = null; } leaveBed(c); endSocial(c); c.mode = 'idle'; c.target = null; c.after = null; c.path = null; c.faceTo = null;
+        const k = c === sel ? 0 : others.indexOf(c) + 1;
+        if (where === 'street'){ const off = k === 0 ? 0 : (k % 2 ? -1 : 1)*0.7*Math.ceil(k/2); c.pos.set(HOME.x + off, 0, HOME.z + 0.6 + (k ? 0.6 : 0)); c.heading = 0; return; }
+        const [ax, az, ah] = ad.arrive, fx = Math.sin(ah), fz = Math.cos(ah), sx = Math.cos(ah), sz = -Math.sin(ah);
+        const side = k === 0 ? 0 : (k % 2 ? -1 : 1)*0.55*Math.ceil(k/2), fwd = k === 0 ? 0 : 0.55 + 0.35*Math.floor((k-1)/2);
+        let x = ax + fx*fwd + sx*side, z = az + fz*fwd + sz*side;
+        if (!inBounds(x, z) || inObstacle(x, z)) [x, z] = freeSpot();
+        c.pos.set(x, 0, z); c.heading = ah; c.nextIdea = clock.elapsedTime + 2 + Math.random()*3; });
+      if (ad && ad.pivot){ ad.open = 1; ad.openUntil = clock.elapsedTime + 0.7; }
+      $('place').textContent = dest.label + ' ▾';
+      if (sel){ yaw = sel.heading + Math.PI; if (freeCamera) freeLook.set(sel.pos.x, 1.0, sel.pos.z); }
+      snapCam = true; updateBar(); applyTime();
       setTimeout(() => fade.classList.remove('on'), 80);
       if (where === 'street' && sel) say(sky(hour()).name === 'night' ? '夜の商店街ってわくわくするね' : 'お出かけだ〜！', 2200);
     }, 360);
   }
   function applyTime(){
     const s = paintSky(); hemi.intensity = 0.35 + s.light*0.35; sun.intensity = s.light*0.75;
-    lampLight.intensity = s.name === 'night' ? 1.2 : s.name === 'evening' ? 0.5 : 0;
+    const lampV = s.name === 'night' ? 1.2 : s.name === 'evening' ? 0.5 : 0;
+    [lampLight, ...houseLamps].forEach(l => { l.intensity = lampV; });
+    if (LIV.setClock) LIV.setClock(new Date());
     const bg = place === 'street' ? s.bg : (s.name === 'night' ? 0x2a2440 : 0xf6e9ee);
     scene.background = new THREE.Color(bg); scene.fog = place === 'street' ? new THREE.Fog(bg, 30, 70) : null;
   }
@@ -746,7 +957,7 @@ body.zen .zenExit{display:grid}
   // ---------- control & bar ----------
   let controlled = false;
   function updateBar(){
-    const inRoom = place === 'room', posing = document.body.classList.contains('posing');
+    const inRoom = place !== 'street', posing = document.body.classList.contains('posing');
     ['outfitBtn','modelBtn','motionBtn'].forEach(id => { $(id).hidden = posing; });
     refreshModelUI();
     if (posing){ ['ctrlBtn','callBtn','sitBtn','windowBtn'].forEach(id => { $(id).hidden = true; }); return; }
@@ -772,41 +983,55 @@ body.zen .zenExit{display:grid}
   actionBtn.onclick = () => { if (actionFn) actionFn(); };
 
   // ---------- behaviour ----------
-  const obsNow = () => place === 'room' ? roomObs : streetObs;
-  const bounds = () => place === 'room' ? ROOM_BOUNDS : STREET_BOUNDS;
+  const obsNow = () => PLACES[place].obs;
+  const bounds = () => PLACES[place].bounds;
   const inObstacle = (x, z) => obsNow().some(o => x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1);
   const inBounds = (x, z) => { const b = bounds(); return x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1; };
-  function freeSpot(){ for (let i=0;i<40;i++){ const x = -2.6 + Math.random()*5.4, z = -1.8 + Math.random()*3.8; if (!inObstacle(x, z) && !chars.some(c => c.pos.distanceTo(new THREE.Vector3(x,0,z)) < 0.8)) return [x, z]; } return [0, 0.5]; }
+  function freeSpot(){ const b = bounds();
+    for (let i=0;i<40;i++){ const x = b.x0 + 0.4 + Math.random()*(b.x1 - b.x0 - 0.8), z = b.z0 + 0.4 + Math.random()*Math.max(0.01, b.z1 - b.z0 - 0.8);
+      if (!inObstacle(x, z) && !chars.some(c => c.pos.distanceTo(new THREE.Vector3(x,0,z)) < 0.8)) return [x, z]; }
+    return [(b.x0 + b.x1)/2, (b.z0 + b.z1)/2]; }
   function walkTo(c, x, z, then){ if (c.mode === 'sit') standUp(c); leaveBed(c); endSocial(c);
     c.target = new THREE.Vector2(x, z); c.after = then || null; c.mode = 'walk'; c.stuckT = 0;
     c.path = findPath(c.pos.x, c.pos.z, x, z);
     if (c.path && c.path.length){ const last = c.path[c.path.length - 1]; c.target.set(last.x, last.y); } }
-  function standUp(c){ if (c.seat){ c.pos.x = SOFA.x + 0.75; c.seat.by = null; c.seat = null; } c.mode = 'idle'; }
-  function sitOnSofa(c, near){ const free = SEATS.filter(s => !s.by || s.by === c); SEATS.forEach(s => { if (s.by === c) s.by = null; });
+  function standUp(c){ if (c.seat){ c.pos.x = c.seat.sx; c.seat.by = null; c.seat = null; } c.mode = 'idle'; }
+  function sitOnSofa(c, near){ const SH = seatsHere(); if (!SH.length) return false; const free = SH.filter(s => !s.by || s.by === c); SH.forEach(s => { if (s.by === c) s.by = null; });
     if (near) free.sort((a, b) => Math.abs(a.z - near.z) - Math.abs(b.z - near.z));
     const seat = free[0]; if (!seat){ say('ソファがいっぱいだ〜', 1800, c); return false; }
-    seat.by = c; walkTo(c, SOFA.x + 0.75, seat.z, () => sitDown(c, seat)); return true; }
-  function sitDown(c, seat){ seat = seat || SEATS.find(s => !s.by || s.by === c); if (!seat) return;
+    seat.by = c; walkTo(c, seat.sx, seat.z, () => sitDown(c, seat)); seat.by = c; return true; }
+  function sitDown(c, seat){ seat = seat || seatsHere().find(s => !s.by || s.by === c); if (!seat) return;
     if (c.seat && c.seat !== seat) c.seat.by = null; seat.by = c; c.seat = seat; c.mode = 'sit'; c.pos.set(seat.x, 0, seat.z); c.heading = Math.PI/2; c.modeUntil = clock.elapsedTime + 14 + Math.random()*10;
     c.sitSince = clock.elapsedTime; inviteToSofa(c); }
   function windowTalk(c){ const s = sky(hour()).name; say(s === 'night' ? '星がきれい…' : s === 'evening' ? '夕焼け、きれいだね' : s === 'morning' ? '朝の光って気持ちいいね' : 'いい天気〜', 2600, c); }
-  function lookWindow(c){ const x = 0.6 + (Math.random()-0.5)*1.2; walkTo(c, x, -2.1, () => { c.mode = 'window'; c.heading = Math.PI; c.modeUntil = clock.elapsedTime + 7 + Math.random()*5; windowTalk(c); }); }
-  function comeHere(c){ let x = THREE.MathUtils.clamp(camera.position.x*0.25 + 0.2 + (chars.indexOf(c) - 1)*0.6, -2.5, 2.8), z = 1.5; if (inObstacle(x, z)) [x, z] = [0.2, 1.5];
+  function lookWindow(c){ const w = PLACES[place].window; if (!w) return false; const x = w.x + (Math.random()-0.5)*w.spread;
+    walkTo(c, x, w.z, () => { c.mode = 'window'; c.heading = Math.PI; c.modeUntil = clock.elapsedTime + 7 + Math.random()*5; windowTalk(c); }); return true; }
+  // ---------- kitchen ----------
+  const COOK_LINES = ['なに作ろうかな〜', 'とんとんとん♪', 'いいにおいしてきた！'], DONE_LINES = ['できた〜！', 'おいしくできたよ', '味見してみる？'];
+  const pickLine = L => L[Math.floor(Math.random()*L.length)];
+  function startCook(c){ const S = PLACES[place].stove; if (!S) return; S.by = c; c.mode = 'cook'; c.pos.set(S.x, 0, S.z); c.heading = Math.PI;
+    c.modeUntil = clock.elapsedTime + 10 + Math.random()*6; say(pickLine(COOK_LINES), 2000, c); }
+  function goCook(c){ const S = PLACES[place].stove; if (!S || (S.by && S.by !== c)) return false;
+    walkTo(c, S.x, S.z, () => { if (!S.by || S.by === c) startCook(c); }); S.by = c; return true; }
+  function finishCook(c){ for (const k in PLACES){ const S = PLACES[k].stove; if (S && S.by === c) S.by = null; }
+    c.mode = 'idle'; say(pickLine(DONE_LINES), 2200, c); c.happyUntil = clock.elapsedTime + 2.5; }
+  function comeHere(c){ const b = bounds(); let x = THREE.MathUtils.clamp(camera.position.x*0.25 + 0.2 + (chars.indexOf(c) - 1)*0.6, b.x0 + 0.5, b.x1 - 0.5), z = Math.max(b.z0 + 0.3, Math.min(1.5, b.z1 - 0.9));
+    if (inObstacle(x, z)) [x, z] = freeSpot();
     walkTo(c, x, z, () => { c.mode = 'idle'; c.faceCamera = true; c.modeUntil = clock.elapsedTime + 8; say('きたよ！', 1800, c); c.happyUntil = clock.elapsedTime + 2; }); }
   $('callBtn').onclick = () => chars.forEach((c, i) => setTimeout(() => comeHere(c), i*250));
   $('sitBtn').onclick = () => { if (sel){ say('ちょっと休憩〜', 1800); sitOnSofa(sel); } };
-  $('windowBtn').onclick = () => { if (sel) lookWindow(sel); };
+  $('windowBtn').onclick = () => { if (sel && !lookWindow(sel)) say('ここには窓がないみたい', 1800); };
   const FRIEND_LINES = [['やっほー！','やっほ〜'],['今日なにしてた？','のんびりしてたよ'],['その服かわいいね','えへへ、ありがと'],['おなかすいたね','パン屋さん行く？']];
   const SOFA_LINES = [['ねえねえ、聞いて！','なになに？'],['このソファ、ふかふかだね','ずっと座ってたい〜'],['今度いっしょにお出かけしよ','いいね、どこ行く？'],
     ['最近ハマってることある？','えっとね…ひみつ！'],['ふふっ、なんか眠くなってきた','わたしも〜'],['その髪型、似合ってるね','ほんと？うれしい']];
   const HUG_LINES = [['ぎゅ〜っ！','えへへ、あったかい'],['会いたかった〜！','わたしも！'],['ぎゅってしていい？','もちろん！']];
-  const STATIC_MODES = new Set(['sit','bedsit','lie','hug']);
+  const STATIC_MODES = new Set(['sit','bedsit','lie','hug','cook']);
 
   // ---------- navigation: grid A* around furniture ----------
   const NAV = {};
   function navGrid(){
     if (NAV[place]) return NAV[place];
-    const b = bounds(), cs = place === 'room' ? 0.12 : 0.25;
+    const b = bounds(), cs = place === 'street' ? 0.25 : 0.12;
     const nx = Math.ceil((b.x1 - b.x0)/cs), nz = Math.ceil((b.z1 - b.z0)/cs), free = new Uint8Array(nx*nz);
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++){ const x = b.x0 + (i + 0.5)*cs, z = b.z0 + (j + 0.5)*cs; free[i + j*nx] = inBounds(x, z) && !inObstacle(x, z) ? 1 : 0; }
     return NAV[place] = {b, cs, nx, nz, free};
@@ -874,6 +1099,8 @@ body.zen .zenExit{display:grid}
     say(c.sleeping ? 'すやすや…' : 'ごろーん', 2200, c);
   }
   function leaveBed(c){
+    if (c.mode === 'cook') c.mode = 'idle';
+    for (const k in PLACES){ const S = PLACES[k].stove; if (S && S.by === c) S.by = null; }
     if (c.mode === 'bedsit' || c.mode === 'lie'){ c.pos.set(BED_ACCESS.x, 0, BED_ACCESS.z); c.mode = 'idle'; }
     if (c.bedSlot){ c.bedSlot.by = null; c.bedSlot = null; }
     bedSlots.forEach(s => { if (s.by === c) s.by = null; });
@@ -884,7 +1111,7 @@ body.zen .zenExit{display:grid}
   function sofaNeighbor(c){ return c.seat ? chars.find(o => o !== c && o.mode === 'sit' && o.seat && Math.abs(o.seat.z - c.seat.z) < 0.65) : null; }
   function inviteToSofa(c){
     if (chars.length < 2 || Math.random() < 0.35) return;
-    const free = o => o !== c && isAuto(o) && (o.mode === 'idle' || o.mode === 'walk') && !o.social && !SEATS.some(s => s.by === o) && !bedSlots.some(s => s.by === o);
+    const free = o => o !== c && isAuto(o) && (o.mode === 'idle' || o.mode === 'walk') && !o.social && !allSeats().some(s => s.by === o) && !bedSlots.some(s => s.by === o);
     const f = chars.find(free);
     if (!f) return;
     say(Math.random() < 0.5 ? 'となりおいでよ〜' : 'いっしょに座ろ？', 2000, c);
@@ -905,7 +1132,7 @@ body.zen .zenExit{display:grid}
   // ---------- meeting: chat or hug when two characters come close ----------
   const pairCool = new Map();
   const pairKey = (a, b) => a.id < b.id ? a.id + '-' + b.id : b.id + '-' + a.id;
-  function isAuto(c){ return place === 'room' && !(c === sel && canMove()) && !(poseMode && c.poseActive) && !c.anim; }
+  function isAuto(c){ return place !== 'street' && !(c === sel && canMove()) && !(poseMode && c.poseActive) && !c.anim; }
   function endSocial(c){ if (!c.social) return; const o = c.social.partner; c.social = null; if (c.mode === 'hug') c.mode = 'idle';
     if (o && o.social && o.social.partner === c){ o.social = null; if (o.mode === 'hug') o.mode = 'idle'; } }
   function startMeet(a, b, t){
@@ -1857,7 +2084,7 @@ body.zen .zenExit{display:grid}
       if (r.action === 'stand'){ if (poseMode) setPoseMode(false); }
       else if (r.action && ['sofa','window','come'].includes(r.action)){
         if (poseMode) setPoseMode(false);
-        if (place === 'room'){ if (controlled){ controlled = false; updateBar(); }
+        if (place !== 'street'){ if (controlled){ controlled = false; updateBar(); }
           if (r.action === 'sofa') sitOnSofa(c); else if (r.action === 'window') lookWindow(c); else comeHere(c); }
       }
       const vals = r.values && typeof r.values === 'object' ? r.values : {};
@@ -2175,21 +2402,35 @@ body.zen .zenExit{display:grid}
     if (c.mode === 'sit') sofaTick(c, t, dt);
     if (c.mode === 'bedsit' && t > c.modeUntil){ if (c.bedPhase === 'down') lieDown(c); else { leaveBed(c); c.nextIdea = t + 2; } return false; }
     if (c.mode === 'lie'){ if (t > c.modeUntil){ c.sleeping = false; bedSit(c, 'up'); say('ふわぁ…よく寝た', 1800, c); } return false; }
+    if (c.mode === 'cook'){ if (t > c.modeUntil){ finishCook(c); c.nextIdea = t + 2 + Math.random()*3; } return false; }
     if (lookForFriend(c, t)) return false;
     if (t > c.nextIdea && (c.mode === 'idle' || ((c.mode === 'sit' || c.mode === 'window') && t > c.modeUntil))){
       const r = Math.random();
       if (c.mode === 'sit' || c.mode === 'window'){ if (c.mode === 'sit') standUp(c); const [x,z] = freeSpot(); walkTo(c, x, z, () => { c.mode = 'idle'; }); }
       else if (t < c.modeUntil){}
-      else if (r < 0.44){ const [x,z] = freeSpot(); walkTo(c, x, z, () => { c.mode = 'idle'; c.faceCamera = Math.random() < 0.5; }); }
-      else if (r < 0.58 && chars.length > 1){   // go see a friend; meeting starts a chat or a hug
-        const f = chars[(chars.indexOf(c) + 1 + Math.floor(Math.random()*(chars.length-1))) % chars.length];
-        if (f !== c && (f.mode === 'idle' || f.mode === 'walk') && !f.social){ const a = Math.atan2(c.pos.x - f.pos.x, c.pos.z - f.pos.z);
-          pairCool.delete(pairKey(c, f));
-          walkTo(c, f.pos.x + Math.sin(a)*0.75, f.pos.z + Math.cos(a)*0.75, () => { c.mode = 'idle'; if (isAuto(f) && (f.mode === 'idle' || f.mode === 'walk') && !f.social) startMeet(c, f, clock.elapsedTime); }); }
+      else {
+        const P = PLACES[place], opts = [['walk', 3]];
+        if (chars.length > 1) opts.push(['friend', 1.2]);
+        if (seatsHere().length) opts.push(['sofa', 1.4]);
+        if (place === 'room') opts.push(['bed', 1]);
+        if (P.stove) opts.push(['cook', 1.2]);
+        if (P.window) opts.push(['window', 0.8]);
+        let rr = Math.random()*opts.reduce((n, o) => n + o[1], 0), pick = 'walk';
+        for (const [k, w] of opts){ rr -= w; if (rr < 0){ pick = k; break; } }
+        const wander = () => { const [x,z] = freeSpot(); walkTo(c, x, z, () => { c.mode = 'idle'; c.faceCamera = Math.random() < 0.5; }); };
+        if (pick === 'friend'){   // go see a friend; meeting starts a chat or a hug
+          const f = chars[(chars.indexOf(c) + 1 + Math.floor(Math.random()*(chars.length-1))) % chars.length];
+          if (f !== c && (f.mode === 'idle' || f.mode === 'walk') && !f.social){ const a = Math.atan2(c.pos.x - f.pos.x, c.pos.z - f.pos.z);
+            pairCool.delete(pairKey(c, f));
+            walkTo(c, f.pos.x + Math.sin(a)*0.75, f.pos.z + Math.cos(a)*0.75, () => { c.mode = 'idle'; if (isAuto(f) && (f.mode === 'idle' || f.mode === 'walk') && !f.social) startMeet(c, f, clock.elapsedTime); }); }
+          else wander();
+        }
+        else if (pick === 'sofa'){ if (!sitOnSofa(c)) wander(); }
+        else if (pick === 'bed'){ if (!goToBed(c)) wander(); }
+        else if (pick === 'cook'){ if (!goCook(c)) wander(); }
+        else if (pick === 'window'){ if (!lookWindow(c)) wander(); }
+        else wander();
       }
-      else if (r < 0.74){ if (!sitOnSofa(c)){ const [x,z] = freeSpot(); walkTo(c, x, z); } }
-      else if (r < 0.86 && place === 'room'){ if (!goToBed(c)){ const [x,z] = freeSpot(); walkTo(c, x, z); } }
-      else lookWindow(c);
       c.nextIdea = t + 5 + Math.random()*6;
     }
     if (c.mode === 'walk' && c.target){
@@ -2259,6 +2500,8 @@ body.zen .zenExit{display:grid}
     const N = c.nodes, posing = poseMode && c.poseActive;
     const ps = poseStateFor(c);
     let T = posing ? Object.assign({}, editTargets(t, ps)) : (c.mode === 'sit' || c.mode === 'bedsit') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
+    if (!posing && c.mode === 'cook'){ const w = Math.sin(t*7);
+      Object.assign(T, {leftUpperArm:[0,-48,-52], rightUpperArm:[0,52 + w*6,50], leftLowerArm:[0,-78,0], rightLowerArm:[0,80 + w*10,0], spine:[5,0,0]}); }
     if (!posing && c.mode === 'hug' && c.social && c.social.phase === 'hold'){
       Object.assign(T, {leftUpperArm:[0,-58,-32], rightUpperArm:[0,58,32], leftLowerArm:[0,-105,0], rightLowerArm:[0,105,0], spine:[6,0,0], chest:[4,0,0], head:[8,18,0]}); }
     if (running && T.spine) T.spine[0] += 6*Math.min(1, c.speed);
@@ -2356,7 +2599,7 @@ body.zen .zenExit{display:grid}
       else if (poseMode && c.poseActive){}
       else if (c === sel && canMove()){
         if (c.mode === 'sit' && Math.hypot(mv.x, mv.y) > 0.2) standUp(c);
-        if ((c.mode === 'bedsit' || c.mode === 'lie') && Math.hypot(mv.x, mv.y) > 0.2) leaveBed(c);
+        if ((c.mode === 'bedsit' || c.mode === 'lie' || c.mode === 'cook') && Math.hypot(mv.x, mv.y) > 0.2) leaveBed(c);
         if (c.social) endSocial(c);
         const mag = Math.min(1, Math.hypot(mv.x, mv.y));
         if (mag > 0.12 && !STATIC_MODES.has(c.mode)){ const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
@@ -2380,13 +2623,20 @@ body.zen .zenExit{display:grid}
     // context actions for the selected character
     let act = null, label = ''; const c = sel;
     if (c && !poseMode){
-      if (place === 'room' && canMove()){
-        if (Math.hypot(c.pos.x - ROOM_DOOR.x, c.pos.z - ROOM_DOOR.z) < 0.9){ act = () => goTo('street'); label = chars.length > 1 ? 'みんなで出かける' : '外に出かける'; }
-        else if (c.mode !== 'sit' && Math.hypot(c.pos.x - (SOFA.x + 0.75), c.pos.z - SOFA.z) < 1.2){ act = () => sitDown(c); label = 'ソファにすわる'; }
+      if (place !== 'street' && canMove()){
+        const P = PLACES[place]; let door = null, dd = 0.9;
+        for (const id in P.doors){ const d = P.doors[id]; if (!d.stand) continue; const k = Math.hypot(c.pos.x - d.stand[0], c.pos.z - d.stand[1]); if (k < dd){ dd = k; door = [id, d]; } }
+        const SH = seatsHere(), nearSeat = SH.some(s => Math.hypot(c.pos.x - s.sx, c.pos.z - s.z) < 0.9);
+        if (door){ const [id, d] = door;
+          if (d.locked){ act = () => say('ここはまだ準備中みたい', 1800, c); label = d.label + '（準備中）'; }
+          else { act = () => goTo(d.to, id); label = d.to === 'street' ? (chars.length > 1 ? 'みんなで出かける' : '外に出かける') : d.go; } }
+        else if (c.mode !== 'sit' && nearSeat){ act = () => sitDown(c); label = 'ソファにすわる'; }
         else if (c.mode === 'sit'){ act = () => standUp(c); label = '立ち上がる'; }
-        else if (Math.hypot(c.pos.x - 0.6, c.pos.z + 2.1) < 0.9){ act = () => { c.heading = Math.PI; windowTalk(c); }; label = '窓の外を見る'; }
+        else if (P.stove && Math.hypot(c.pos.x - P.stove.x, c.pos.z - P.stove.z) < 0.9 && (!P.stove.by || P.stove.by === c)){
+          act = () => { if (c.mode === 'cook') finishCook(c); else startCook(c); }; label = c.mode === 'cook' ? 'できあがり！' : 'りょうりする'; }
+        else if (P.window && Math.hypot(c.pos.x - P.window.x, c.pos.z - P.window.z) < 0.9){ act = () => { c.heading = Math.PI; windowTalk(c); }; label = '窓の外を見る'; }
       } else if (place === 'street'){
-        if (Math.hypot(c.pos.x - HOME.x, c.pos.z - HOME.z) < 1.4){ act = () => goTo('room'); label = 'おうちに帰る'; }
+        if (Math.hypot(c.pos.x - HOME.x, c.pos.z - HOME.z) < 1.4){ act = () => goTo('hall', 'home'); label = 'おうちに帰る'; }
         else if (Math.hypot(c.pos.x - CLOTHES.x, c.pos.z - CLOTHES.z) < 1.6){ act = () => { renderShop(); $('shop').hidden = false; say('いらっしゃいませ〜って感じ？', 1800); }; label = 'ようふく屋に入る'; }
       }
     }
@@ -2416,7 +2666,13 @@ body.zen .zenExit{display:grid}
       camera.position.copy(camPos); camera.lookAt(look);
       sun.position.set(c.pos.x + 4, 9, c.pos.z + 6); sun.target.position.set(c.pos.x, 0, c.pos.z);
     }
-    if (place === 'room') walls.forEach(w => { w.m.visible = w.test(camera.position); });
+    if (place !== 'street') walls.forEach(w => { w.m.visible = w.test(camera.position); });
+    { const PD = PLACES[place].doors; for (const id in PD){ const d = PD[id]; if (!d.pivot) continue;
+        d.open += ((d.openUntil > t ? 1 : 0) - d.open)*Math.min(1, dt*8); d.pivot.rotation.y = -1.25*d.open; } }
+    if (place === 'living'){
+      LIV.tvMat.color.setHex(LIV.seats.some(s => s.by && s.by.mode === 'sit') ? 0x9fd6ff : 0x2c2a3a);
+      LIV.burnerMat.color.setHex(LIV.stove.by && LIV.stove.by.mode === 'cook' ? 0xff8a7a : 0x8a8496);
+    }
 
     chars.forEach(ch => { if (!ch.nodes.head) return; ch.nodes.head.getWorldPosition(v3); v3.y += 0.32; v3.project(camera);
       ch.bubble.style.left = ((v3.x+1)/2*innerWidth) + 'px'; ch.bubble.style.top = Math.max(150, (1-v3.y)/2*innerHeight) + 'px';
