@@ -1257,7 +1257,7 @@ body.posing .placeMenu{display:none}
     const prev = place;
     chars.forEach(c => { if (c.place === prev && !movers.includes(c) && !c.hiding){ c.off = deriveOff(c); softReset(c); } });
     if (hideGame){ hideGame.hintAt = clock.elapsedTime + 25; hideGame.giggleAt = clock.elapsedTime + 5 + Math.random()*4; }
-    place = where; for (const k in PLACES) PLACES[k].group.visible = k === where;
+    place = where; for (const k in PLACES) PLACES[k].group.visible = k === where; syncSpecialPropPanel();
     const others = movers.filter(x => x !== sel);
     movers.forEach(c => { softReset(c); c.off = null; c.transit = null; c.place = where;
       const k = c === sel ? 0 : others.indexOf(c) + 1;
@@ -2947,6 +2947,76 @@ body.posing .placeMenu{display:none}
   }
   // FBX motion import: extract skeletal animation tracks and retarget by humanoid bone names.
   const fbxLoader = new THREE.FBXLoader();
+  // ---------- special-room imported props (FBX assets from the supplied Unity archives) ----------
+  const SPECIAL_PROPS = [
+    {id:'bench', label:'ベンチ', file:'special_room_assets/donkey_bench.fbx', x:-2.45, z:0.65, height:1.05, yaw:Math.PI/2, standX:-1.35, standZ:0.65},
+    {id:'table', label:'テーブル', file:'special_room_assets/slapping_table.fbx', x:0.35, z:3.05, height:1.0, yaw:Math.PI, standX:0.35, standZ:2.0},
+    {id:'pole', label:'ポール', file:'special_room_assets/bar_pole.fbx', x:3.15, z:0.65, height:2.1, yaw:-Math.PI/2, standX:2.1, standZ:0.65},
+    {id:'x', label:'X型器具', file:'special_room_assets/x_restrain.fbx', x:0.35, z:-1.45, height:1.7, yaw:0, standX:0.35, standZ:-0.35}
+  ];
+  const specialPropRoots = new Map();
+  const specialPropPanel = document.createElement('div');
+  specialPropPanel.id = 'specialPropPanel';
+  specialPropPanel.style.cssText = 'position:fixed;z-index:40;left:12px;bottom:92px;max-width:min(250px,70vw);padding:10px;border-radius:12px;background:rgba(35,10,30,.9);border:1px solid rgba(220,170,190,.55);color:#fff;font:13px sans-serif;box-shadow:0 4px 18px #0006;display:none';
+  const specialPropTitle = document.createElement('div');
+  specialPropTitle.textContent = '🌹 特別室の小道具';
+  specialPropTitle.style.cssText = 'font-weight:700;margin-bottom:7px';
+  specialPropPanel.appendChild(specialPropTitle);
+  const specialPropButtons = document.createElement('div');
+  specialPropButtons.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:6px';
+  specialPropPanel.appendChild(specialPropButtons);
+  const specialPropStatus = document.createElement('div');
+  specialPropStatus.textContent = '小道具を読み込み中…';
+  specialPropStatus.style.cssText = 'font-size:11px;opacity:.85;margin-top:7px';
+  specialPropPanel.appendChild(specialPropStatus);
+  document.body.appendChild(specialPropPanel);
+  syncSpecialPropPanel();
+  SPECIAL_PROPS.forEach(p => {
+    const b = document.createElement('button'); b.type='button'; b.textContent=p.label;
+    b.style.cssText='border:1px solid #c98ba7;border-radius:8px;padding:7px 8px;background:#57213e;color:#fff;font:inherit';
+    b.addEventListener('click', () => {
+      if (place !== 'special') { specialPropStatus.textContent='先に「特別室」へ移動してね'; return; }
+      if (!sel) { specialPropStatus.textContent='先にキャラクターを選択してね'; return; }
+      const root=specialPropRoots.get(p.id); if (!root) { specialPropStatus.textContent=p.label+'をまだ読み込めていないよ'; return; }
+      const c=sel;
+      walkTo(c,p.standX,p.standZ,()=>{
+        c.heading=Math.atan2(p.x-c.pos.x,p.z-c.pos.z);
+        c.mode='idle'; c.target=null; c.path=null;
+        say(p.label+'の前に来たよ',2200,c);
+      });
+      specialPropStatus.textContent=c.name+'を'+p.label+'の前へ移動中…';
+    });
+    specialPropButtons.appendChild(b);
+  });
+  function syncSpecialPropPanel(){ specialPropPanel.style.display = place === 'special' ? 'block' : 'none'; }
+  async function loadSpecialRoomProps(){
+    let ok=0;
+    for (const p of SPECIAL_PROPS){
+      try {
+        const response=await fetch(p.file);
+        if(!response.ok) throw new Error('HTTP '+response.status);
+        const buffer=await response.arrayBuffer();
+        const root=fbxLoader.parse(buffer,'');
+        root.traverse(o=>{ if(o.isMesh){o.castShadow=true;o.receiveShadow=true; if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>{if(m){m.side=THREE.DoubleSide;m.needsUpdate=true;}});}} });
+        root.updateMatrixWorld(true);
+        let bounds=new THREE.Box3().setFromObject(root);
+        if(bounds.isEmpty()) throw new Error('FBXにメッシュがありません');
+        const size=bounds.getSize(new THREE.Vector3());
+        const factor=p.height/(size.y||Math.max(size.x,size.z)||1);
+        root.scale.setScalar(factor);
+        root.updateMatrixWorld(true);
+        bounds=new THREE.Box3().setFromObject(root);
+        const center=bounds.getCenter(new THREE.Vector3());
+        root.position.x-=center.x; root.position.z-=center.z; root.position.y-=bounds.min.y;
+        root.rotation.y=p.yaw;
+        root.position.set(p.x,0,p.z);
+        root.userData.specialPropId=p.id;
+        SPECIAL.group.add(root); specialPropRoots.set(p.id,root); ok++;
+      } catch(err){ console.warn('特別室小道具読み込み失敗:',p.id,err); }
+    }
+    specialPropStatus.textContent=ok+'/4 個の小道具を読み込んだよ';
+  }
+  loadSpecialRoomProps();
   const FBX_BONE_ALIASES = {
     hips:['hips','pelvis','mixamorig:hips','root'], spine:['spine','spine1'], chest:['spine2','chest'], upperChest:['spine3','upperchest'],
     neck:['neck'], head:['head'], leftShoulder:['leftshoulder','shoulderl'], rightShoulder:['rightshoulder','shoulderr'],
