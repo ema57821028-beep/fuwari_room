@@ -1298,11 +1298,28 @@ body.posing .placeMenu{display:none}
   function bedInner(B){ const b = B.box; return {x0:b.x - b.w/2 + 0.3, x1:b.x + b.w/2 - 0.3, z0:b.z - b.d/2 + 0.6, z1:b.z + b.d/2 - 0.3}; }
   function sitOnBedFree(c, B){
     B = B || c.onBed || PLACES[place].bed; if (!B) return;
-    const r = bedInner(B), wasLie = c.mode === 'lie';
+    const r = bedInner(B), wasLie = c.mode === 'lie' || c.mode === 'onbed';
     c.onBed = B; c.mode = 'bedmove'; c.sleeping = false; c.target = null; c.path = null;
     c.pos.set(THREE.MathUtils.clamp(c.pos.x, r.x0, r.x1), bedSeatY(B), THREE.MathUtils.clamp(c.pos.z, r.z0, r.z1));
     if (!wasLie) c.heading = Math.atan2(B.box.x - c.pos.x, B.box.z - c.pos.z);
-    c.edgeT = 0;
+    c.edgeT = 0; c.modeUntil = clock.elapsedTime + 10 + Math.random()*10;
+  }
+  // which bed a character is on (sitting, lying, scooting, or just standing over it)
+  function bedUnder(c){
+    if (c.bedSlot) return c.bedSlot.bed;
+    if (c.onBed && ['bedmove','lie','onbed'].includes(c.mode)) return c.onBed;
+    const B = PLACES[c.place] && PLACES[c.place].bed; if (!B) return null;
+    const b = B.box; return (Math.abs(c.pos.x - b.x) <= b.w*0.46 && Math.abs(c.pos.z - b.z) <= b.d*0.46) ? B : null;
+  }
+  // stay on the bed for a pose or a motion: keep the spot, drop the sitting/lying state
+  function holdOnBed(c, B){
+    const b = B.box, wasLie = c.mode === 'lie' || c.mode === 'bedsit';
+    if (c.bedSlot){ c.bedSlot.by = null; c.bedSlot = null; }
+    c.onBed = B; c.mode = 'onbed'; c.sleeping = false; c.target = null; c.after = null; c.path = null;
+    const r = bedInner(B);
+    c.pos.x = THREE.MathUtils.clamp(c.pos.x, r.x0, r.x1); c.pos.z = THREE.MathUtils.clamp(c.pos.z, r.z0, Math.min(r.z1, b.z + b.d*0.44));
+    if (wasLie) c.heading = Math.atan2(b.x - c.pos.x, b.z - c.pos.z) || 0;
+    c.pos.y = 0;
   }
   function lieOnBedFree(c){
     const B = c.onBed; if (!B) return; const b = B.box;
@@ -1457,7 +1474,7 @@ body.posing .placeMenu{display:none}
     if (c.anim) return '💃 モーション中'; if (poseMode && c.poseActive) return '📸 ポーズ中';
     const m = c.mode;
     return m === 'sit' ? (place === 'living' ? '📺 テレビを見てる' : '🛋 ソファでくつろぎ中') : m === 'cook' ? '🍳 料理中' : m === 'lie' ? (c.sleeping ? '💤 すやすや' : '🛏 ごろごろ')
-      : (m === 'bedsit' || m === 'bedmove') ? '🛏 ベッドでのんびり' : m === 'bath' ? '🛁 お風呂' : m === 'brush' ? '🪥 歯みがき中' : m === 'away' ? '🚽 トイレ'
+      : (m === 'bedsit' || m === 'bedmove' || m === 'onbed') ? '🛏 ベッドでのんびり' : m === 'bath' ? '🛁 お風呂' : m === 'brush' ? '🪥 歯みがき中' : m === 'away' ? '🚽 トイレ'
       : m === 'hug' ? '🤗 ハグ中' : m === 'window' ? '🪟 窓の外を見てる' : c.faceTo ? '💬 おしゃべり中' : m === 'walk' ? '🚶 おさんぽ中' : '☺ のんびり';
   }
   const whereOf = c => (c.place === 'hall' && (c.mode === 'away' || (c.off && c.off.act === 'toilet'))) ? 'toilet' : c.place;
@@ -1624,7 +1641,7 @@ body.posing .placeMenu{display:none}
   const SOFA_LINES = [['ねえねえ、聞いて！','なになに？'],['このソファ、ふかふかだね','ずっと座ってたい〜'],['今度いっしょにお出かけしよ','いいね、どこ行く？'],
     ['最近ハマってることある？','えっとね…ひみつ！'],['ふふっ、なんか眠くなってきた','わたしも〜'],['その髪型、似合ってるね','ほんと？うれしい']];
   const HUG_LINES = [['ぎゅ〜っ！','えへへ、あったかい'],['会いたかった〜！','わたしも！'],['ぎゅってしていい？','もちろん！']];
-  const STATIC_MODES = new Set(['sit','bedsit','lie','hug','cook','bedmove','bath','brush','away','hide']);
+  const STATIC_MODES = new Set(['sit','bedsit','lie','hug','cook','bedmove','bath','brush','away','hide','onbed']);
 
   // ---------- navigation: grid A* around furniture ----------
   const NAV = {};
@@ -1709,7 +1726,7 @@ body.posing .placeMenu{display:none}
     if (c.mode === 'away') exitToilet(c, true);
     if (c.mode === 'bath'){ const T = BATH.tub; c.pos.set(T.access.x, 0, T.access.z); c.mode = 'idle'; }
     if (BATH.tub.by === c) BATH.tub.by = null; if (BATH.sink.by === c) BATH.sink.by = null;
-    if (c.mode === 'bedmove' || (c.mode === 'lie' && c.onBed && !c.bedSlot)){ const A = c.onBed.access; c.pos.set(A.x, 0, A.z); c.mode = 'idle'; }
+    if ((c.mode === 'bedmove' || c.mode === 'onbed' || (c.mode === 'lie' && c.onBed && !c.bedSlot)) && c.onBed){ const A = c.onBed.access; c.pos.set(A.x, 0, A.z); c.mode = 'idle'; }
     c.onBed = null;
     for (const k in PLACES){ const S = PLACES[k].stove; if (S && S.by === c) S.by = null; }
     if (c.mode === 'bedsit' || c.mode === 'lie'){ const A = c.bedSlot ? c.bedSlot.bed.access : ROOM_BED.access; c.pos.set(A.x, 0, A.z); c.mode = 'idle'; }
@@ -1873,7 +1890,9 @@ body.posing .placeMenu{display:none}
   });
   const up = e => { pinch.delete(e.pointerId); if (pinch.size < 2){ pinchD = 0; pinchCenter = null; }
     if (ringDrag && e.pointerId === ringDrag.id){ ringDrag = null; return; }
-    if (bodyDrag && e.pointerId === bodyDrag.id){ bodyDrag = null; return; }
+    if (bodyDrag && e.pointerId === bodyDrag.id){ const c = bodyDrag.c; bodyDrag = null;
+      if (c && c.mode !== 'sit'){ const B = bedUnder(c); if (B && c.mode !== 'onbed'){ c.onBed = B; c.mode = 'onbed'; c.pos.y = 0; } else if (!B && c.mode === 'onbed'){ c.onBed = null; c.mode = 'idle'; c.pos.y = 0; } }
+      return; }
     if (e.pointerId === moveId){ moveId = null; mv = {x:0,y:0}; stick.style.display = 'none'; }
     if (e.pointerId === camId){ camId = null; if (dragMoved < 8) tapCharacter(e); } };
   addEventListener('pointerup', up); addEventListener('pointercancel', up);
@@ -2322,7 +2341,7 @@ body.posing .placeMenu{display:none}
     poseBtn.textContent = on ? 'ポーズをおわる' : 'ポーズ';
     if (on){ if (sel){ const ps = poseStateFor(sel); if (!ps.initialized) resetPose(ps); sel.poseActive = true; }
       mv = {x:0,y:0}; moveId = null; stick.style.display = 'none'; renderSliders(); renderSaved(); }
-    else { chars.forEach(c => { c.poseActive = false; }); stool.visible = false; ringDrag = null; }
+    else { chars.forEach(c => { c.poseActive = false; if (c.mode === 'onbed' && !c.anim && c.onBed) sitOnBedFree(c, c.onBed); }); stool.visible = false; ringDrag = null; }
     chars.forEach(x => { x.ring.visible = x === sel && (chars.length > 1 || on); x.ringHit.visible = x === sel && on; });
     document.body.classList.toggle('posing', on);
     updateBar(); updateViewOffset();
@@ -2392,9 +2411,11 @@ body.posing .placeMenu{display:none}
       syncMotionNote(); return;
     }
     c.target = null; c.after = null; c.path = null; endSocial(c);
-    if (['bedsit','lie','bedmove','bath','brush','away'].includes(c.mode)){ if (c.bedSlot) c.bedSlot.by = null; c.bedSlot = null; leaveBed(c); c.pos.y = 0; c.mode = 'idle'; c.sleeping = false; }
+    const bedB = ['bath','brush','away'].includes(c.mode) ? null : bedUnder(c);
+    if (bedB) holdOnBed(c, bedB);
+    else if (['bedsit','lie','bedmove','bath','brush','away'].includes(c.mode)){ if (c.bedSlot) c.bedSlot.by = null; c.bedSlot = null; leaveBed(c); c.pos.y = 0; c.mode = 'idle'; c.sleeping = false; }
     setPoseMode(true); setCollapsed(false);
-    if (c.mode === 'sit') restore({v:PRESETS[1].v}); else { c.mode = 'idle'; restore({v:{}}); }
+    if (c.mode === 'sit') restore({v:PRESETS[1].v}); else if (c.mode === 'onbed') restore({v:PRESETS[2].v}); else { c.mode = 'idle'; restore({v:{}}); }
   }
   poseBtn.onclick = () => { if (!poseMode) startPose(); else { setPoseMode(false); if (sel && sel.mode === 'sit') restore({v:{}}); } };
   resetPose(); setFace('neutral'); poseReady = true;
@@ -2940,7 +2961,11 @@ body.posing .placeMenu{display:none}
     h.position.z = THREE.MathUtils.clamp(h.position.z, -0.6, 0.6);
   }
   function playMotion(c, key, m, loop){
-    stopAnim(c); if (c.mode === 'sit') standUp(c); c.mode = 'idle'; c.target = null; c.after = null;
+    stopAnim(c); if (c.mode === 'sit') standUp(c);
+    const bedB = ['bath','brush','away'].includes(c.mode) ? null : bedUnder(c);
+    if (bedB){ holdOnBed(c, bedB); c.pos.y = bedB.box.top + 0.06; }
+    else { if (['bedsit','lie','bedmove','cook','brush','bath'].includes(c.mode)) leaveBed(c); c.mode = 'idle'; c.pos.y = 0; }
+    c.target = null; c.after = null;
     c.clips = c.clips || {}; if (!c.clips[key]) c.clips[key] = buildClip(c, m);
     c.mixer = c.mixer || new THREE.AnimationMixer(c.vrm.scene);
     const action = c.mixer.clipAction(c.clips[key]); action.reset(); action.timeScale = motionSpeed; action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); action.clampWhenFinished = true; action.play();
@@ -2948,6 +2973,7 @@ body.posing .placeMenu{display:none}
     c.anim = {action, exprI, time:0, loop, dur: m.duration || 1};
   }
   function stopAnim(c){ if (!c || !c.anim) return; c.anim.action.stop(); c.anim = null;
+    if (c.mode === 'onbed' && c.onBed && !(poseMode && c.poseActive)) sitOnBedFree(c, c.onBed); else if (c.mode === 'onbed') c.pos.y = 0;
     const em = c.vrm.expressionManager; if (em) ['aa','ih','ou','ee','oh','blink','happy','relaxed','surprised','sad','angry'].forEach(n => { try { em.setValue(n, 0); } catch(e){} }); }
   // Face layer on top of a playing motion. Expressions that the VRMA itself animates keep the VRMA's values.
   function applyMotionFace(c, t, dt){
@@ -3079,6 +3105,8 @@ body.posing .placeMenu{display:none}
     if (c.mode === 'bath'){ if (t > c.modeUntil){ endBath(c); c.nextIdea = t + 2 + Math.random()*3; } return false; }
     if (c.mode === 'brush'){ if (t > c.modeUntil){ endBrush(c); c.nextIdea = t + 2 + Math.random()*3; } return false; }
     if (c.mode === 'away') return false;
+    if (c.mode === 'bedmove' && t > (c.modeUntil || 0)){ leaveBed(c); c.nextIdea = t + 1 + Math.random()*2; return false; }
+    if (c.mode === 'onbed'){ if (c.onBed) sitOnBedFree(c, c.onBed); else c.mode = 'idle'; return false; }
     if (c.transit && c.mode === 'idle' && t > c.nextIdea){ const to = c.transit; c.transit = null; if (goLeave(c, to)) return false; }
     if (lookForFriend(c, t)) return false;
     if (t > c.nextIdea && (c.mode === 'idle' || ((c.mode === 'sit' || c.mode === 'window') && t > c.modeUntil))){
