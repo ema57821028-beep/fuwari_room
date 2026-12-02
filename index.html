@@ -857,9 +857,6 @@ body.posing .placeMenu{display:none}
       const n2 = new THREE.Mesh(new THREE.BoxGeometry(w, 0.025, 0.02), glow(0x9b4dff)); n2.position.set(x, 2.62, z); n2.rotation.y = ry; W(n2, t); });
     // stage with heavy purple curtains on the back wall
     const ST = {x:1.4, z:-2.85, w:4.2, d:1.1};
-    box(ST.x, 0.12, ST.z, ST.w, 0.24, ST.d, lam(0x1c0c16), true);
-    box(ST.x, 0.245, ST.z, ST.w - 0.08, 0.012, ST.d - 0.08, velvetR);
-    box(ST.x, 0.12, ST.z + ST.d/2 + 0.005, ST.w, 0.04, 0.01, glow(0xff2d6f));
     const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(ST.w - 1.0, 2.3), lam(0x3e0a18)); backdrop.position.set(ST.x, 1.2, Z0 + 0.01); W(backdrop, onBack);
     [-1, 1].forEach(sd => { for (let i=0;i<5;i++){ const cu = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 2.5, 8), i%2 ? velvetP : velvetP2);
       cu.position.set(ST.x + sd*(ST.w/2 - 0.1 - i*0.16), 1.5, Z0 + 0.14); W(cu, onBack); } });
@@ -882,18 +879,6 @@ body.posing .placeMenu{display:none}
     const rug2 = new THREE.Mesh(new THREE.RingGeometry(1.8, 1.95, 48), lam(0x4a1a72)); rug2.rotation.x = -Math.PI/2; rug2.position.set(0.4, 0.007, 0.8); g.add(rug2);
     for (let i=0;i<26;i++){ const a = i*2.4, r = 0.4 + (i*0.37)%1.5; const pt = new THREE.Mesh(new THREE.CircleGeometry(0.045, 8), lam(i%3 ? 0xd11a3a : 0xa0103a));
       pt.rotation.x = -Math.PI/2; pt.rotation.z = a; pt.scale.x = 0.6; pt.position.set(0.4 + Math.cos(a)*r, 0.009, 0.8 + Math.sin(a)*r); g.add(pt); }
-    // black lacquer table with candles in front of the sofa
-    const T = {x:-2.75, z:0.6};
-    box(T.x, 0.4, T.z, 0.75, 0.05, 1.5, lam(0x140a10), true);
-    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([a, b]) => box(T.x + a*0.3, 0.2, T.z + b*0.65, 0.05, 0.4, 0.05, gold));
-    [[-0.5, 0.16], [0, 0.1], [0.45, 0.13]].forEach(([dz, h]) => { const cd = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, h, 12), lam(0x8e1630)); cd.position.set(T.x, 0.425 + h/2, T.z + dz); g.add(cd);
-      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), glow(0xffb060)); fl.scale.y = 1.6; fl.position.set(T.x, 0.45 + h, T.z + dz); g.add(fl); });
-    const wine = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.26, 12), lam(0x3a0a1c)); wine.position.set(T.x + 0.15, 0.555, T.z + 0.2); g.add(wine);
-    const candleL = new THREE.PointLight(0xff8a50, 0.8, 3.5, 1.6); candleL.position.set(T.x, 0.8, T.z); g.add(candleL);
-    // purple velvet pouf in the middle of the rug
-    const pouf = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.48, 0.42, 28), velvetP); pouf.position.set(0.9, 0.21, 1.0); pouf.castShadow = true; g.add(pouf);
-    const pt2 = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), gold); pt2.position.set(0.9, 0.43, 1.0); g.add(pt2);
-    obs.push({x0:0.2, x1:1.6, z0:0.3, z1:1.7});
     // chandelier with red crystals
     const ch = new THREE.Group(); ch.position.set(0.4, 2.2, 0.8); g.add(ch);
     const chc = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.6, 6), gold); chc.position.y = 0.3; ch.add(chc);
@@ -904,13 +889,6 @@ body.posing .placeMenu{display:none}
     // gold mirror and candelabras on the right wall
     const mir = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.6), lam(0x2a1a3a)); mir.position.set(X1 - 0.01, 1.55, 0.3); mir.rotation.y = -Math.PI/2; W(mir, onRight);
     const mfr = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.75, 1.25), gold); mfr.position.set(X1 - 0.02, 1.55, 0.3); W(mfr, onRight); mir.position.x = X1 - 0.045;
-    [-1.0, 1.6].forEach(z => {
-      box(4.55, 0.02, z, 0.3, 0.04, 0.3, gold); obs.push({x0:4.2, x1:4.9, z0:z - 0.35, z1:z + 0.35});
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 1.3, 8), gold); pole.position.set(4.55, 0.67, z); g.add(pole);
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.4), gold); arm.position.set(4.55, 1.3, z); g.add(arm);
-      [-0.2, 0, 0.2].forEach(dz => { const cd = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.14, 10), lam(0xfff0e6)); cd.position.set(4.55, 1.39, z + dz); g.add(cd);
-        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), glow(0xffc070)); fl.scale.y = 1.6; fl.position.set(4.55, 1.49, z + dz); g.add(fl); });
-      const cl = new THREE.PointLight(0xff6a5a, 0.6, 3, 1.6); cl.position.set(4.4, 1.5, z); g.add(cl); });
     // drapes framing the front wall, and red sconces
     [-3.2, 3.2].forEach(x => { for (let i=0;i<3;i++){ const cu = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 2.5, 8), i%2 ? velvetR : velvetR2); cu.position.set(x + (i-1)*0.17, 1.4, Z1 - 0.13); W(cu, onFront); } });
     [-2.4, -0.2].forEach(x => { const sc = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 8), glow(0xff3355)); sc.position.set(x, 2.0, Z0 + 0.07); W(sc, onBack); });
@@ -1462,7 +1440,7 @@ body.posing .placeMenu{display:none}
     living:[['sofa','🛋','ソファでくつろぎ中',20,40,3],['tv','📺','テレビを見てる',20,40,1.5],['cook','🍳','料理中',15,25,1.5],['snack','🍰','おやつ中',10,20,1]],
     room:[['sleep','💤','すやすや',40,80,1],['relax','🛏','ベッドでごろごろ',20,35,2],['sofa','🛋','ソファでくつろぎ中',15,30,1],['closet','👗','着替え中',8,12,0.8],['window','🪟','窓の外を見てる',10,20,1]],
     master:[['sleep','💤','すやすや',50,90,1.5],['relax','🌙','ベッドでのんびり',20,40,2]],
-    special:[['sofa','🛋','ソファでくつろぎ中',20,40,3],['stage','🎤','ステージで歌ってる',10,20,1.2],['candle','🕯','キャンドルを眺めてる',10,20,1]],
+    special:[['sofa','🛋','ソファでくつろぎ中',20,40,3],['relax','🌹','特別室でのんびり',15,30,1.5]],
     bath:[['bath','🛁','お風呂',25,45,3],['brush','🪥','歯みがき中',8,14,1.5]],
     hall:[['walk','🚶','ろうかをおさんぽ中',6,12,1],['toilet','🚽','トイレ',6,10,1]],
     genkan:[['shoes','👟','くつをそろえてる',6,12,1]],
