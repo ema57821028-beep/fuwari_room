@@ -1073,7 +1073,7 @@ body.zen .poseMoveBar{display:none !important}
   const loader = new THREE.GLTFLoader(); loader.register(p => new THREE_VRM.VRMLoaderPlugin(p));
   const BONES = (function(){ const n = ['hips','spine','chest','upperChest','neck','head','leftShoulder','rightShoulder','leftToes','rightToes','leftEye','rightEye','leftUpperArm','rightUpperArm','leftLowerArm','rightLowerArm','leftHand','rightHand','leftUpperLeg','rightUpperLeg','leftLowerLeg','rightLowerLeg','leftFoot','rightFoot'];
     for (const sd of ['left','right']) for (const f of ['Thumb','Index','Middle','Ring','Little']) for (const j of (f === 'Thumb' ? ['Metacarpal','Proximal','Distal'] : ['Proximal','Intermediate','Distal'])) n.push(sd+f+j); return n; })();
-  const MAX_CHARS = 8;
+  const MAX_CHARS = 20;
   const chars = []; let sel = null, charSeq = 0;
   const ringMat = new THREE.MeshBasicMaterial({color:0xff7fa4, transparent:true, opacity:0.82, depthWrite:false});
   const ringHitMat = new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:0, side:THREE.DoubleSide, depthWrite:false});
