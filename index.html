@@ -2949,10 +2949,10 @@ body.posing .placeMenu{display:none}
   const fbxLoader = new THREE.FBXLoader();
   // ---------- special-room imported props (FBX assets from the supplied Unity archives) ----------
   const SPECIAL_PROPS = [
-    {id:'bench', label:'ベンチ', file:'special_room_assets/donkey_bench.fbx', x:-2.45, z:0.65, height:1.05, yaw:Math.PI/2, standX:-1.35, standZ:0.65},
-    {id:'table', label:'テーブル', file:'special_room_assets/slapping_table.fbx', x:0.35, z:3.05, height:1.0, yaw:Math.PI, standX:0.35, standZ:2.0},
-    {id:'pole', label:'ポール', file:'special_room_assets/bar_pole.fbx', x:3.15, z:0.65, height:2.1, yaw:-Math.PI/2, standX:2.1, standZ:0.65},
-    {id:'x', label:'X型器具', file:'special_room_assets/x_restrain.fbx', x:0.35, z:-1.45, height:1.7, yaw:0, standX:0.35, standZ:-0.35}
+    {id:'bench', label:'ベンチ', file:'special_room_assets/DonkeyBenchRestrain.fbx', x:-2.45, z:0.65, height:1.05, yaw:Math.PI/2, standX:-1.35, standZ:0.65},
+    {id:'table', label:'テーブル', file:'special_room_assets/SlappingTable.fbx', x:0.35, z:3.05, height:1.0, yaw:Math.PI, standX:0.35, standZ:2.0},
+    {id:'pole', label:'ポール', file:'special_room_assets/Bar_Pole_Restrain.fbx', x:3.15, z:0.65, height:2.1, yaw:-Math.PI/2, standX:2.1, standZ:0.65},
+    {id:'x', label:'X型器具', file:'special_room_assets/X_Restrain.fbx', x:0.35, z:-1.45, height:1.7, yaw:0, standX:0.35, standZ:-0.35}
   ];
   const specialPropRoots = new Map();
   // No permanent prop menu: props are placed in the room and become usable by proximity.
