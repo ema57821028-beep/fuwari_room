@@ -2955,40 +2955,12 @@ body.posing .placeMenu{display:none}
     {id:'x', label:'X型器具', file:'special_room_assets/x_restrain.fbx', x:0.35, z:-1.45, height:1.7, yaw:0, standX:0.35, standZ:-0.35}
   ];
   const specialPropRoots = new Map();
-  const specialPropPanel = document.createElement('div');
-  specialPropPanel.id = 'specialPropPanel';
-  specialPropPanel.style.cssText = 'position:fixed;z-index:40;left:12px;bottom:92px;max-width:min(250px,70vw);padding:10px;border-radius:12px;background:rgba(35,10,30,.9);border:1px solid rgba(220,170,190,.55);color:#fff;font:13px sans-serif;box-shadow:0 4px 18px #0006;display:none';
-  const specialPropTitle = document.createElement('div');
-  specialPropTitle.textContent = '🌹 特別室の小道具';
-  specialPropTitle.style.cssText = 'font-weight:700;margin-bottom:7px';
-  specialPropPanel.appendChild(specialPropTitle);
-  const specialPropButtons = document.createElement('div');
-  specialPropButtons.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:6px';
-  specialPropPanel.appendChild(specialPropButtons);
+  // No permanent prop menu: props are placed in the room and become usable by proximity.
   const specialPropStatus = document.createElement('div');
-  specialPropStatus.textContent = '小道具を読み込み中…';
-  specialPropStatus.style.cssText = 'font-size:11px;opacity:.85;margin-top:7px';
-  specialPropPanel.appendChild(specialPropStatus);
-  document.body.appendChild(specialPropPanel);
-  syncSpecialPropPanel();
-  SPECIAL_PROPS.forEach(p => {
-    const b = document.createElement('button'); b.type='button'; b.textContent=p.label;
-    b.style.cssText='border:1px solid #c98ba7;border-radius:8px;padding:7px 8px;background:#57213e;color:#fff;font:inherit';
-    b.addEventListener('click', () => {
-      if (place !== 'special') { specialPropStatus.textContent='先に「特別室」へ移動してね'; return; }
-      if (!sel) { specialPropStatus.textContent='先にキャラクターを選択してね'; return; }
-      const root=specialPropRoots.get(p.id); if (!root) { specialPropStatus.textContent=p.label+'をまだ読み込めていないよ'; return; }
-      const c=sel;
-      walkTo(c,p.standX,p.standZ,()=>{
-        c.heading=Math.atan2(p.x-c.pos.x,p.z-c.pos.z);
-        c.mode='idle'; c.target=null; c.path=null;
-        say(p.label+'の前に来たよ',2200,c);
-      });
-      specialPropStatus.textContent=c.name+'を'+p.label+'の前へ移動中…';
-    });
-    specialPropButtons.appendChild(b);
-  });
-  function syncSpecialPropPanel(){ specialPropPanel.style.display = place === 'special' ? 'block' : 'none'; }
+  specialPropStatus.id = 'specialPropStatus';
+  specialPropStatus.style.cssText = 'position:fixed;left:50%;bottom:155px;transform:translateX(-50%);z-index:39;padding:7px 12px;border-radius:12px;background:rgba(35,10,30,.82);border:1px solid rgba(220,170,190,.5);color:#fff;font:12px sans-serif;pointer-events:none;display:none;white-space:nowrap';
+  document.body.appendChild(specialPropStatus);
+  function syncSpecialPropPanel(){ /* legacy no-op: the old always-visible list was removed */ }
   async function loadSpecialRoomProps(){
     let ok=0;
     for (const p of SPECIAL_PROPS){
@@ -3014,7 +2986,8 @@ body.posing .placeMenu{display:none}
         SPECIAL.group.add(root); specialPropRoots.set(p.id,root); ok++;
       } catch(err){ console.warn('特別室小道具読み込み失敗:',p.id,err); }
     }
-    specialPropStatus.textContent=ok+'/4 個の小道具を読み込んだよ';
+    specialPropStatus.textContent=ok+'/4 個の小道具を設置しました'; specialPropStatus.style.display='none';
+    if(ok!==4) console.warn('特別室の小道具: '+ok+'/4 読み込み。assetsの配置とファイル名を確認してください');
   }
   loadSpecialRoomProps();
   const FBX_BONE_ALIASES = {
@@ -3489,25 +3462,47 @@ body.posing .placeMenu{display:none}
         for (const id in P.doors){ const d = P.doors[id]; if (!d.stand) continue; const k = Math.hypot(c.pos.x - d.stand[0], c.pos.z - d.stand[1]); if (k < dd){ dd = k; door = [id, d]; } }
         const SH = seatsHere(), dSeat = SH.length ? Math.min(...SH.map(s => Math.hypot(c.pos.x - s.sx, c.pos.z - s.z))) : 99, nearSeat = dSeat < 0.9;
         const dBed = P.bed ? bedRectDist(P.bed, c.pos.x, c.pos.z) : 99;
-        if (c.mode === 'bedmove'){ act = () => lieOnBedFree(c); label = 'ねころぶ'; }
-        else if (c.mode === 'lie' && c.onBed){ act = () => sitOnBedFree(c); label = 'おきる'; }
-        else if ((c.mode === 'bedsit' || c.mode === 'lie') && c.bedSlot){ act = () => { const B = c.bedSlot.bed; c.bedSlot.by = null; c.bedSlot = null; sitOnBedFree(c, B); }; label = 'ベッドの上でうごく'; }
-        else if (c.mode === 'bath'){ act = () => endBath(c); label = 'おふろからあがる'; }
-        else if (c.mode === 'away'){ act = null; }
-        else if (c.mode !== 'sit' && dBed < 0.55 && dBed <= dSeat && !door){ act = () => { sitOnBedFree(c, P.bed); say('よいしょっと', 1200, c); }; label = 'ベッドにすわる'; }
-        else if (place === 'bath' && Math.hypot(c.pos.x - BATH.tub.access.x, c.pos.z - BATH.tub.access.z) < 0.8){ act = () => startBath(c); label = 'おふろに入る'; }
-        else if (place === 'bath' && Math.hypot(c.pos.x - BATH.sink.x, c.pos.z - BATH.sink.z) < 0.8 && c.mode !== 'brush'){ act = () => startBrush(c); label = 'はみがきする'; }
-        else if (door){ const [id, d] = door;
+        if (place === 'special') {
+          const nearProp = SPECIAL_PROPS
+            .map(p => ({p, d: Math.hypot(c.pos.x-p.standX, c.pos.z-p.standZ)}))
+            .filter(v => specialPropRoots.has(v.p.id) && v.d < 1.15)
+            .sort((a,b) => a.d-b.d)[0];
+          if (nearProp) {
+            const p = nearProp.p;
+            act = () => {
+              const root = specialPropRoots.get(p.id);
+              if (!root) { say(p.label+'を読み込めていないよ', 1800, c); return; }
+              const use = () => {
+                c.pos.set(p.standX, 0, p.standZ);
+                c.heading = Math.atan2(p.x-c.pos.x, p.z-c.pos.z);
+                c.mode = 'idle'; c.target = null; c.path = null; c.after = null;
+                c.faceCamera = false; c.faceTo = null;
+                say(p.label+'の前に来たよ。使用ポーズは準備中だよ', 2300, c);
+              };
+              if (Math.hypot(c.pos.x-p.standX, c.pos.z-p.standZ) > 0.22) walkTo(c,p.standX,p.standZ,use); else use();
+            };
+            label = p.label+'を使用する';
+          }
+        }
+        if (!act && c.mode === 'bedmove'){ act = () => lieOnBedFree(c); label = 'ねころぶ'; }
+        else if (!act && c.mode === 'lie' && c.onBed){ act = () => sitOnBedFree(c); label = 'おきる'; }
+        else if (!act && (c.mode === 'bedsit' || c.mode === 'lie') && c.bedSlot){ act = () => { const B = c.bedSlot.bed; c.bedSlot.by = null; c.bedSlot = null; sitOnBedFree(c, B); }; label = 'ベッドの上でうごく'; }
+        else if (!act && c.mode === 'bath'){ act = () => endBath(c); label = 'おふろからあがる'; }
+        else if (!act && c.mode === 'away'){ act = null; }
+        else if (!act && c.mode !== 'sit' && dBed < 0.55 && dBed <= dSeat && !door){ act = () => { sitOnBedFree(c, P.bed); say('よいしょっと', 1200, c); }; label = 'ベッドにすわる'; }
+        else if (!act && place === 'bath' && Math.hypot(c.pos.x - BATH.tub.access.x, c.pos.z - BATH.tub.access.z) < 0.8){ act = () => startBath(c); label = 'おふろに入る'; }
+        else if (!act && place === 'bath' && Math.hypot(c.pos.x - BATH.sink.x, c.pos.z - BATH.sink.z) < 0.8 && c.mode !== 'brush'){ act = () => startBrush(c); label = 'はみがきする'; }
+        else if (!act && door){ const [id, d] = door;
           if (d.locked){ act = () => say('ここはまだ準備中みたい', 1800, c); label = d.label + '（準備中）'; }
           else if (d.toilet){ act = () => enterToilet(c); label = HALL.toiletBy ? 'トイレ（使用中）' : 'トイレに入る'; }
           else { act = () => goTo(d.to, id); label = d.to === 'street' ? (chars.length > 1 ? 'みんなで出かける' : '外に出かける') : d.go; } }
-        else if (c.mode !== 'sit' && nearSeat){ act = () => sitDown(c); label = 'ソファにすわる'; }
-        else if (c.mode === 'sit'){ act = () => standUp(c); label = '立ち上がる'; }
-        else if (P.stove && Math.hypot(c.pos.x - P.stove.x, c.pos.z - P.stove.z) < 0.9 && (!P.stove.by || P.stove.by === c)){
+        else if (!act && c.mode !== 'sit' && nearSeat){ act = () => sitDown(c); label = 'ソファにすわる'; }
+        else if (!act && c.mode === 'sit'){ act = () => standUp(c); label = '立ち上がる'; }
+        else if (!act && P.stove && Math.hypot(c.pos.x - P.stove.x, c.pos.z - P.stove.z) < 0.9 && (!P.stove.by || P.stove.by === c)){
           act = () => { if (c.mode === 'cook') finishCook(c); else startCook(c); }; label = c.mode === 'cook' ? 'できあがり！' : 'りょうりする'; }
-        else if (place === 'room' && Math.hypot(c.pos.x - CLOSET.stand.x, c.pos.z - CLOSET.stand.z) < 0.8){
+        else if (!act && place === 'room' && Math.hypot(c.pos.x - CLOSET.stand.x, c.pos.z - CLOSET.stand.z) < 0.8){
           act = () => { if (CLOSET.openUntil > clock.elapsedTime) CLOSET.openUntil = 0; else { openCloset(15); toast('着たい服をタップしてね'); } }; label = CLOSET.open > 0.5 ? 'クローゼットをしめる' : 'クローゼットをあける'; }
-        else if (P.window && Math.hypot(c.pos.x - P.window.x, c.pos.z - P.window.z) < 0.9){ act = () => { c.heading = Math.PI; windowTalk(c); }; label = '窓の外を見る'; }
+        else if (!act && P.window && Math.hypot(c.pos.x - P.window.x, c.pos.z - P.window.z) < 0.9){ act = () => { c.heading = Math.PI; windowTalk(c); }; label = '窓の外を見る'; }
       } else if (place === 'street'){
         if (Math.hypot(c.pos.x - HOME.x, c.pos.z - HOME.z) < 1.4){ act = () => goTo('genkan', 'home'); label = 'おうちに帰る'; }
         else if (Math.hypot(c.pos.x - CLOTHES.x, c.pos.z - CLOTHES.z) < 1.6){ act = () => { renderShop(); $('shop').hidden = false; say('いらっしゃいませ〜って感じ？', 1800); }; label = 'ようふく屋に入る'; }
