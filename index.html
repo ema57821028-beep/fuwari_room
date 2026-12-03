@@ -2957,15 +2957,15 @@ body.posing .placeMenu{display:none}
   const specialPropRoots = new Map();
 
   // ---------- poses used on the special-room props (converted from the Unity .anim files) ----------
-  // The avatar is placed on the prop's own origin (as in the Unity prefab), facing the prop's front.
-  // rootZ: forward shift from the Unity pose, in hips heights. fwd/side: extra shift (m); yaw: extra turn (rad).
+  // Poses fitted to this prop set: wrists / ankles (and the neck on the bench) go through the rings.
+  // hips: hips position [x, height, z] in the prop's own coordinates (metres); yaw: avatar turn relative to the prop.
   // Adjust these if the avatar does not line up with a prop.
   const PROP_POSES = {
-    pole:  [{label:'ポール', fwd:0, side:0, yaw:0, snap:{"basePosture":"standing","v":{"rArm.up":-85.0,"lArm.up":-85.0,"rLeg.front":4.2,"rLeg.open":3.1,"rLeg.twist":15.0,"lLeg.front":4.2,"lLeg.open":3.1,"lLeg.twist":15.0}}}],
-    bench: [{label:'ベンチ', fwd:0, rootZ:0.2, side:0, yaw:0, snap:{"basePosture":"prone","v":{"head.nod":23.6,"neck.nod":-2.1,"body.bend":-40.0,"hips.tilt":21.8,"rArm.up":-47.2,"rArm.front":-12.3,"rArm.twist":-42.0,"rElbow.bend":128.6,"rHand.twist":7.2,"lArm.up":-47.2,"lArm.front":-12.3,"lArm.twist":42.0,"lElbow.bend":128.6,"lHand.twist":-7.2,"rLeg.front":110.0,"rLeg.open":36.0,"rKnee.bend":112.7,"lLeg.front":110.0,"lLeg.open":36.0,"lKnee.bend":116.7,"back.chestLift":-25.0,"rAnkle.bend":-23.0,"lAnkle.bend":-22.6}}}],
-    table: [{label:'膝立ち', fwd:0, side:0, yaw:0, snap:{"basePosture":"standing","v":{"head.nod":-4.4,"neck.nod":5.9,"rArm.up":-52.8,"rArm.front":1.6,"rArm.twist":-63.4,"rElbow.bend":112.4,"rHand.twist":4.4,"lArm.up":-52.8,"lArm.front":1.6,"lArm.twist":63.4,"lElbow.bend":112.4,"lHand.twist":-4.4,"rLeg.front":-10.0,"rLeg.open":18.0,"rKnee.bend":72.7,"lLeg.front":-10.0,"lLeg.open":18.0,"lKnee.bend":72.7,"back.chestLift":-19.9,"lAnkle.bend":5.6}}},
-            {label:'うつ伏せ', fwd:0, rootZ:0.2, side:0, yaw:0, snap:{"basePosture":"prone","v":{"head.nod":23.6,"neck.nod":30.0,"body.bend":-32.0,"rArm.up":-47.6,"rArm.front":20.1,"rArm.twist":-85.6,"rElbow.bend":83.9,"rHand.twist":-1.2,"lArm.up":-47.6,"lArm.front":20.1,"lArm.twist":85.6,"lElbow.bend":83.9,"lHand.twist":1.2,"rLeg.front":102.0,"rLeg.open":18.0,"rKnee.bend":80.7,"lLeg.front":102.0,"lLeg.open":18.0,"lKnee.bend":80.7,"rAnkle.bend":5.6,"lAnkle.bend":5.6}}}],
-    x:     [{label:'X型器具', fwd:0, side:0, yaw:0, snap:{"basePosture":"standing","v":{"rArm.up":-4.9,"rArm.front":59.6,"rArm.twist":-90.0,"lArm.up":-4.9,"lArm.front":59.6,"lArm.twist":90.0,"rLeg.front":2.3,"rLeg.open":30.1,"rLeg.twist":4.7,"lLeg.front":2.3,"lLeg.open":30.1,"lLeg.twist":4.7}}}]
+    pole:  [{label:'ポール', yaw:0, hips:[-0.0,0.894,0.039], snap:{"basePosture":"standing","v":{"body.bend":-5.5,"hips.tilt":9.9,"rShoulder.up":-10.0,"rShoulder.front":-4.1,"lShoulder.up":-10.0,"lShoulder.front":-4.1,"rArm.up":-83.0,"rArm.front":-1.5,"rArm.twist":14.8,"lArm.up":-83.0,"lArm.front":-1.5,"lArm.twist":-14.8,"rLeg.front":-2.3,"rLeg.open":8.5,"rLeg.twist":13.6,"rKnee.bend":1.8,"lLeg.front":-2.3,"lLeg.open":8.5,"lLeg.twist":13.6,"lKnee.bend":1.8,"back.chestLift":-4.5,"rAnkle.bend":-7.9,"lAnkle.bend":-7.9}}}],
+    bench: [{label:'ベンチ', yaw:-1.5708, hips:[0.005,0.839,0.0], snap:{"basePosture":"prone","v":{"head.nod":23.6,"neck.nod":-13.0,"body.bend":-35.8,"hips.tilt":11.0,"rShoulder.up":4.1,"rShoulder.front":-10.5,"lShoulder.up":4.1,"lShoulder.front":-10.5,"rArm.up":-45.5,"rArm.front":-12.9,"rArm.twist":-50.4,"rElbow.bend":142.8,"rHand.twist":0.1,"lArm.up":-45.5,"lArm.front":-12.9,"lArm.twist":50.4,"lElbow.bend":142.8,"lHand.twist":-0.1,"rLeg.front":110.0,"rLeg.open":36.0,"rKnee.bend":114.7,"lLeg.front":110.0,"lLeg.open":36.0,"lKnee.bend":114.7,"back.chestLift":-25.0,"rAnkle.bend":-22.8,"lAnkle.bend":-22.8}}}],
+    table: [{label:'膝立ち', yaw:0, hips:[-0.0,0.54,-0.356], snap:{"basePosture":"standing","v":{"head.nod":-4.4,"neck.nod":5.9,"body.bend":0.3,"hips.tilt":-0.7,"rShoulder.up":-4.9,"rShoulder.front":-8.6,"lShoulder.up":-4.9,"lShoulder.front":-8.6,"rArm.up":-47.4,"rArm.front":-7.8,"rArm.twist":-63.0,"rElbow.bend":103.1,"rHand.twist":-2.6,"lArm.up":-47.4,"lArm.front":-7.8,"lArm.twist":63.0,"lElbow.bend":103.1,"lHand.twist":2.6,"rLeg.front":-10.8,"rLeg.open":18.2,"rKnee.bend":73.4,"lLeg.front":-10.8,"lLeg.open":18.2,"lKnee.bend":73.4,"back.chestLift":-20.7,"rAnkle.bend":2.9,"lAnkle.bend":2.9}}},
+            {label:'うつ伏せ', yaw:0, hips:[0.0,0.584,-0.136], snap:{"basePosture":"prone","v":{"head.nod":23.6,"neck.nod":30.0,"body.bend":-29.1,"hips.tilt":-6.7,"rShoulder.up":-6.0,"rShoulder.front":-4.2,"lShoulder.up":-6.0,"lShoulder.front":-4.2,"rArm.up":-43.8,"rArm.front":12.9,"rArm.twist":-84.4,"rElbow.bend":78.0,"rHand.twist":-4.7,"lArm.up":-43.8,"lArm.front":12.9,"lArm.twist":84.4,"lElbow.bend":78.0,"lHand.twist":4.7,"rLeg.front":99.8,"rLeg.open":18.7,"rLeg.twist":0.1,"rKnee.bend":83.0,"lLeg.front":99.8,"lLeg.open":18.7,"lLeg.twist":0.1,"lKnee.bend":83.0,"back.chestLift":-4.8,"rAnkle.bend":5.8,"lAnkle.bend":5.8}}}],
+    x:     [{label:'X型器具', yaw:0, hips:[-0.0,1.053,0.142], snap:{"basePosture":"standing","v":{"neck.nod":-2.7,"body.bend":-3.5,"hips.tilt":-17.0,"rShoulder.up":-10.0,"rShoulder.front":13.4,"lShoulder.up":-10.0,"lShoulder.front":13.4,"rArm.up":0.4,"rArm.front":14.5,"rArm.twist":-90.0,"rElbow.bend":87.7,"rHand.twist":-33.8,"lArm.up":0.4,"lArm.front":14.5,"lArm.twist":90.0,"lElbow.bend":87.7,"lHand.twist":33.8,"rLeg.front":14.8,"rLeg.open":22.9,"rLeg.twist":8.4,"rKnee.bend":37.7,"lLeg.front":14.8,"lLeg.open":22.9,"lLeg.twist":8.4,"lKnee.bend":37.7,"back.chestLift":20.2}}}]
   };
   const propRay = new THREE.Raycaster();
   const usingProp = c => !!(c && c.propUse && c.mode === 'propuse' && c.place === 'special');
@@ -2982,12 +2982,12 @@ body.posing .placeMenu{display:none}
     idx = ((idx || 0) % list.length + list.length) % list.length;
     const pose = list[idx];
     stopAnim(c); if (c.mode === 'sit') standUp(c);
-    const yaw = p.yaw + (pose.yaw || 0), fwd = (pose.fwd || 0) + (pose.rootZ || 0)*(c.hipsRestY || 0.8), side = pose.side || 0;
-    c.pos.set(p.x + Math.sin(yaw)*fwd + Math.cos(yaw)*side, 0, p.z + Math.cos(yaw)*fwd - Math.sin(yaw)*side);
+    const yaw = p.yaw + (pose.yaw || 0), h = pose.hips || [0, 0, 0], cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
+    c.pos.set(p.x + h[0]*cy + h[2]*sy, 0, p.z - h[0]*sy + h[2]*cy);
     c.heading = yaw;
     c.mode = 'propuse'; c.target = null; c.path = null; c.after = null; c.faceCamera = false; c.faceTo = null;
     c.poseFloorOffset = 0; c.poseFloorTick = 0;
-    c.propUse = {id:p.id, idx, ps:buildPropPoseState(pose.snap)};
+    c.propUse = {id:p.id, idx, pose, ps:buildPropPoseState(pose.snap)};
   }
   function endPropUse(c, quiet){
     if (!c || !c.propUse) return;
@@ -3405,7 +3405,12 @@ body.posing .placeMenu{display:none}
     if (posing){
       try {
         c.poseFloorTick = (c.poseFloorTick || 0) + 1;
-        if (c.poseFloorTick % 2 === 0 || !Number.isFinite(c.poseFloorOffset)){
+        if (usingProp(c) && !(poseMode && c.poseActive) && c.propUse.pose && c.propUse.pose.hips){
+          // on a prop: hips go to the fitted height, so the rings line up
+          c.poseFloorOffset = c.propUse.pose.hips[1] - c.nodes.hips.position.y;
+          c.group.position.y = c.pos.y + c.hop + c.poseFloorOffset;
+        }
+        else if (c.poseFloorTick % 2 === 0 || !Number.isFinite(c.poseFloorOffset)){
           c.vrm.scene.updateWorldMatrix(true, true);
           let minY = Infinity, minX = 0, minZ = 0;
           const vtx = new THREE.Vector3();
