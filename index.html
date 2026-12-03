@@ -113,6 +113,11 @@ body.posing.collapsed .bar{bottom:calc(env(safe-area-inset-bottom,0px) + 10px)}
 .top{flex-wrap:nowrap;overflow:hidden;gap:5px;padding:calc(var(--safeT) + 8px) calc(var(--safeR) + 10px) 0 calc(var(--safeL) + 10px)}
 .pill{padding:6px 11px;font-size:12px;background:var(--glass);border:1px solid var(--edge);white-space:nowrap}
 #selName:empty{display:none}
+.poseWho{display:flex;gap:6px;padding:2px 10px 4px;overflow-x:auto;scrollbar-width:none;flex:0 0 auto;align-items:center}
+.poseWho:empty{display:none}
+.poseWho .lbl{font-size:12px;opacity:.7;white-space:nowrap}
+.poseWho button{flex:0 0 auto;padding:6px 12px;border-radius:999px;font-size:13px;white-space:nowrap}
+.poseWho button[aria-pressed="true"]{background:var(--chip-ink);color:var(--card)}
 body.posing #coins,body.posing #mood{display:none}
 @media (max-width:370px){ #clock{display:none} }
 
@@ -287,6 +292,7 @@ body.zen .poseMoveBar{display:none !important}
   <button id="hideBtn">🙈 かくれんぼ</button>
   <button id="modelBtn">モデルを追加</button>
   <button id="modelRemove" hidden>このキャラを外す</button>
+  <button id="poseRelease" hidden>📌 ポーズをとく</button>
 </div>
 <input type="file" id="modelFile" hidden>
 <div class="rail" id="rail">
@@ -304,6 +310,7 @@ body.zen .poseMoveBar{display:none !important}
     <button class="sheetDone primary" id="poseDone" type="button">ポーズをおわる</button>
     <button class="sheetHide" id="sheetHide" type="button" aria-label="パネルを隠す">✕</button>
   </div>
+  <div class="poseWho" id="poseWho"></div>
   <div class="tabs">
     <button data-tab="parts" aria-pressed="true">パーツ</button>
     <button data-tab="poses" aria-pressed="false">ポーズ</button>
@@ -1135,6 +1142,7 @@ body.zen .poseMoveBar{display:none !important}
     chars.forEach(x => { x.ring.visible = x === c && !hideGame && (chars.length > 1 || poseMode); x.ringHit.visible = x === c && poseMode; });
     $('selName').textContent = c ? '👤 ' + c.name : '';
     refreshModelUI(); if (typeof renderSliders === 'function' && poseReady) renderSliders();
+    if (typeof renderPoseWho === 'function') renderPoseWho();
   }
 
   // the viewer's models are kept in this browser only (IndexedDB), never uploaded anywhere
@@ -1273,7 +1281,7 @@ body.zen .poseMoveBar{display:none !important}
   // everyone else keeps living where they are.
   function viewPlace(where, movers, ad){
     const prev = place;
-    chars.forEach(c => { if (c.place === prev && !movers.includes(c) && !c.hiding){ c.off = deriveOff(c); softReset(c); } });
+    chars.forEach(c => { if (c.place === prev && !movers.includes(c) && !c.hiding && !c.poseActive){ c.off = deriveOff(c); softReset(c); } });
     if (hideGame){ hideGame.hintAt = clock.elapsedTime + 25; hideGame.giggleAt = clock.elapsedTime + 5 + Math.random()*4; }
     place = where; for (const k in PLACES) PLACES[k].group.visible = k === where; syncSpecialPropPanel();
     const others = movers.filter(x => x !== sel);
@@ -1331,7 +1339,7 @@ body.zen .poseMoveBar{display:none !important}
     $('ctrlBtn').hidden = !inRoom; $('ctrlBtn').textContent = controlled ? 'おまかせにする' : 'じぶんで操作';
     $('callBtn').hidden = !inRoom || controlled; $('sitBtn').hidden = !inRoom || controlled; $('windowBtn').hidden = !inRoom || controlled;
   }
-  $('ctrlBtn').onclick = () => { if (sel && sel.place !== place) viewPlace(sel.place, [], null); controlled = !controlled; const c = sel; if (c){ if (c.mode === 'sit') standUp(c); leaveBed(c); endSocial(c); c.mode = 'idle'; c.target = null; c.path = null; } updateBar(); if (controlled && c) say('どこに行こうかな？', 1800); };
+  $('ctrlBtn').onclick = () => { if (sel && sel.place !== place) viewPlace(sel.place, [], null); controlled = !controlled; const c = sel; if (c && controlled && c.poseActive) releasePose(c); if (c){ if (c.mode === 'sit') standUp(c); leaveBed(c); endSocial(c); c.mode = 'idle'; c.target = null; c.path = null; } updateBar(); if (controlled && c) say('どこに行こうかな？', 1800); };
   $('centerBtn').onclick = () => { if (freeCamera){ freeLook.set(0, 1.0, 0); yaw = 0.25; pitch = 18*D; dist = 7.2; } else if (sel) yaw = sel.heading + Math.PI; pitch = 22*D; if (!freeCamera) dist = 4.6; snapCam = true; toast('カメラを戻しました'); };
   $('camModeBtn').onclick = () => {
     if (!freeCamera){
@@ -1486,6 +1494,7 @@ body.zen .poseMoveBar{display:none !important}
     return {act, emoji:a[1], label:a[2], until:Math.max(t + 8, c.modeUntil || 0)};
   }
   function softReset(c){
+    if (!poseMode) c.poseActive = false;
     if (c.seat){ c.seat.by = null; c.seat = null; }
     leaveBed(c); endSocial(c); c.mode = 'idle'; c.target = null; c.after = null; c.path = null; c.faceTo = null; c.leaving = false; c.pos.y = 0;
   }
@@ -1526,7 +1535,7 @@ body.zen .poseMoveBar{display:none !important}
     c.place = to; c.off = pickOffAct(c); notify(c, 'went', to);
   }
   function offTick(c, t){
-    if (c.hiding || place === 'street' || c.place === 'street' || (c.holdUntil && t < c.holdUntil)) return;
+    if (c.hiding || c.poseActive || place === 'street' || c.place === 'street' || (c.holdUntil && t < c.holdUntil)) return;
     if (!c.off) c.off = pickOffAct(c);
     if (t < c.off.until) return;
     if (Math.random() < 0.55) moveOff(c); else c.off = pickOffAct(c);
@@ -1553,7 +1562,7 @@ body.zen .poseMoveBar{display:none !important}
   function activityOf(c){
     if (c.place !== place && c.off) return c.off.emoji + ' ' + c.off.label;
     if (c.place === 'street') return '🛍️ お出かけ中';
-    if (c.anim) return '💃 モーション中'; if (poseMode && c.poseActive) return '📸 ポーズ中';
+    if (c.anim) return '💃 モーション中'; if (c.poseActive) return '📸 ポーズ中';
     const m = c.mode;
     return m === 'sit' ? (place === 'living' ? '📺 テレビを見てる' : '🛋 ソファでくつろぎ中') : m === 'cook' ? '🍳 料理中' : m === 'lie' ? (c.sleeping ? '💤 すやすや' : '🛏 ごろごろ')
       : (m === 'bedsit' || m === 'bedmove' || m === 'onbed') ? '🛏 ベッドでのんびり' : m === 'bath' ? '🛁 お風呂' : m === 'brush' ? '🪥 歯みがき中' : m === 'away' ? '🚽 トイレ'
@@ -1610,6 +1619,7 @@ body.zen .poseMoveBar{display:none !important}
     if (sp.kind === 'closet') CLOSET.openUntil = 0;
   }
   function startHide(){
+    chars.forEach(x => { x.poseActive = false; }); refreshPoseRelease();
     if (hideGame){ endHide(false); return; }
     if (place === 'street'){ say('かくれんぼはおうちでやろうよ！', 1800); return; }
     if (poseMode || !chars.length) return;
@@ -1843,7 +1853,7 @@ body.zen .poseMoveBar{display:none !important}
   // ---------- meeting: chat or hug when two characters come close ----------
   const pairCool = new Map();
   const pairKey = (a, b) => a.id < b.id ? a.id + '-' + b.id : b.id + '-' + a.id;
-  function isAuto(c){ return place !== 'street' && c.place === place && !c.hiding && !(c === sel && canMove()) && !(poseMode && c.poseActive) && !c.anim; }
+  function isAuto(c){ return place !== 'street' && c.place === place && !c.hiding && !(c === sel && canMove()) && !c.poseActive && !c.anim; }
   function endSocial(c){ if (!c.social) return; const o = c.social.partner; c.social = null; if (c.mode === 'hug') c.mode = 'idle';
     if (o && o.social && o.social.partner === c){ o.social = null; if (o.mode === 'hug') o.mode = 'idle'; } }
   function startMeet(a, b, t){
@@ -2004,8 +2014,8 @@ body.zen .poseMoveBar{display:none !important}
     if (best !== sel){ select(best); if (!poseMode) say('わたしの番？', 1600, best); }
     else { say(TAP_LINES[Math.floor(Math.random()*TAP_LINES.length)], 2600, best); }
     best.happyUntil = clock.elapsedTime + 2.2;
-    if (best.mode !== 'sit' && !(poseMode && best === sel) && best.hop === 0) best.hopV = 2.4;
-    if (best.mode === 'idle' && !(canMove() && best === sel)) best.faceCamera = true;
+    if (best.mode !== 'sit' && !best.poseActive && best.hop === 0) best.hopV = 2.4;
+    if (best.mode === 'idle' && !best.poseActive && !(canMove() && best === sel)) best.faceCamera = true;
     affection++; store.set('affection', affection); showStats();
   }
 
@@ -2437,9 +2447,10 @@ body.zen .poseMoveBar{display:none !important}
     poseBtn.textContent = on ? 'ポーズをおわる' : 'ポーズ';
     if (on){ if (sel){ const ps = poseStateFor(sel); if (!ps.initialized) resetPose(ps); sel.poseActive = true; }
       mv = {x:0,y:0}; moveId = null; stick.style.display = 'none'; renderSliders(); renderSaved(); }
-    else { chars.forEach(c => { c.poseActive = false; if (c.mode === 'onbed' && !c.anim && c.onBed) sitOnBedFree(c, c.onBed); }); stool.visible = false; ringDrag = null; }
+    else { stool.visible = false; ringDrag = null; bodyDrag = null; }
     chars.forEach(x => { x.ring.visible = x === sel && (chars.length > 1 || on); x.ringHit.visible = x === sel && on; });
     document.body.classList.toggle('posing', on);
+    renderPoseWho(); refreshPoseRelease();
     updateBar(); updateViewOffset();
   }
   function updateViewOffset(){
@@ -2506,6 +2517,7 @@ body.zen .poseMoveBar{display:none !important}
       const ft = sheet.querySelector('.tabs button[data-tab="face"]'); if (ft) ft.click();
       syncMotionNote(); return;
     }
+    if (c.poseActive){ setPoseMode(true); setCollapsed(false); renderSliders(); return; }
     c.target = null; c.after = null; c.path = null; endSocial(c);
     const bedB = ['bath','brush','away'].includes(c.mode) ? null : bedUnder(c);
     if (bedB) holdOnBed(c, bedB);
@@ -2515,7 +2527,27 @@ body.zen .poseMoveBar{display:none !important}
     else if (usingProp(c)) { renderSliders(); }   // on a prop: keep its pose and edit it (face, tongue, angles)
     else { c.mode = 'idle'; restore({v:{}}); }
   }
-  poseBtn.onclick = () => { if (!poseMode) startPose(); else { setPoseMode(false); if (sel && sel.mode === 'sit') restore({v:{}}); } };
+  poseBtn.onclick = () => { if (!poseMode) startPose(); else { setPoseMode(false); const n = chars.filter(c => c.poseActive && c.place === place).length; if (n) toast(n > 1 ? n + '人ともポーズをキープしたよ（その他 → ポーズをとく で解除）' : 'ポーズをキープしたよ（その他 → ポーズをとく で解除）'); } };
+  // Character switcher inside the pose panel
+  function renderPoseWho(){
+    const el = $('poseWho'); el.innerHTML = '';
+    const here = chars.filter(c => c.place === place && !c.hiding && c.mode !== 'away');
+    if (!poseMode || here.length < 2) return;
+    const lb = document.createElement('span'); lb.className = 'lbl'; lb.textContent = 'ポーズする子：'; el.appendChild(lb);
+    here.forEach(c => { const b = document.createElement('button'); b.type = 'button';
+      b.textContent = (c.poseActive && c !== sel ? '📸 ' : '👤 ') + c.name; b.setAttribute('aria-pressed', c === sel);
+      b.onclick = () => { if (c !== sel){ select(c); if (!freeCamera){ yaw = c.heading + Math.PI; } snapCam = false; } };
+      el.appendChild(b); });
+  }
+  // Releasing poses that were kept after pose mode ended
+  function releasePose(c){
+    c.poseActive = false; c.poseFloorOffset = 0;
+    if (c.mode === 'onbed' && !c.anim && c.onBed) sitOnBedFree(c, c.onBed);
+    c.nextIdea = clock.elapsedTime + 1 + Math.random()*2; refreshPoseRelease();
+  }
+  function refreshPoseRelease(){ $('poseRelease').hidden = poseMode || !chars.some(c => c.poseActive); }
+  $('poseRelease').onclick = () => { $('moreMenu').hidden = true; $('moreBtn').setAttribute('aria-expanded', 'false');
+    const n = chars.filter(c => c.poseActive).length; chars.forEach(c => { if (c.poseActive) releasePose(c); }); if (n) toast('ポーズをといたよ'); };
   resetPose(); setFace('neutral'); poseReady = true;
 
   // ================= GAZE =================
@@ -3234,7 +3266,7 @@ body.zen .poseMoveBar{display:none !important}
     c.anim = {action, exprI, time:0, loop, dur: m.duration || 1};
   }
   function stopAnim(c){ if (!c || !c.anim) return; c.anim.action.stop(); c.anim = null;
-    if (c.mode === 'onbed' && c.onBed && !(poseMode && c.poseActive)) sitOnBedFree(c, c.onBed); else if (c.mode === 'onbed') c.pos.y = 0;
+    if (c.mode === 'onbed' && c.onBed && !c.poseActive) sitOnBedFree(c, c.onBed); else if (c.mode === 'onbed') c.pos.y = 0;
     const em = c.vrm.expressionManager; if (em) ['aa','ih','ou','ee','oh','blink','happy','relaxed','surprised','sad','angry'].forEach(n => { try { em.setValue(n, 0); } catch(e){} }); }
   // Face layer on top of a playing motion. Expressions that the VRMA itself animates keep the VRMA's values.
   function applyMotionFace(c, t, dt){
@@ -3476,7 +3508,7 @@ body.zen .poseMoveBar{display:none !important}
 
   function animate(c, t, dt, moving, running){
     if (c.anim){ runAnim(c, dt); applyMotionFace(c, t, dt); c.vrm.update(dt); applyTongueMeshMorphs(c); return; }
-    const editing = poseMode && c.poseActive, onProp = usingProp(c);
+    const editing = c.poseActive, onProp = usingProp(c);
     const N = c.nodes, posing = editing || onProp;
     const ps = poseStateFor(c);
     if (onProp && c.propUse.motion) propMotionTick(c, t, ps);
@@ -3567,7 +3599,7 @@ body.zen .poseMoveBar{display:none !important}
             // contact point still looks sunk because the duvet surface is rounded
             // and the avatar mesh has broad, flat skin triangles.
             let supportY = onBed ? BB.top + 0.085 : 0.015;
-            if (usingProp(c) && !(poseMode && c.poseActive)){
+            if (usingProp(c) && !c.poseActive){
               supportY = 0.015;
               const root = specialPropRoots.get(c.propUse.id);
               if (root){
@@ -3600,7 +3632,7 @@ body.zen .poseMoveBar{display:none !important}
       if (c.mode === 'brush' && c === sel && canMove() && t > c.modeUntil) endBrush(c);
       if (c.mode === 'bath' && c === sel && canMove() && t > c.modeUntil + 30) endBath(c);
       if (c.anim){ if (c === sel && canMove() && Math.hypot(mv.x, mv.y) > 0.3) stopAnim(c); }
-      else if (poseMode && c.poseActive){}
+      else if (c.poseActive){ if (!poseMode && c === sel && canMove() && Math.hypot(mv.x, mv.y) > 0.3) releasePose(c); }
       else if (usingProp(c)){ /* stays on the prop until its button is pressed */ }
       else if (c === sel && canMove()){
         if (c.mode === 'sit' && Math.hypot(mv.x, mv.y) > 0.2) standUp(c);
@@ -3618,14 +3650,14 @@ body.zen .poseMoveBar{display:none !important}
       else { moving = autopilot(c, t, dt); }
       // Normal play keeps characters apart. Pose mode deliberately disables this push-away
       // response so avatars can stand shoulder-to-shoulder or overlap for composed poses.
-      if (!poseMode && !STATIC_MODES.has(c.mode)) chars.forEach(o => { if (o === c || o.place !== place || STATIC_MODES.has(o.mode)) return; const dx = c.pos.x - o.pos.x, dz = c.pos.z - o.pos.z, d = Math.hypot(dx, dz);
+      if (!poseMode && !c.poseActive && !STATIC_MODES.has(c.mode)) chars.forEach(o => { if (o === c || o.place !== place || STATIC_MODES.has(o.mode)) return; const dx = c.pos.x - o.pos.x, dz = c.pos.z - o.pos.z, d = Math.hypot(dx, dz);
         if (d > 0.001 && d < 0.55){ const push = (0.55 - d)*0.5; const nx = c.pos.x + dx/d*push, nz = c.pos.z + dz/d*push; if (inBounds(nx, nz) && !inObstacle(nx, nz)){ c.pos.x = nx; c.pos.z = nz; } } });
-      const faceTarget = !poseMode && c.faceTo && c.mode === 'idle' && t < c.modeUntil ? c.faceTo.pos : (!poseMode && c.faceCamera && c.mode === 'idle' && !(c === sel && canMove()) ? camera.position : null);
+      const faceTarget = c.poseActive ? null : !poseMode && c.faceTo && c.mode === 'idle' && t < c.modeUntil ? c.faceTo.pos : (!poseMode && c.faceCamera && c.mode === 'idle' && !(c === sel && canMove()) ? camera.position : null);
       if (faceTarget){ const want = Math.atan2(faceTarget.x - c.pos.x, faceTarget.z - c.pos.z); c.heading += wrap(want - c.heading)*Math.min(1, dt*4); }
       else if (c.faceTo && t >= c.modeUntil) c.faceTo = null;
       c.speed += ((moving ? (running ? 1.25 : 1) : 0) - c.speed)*Math.min(1, dt*6);
       if (c.hopV !== 0 || c.hop > 0){ c.hop += c.hopV*dt; c.hopV -= 9.8*dt; if (c.hop <= 0){ c.hop = 0; c.hopV = 0; } }
-      c.group.position.set(c.pos.x, c.pos.y + c.hop + (((poseMode && c.poseActive) || usingProp(c)) ? (c.poseFloorOffset || 0) : 0), c.pos.z); c.group.rotation.y = c.heading;
+      c.group.position.set(c.pos.x, c.pos.y + c.hop + ((c.poseActive || usingProp(c)) ? (c.poseFloorOffset || 0) : 0), c.pos.z); c.group.rotation.y = c.heading;
       animate(c, t, dt, moving, running);
     });
 
