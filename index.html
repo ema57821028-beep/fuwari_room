@@ -246,6 +246,11 @@ body.posing .placeMenu{display:none}
 .propMotion button[aria-pressed=true]{background:var(--accent);border-color:var(--accent)}
 @supports (bottom:var(--dockH)){.propMotion{bottom:calc(var(--safeB,0px) + 12px + var(--dockH,56px) + 14px + 60px)}}
 body.posing .propMotion,body.zen .propMotion{display:none !important}
+.poseMoveBar{position:fixed;left:10px;top:calc(env(safe-area-inset-top,0px) + 58px);display:none;gap:4px;z-index:30;padding:4px;border-radius:999px;background:rgba(30,10,26,.78)}
+body.posing .poseMoveBar{display:flex}
+body.zen .poseMoveBar{display:none !important}
+.poseMoveBar button{padding:7px 11px;font-size:13px;border-radius:999px;border:0;background:transparent;color:#fff}
+.poseMoveBar button[aria-pressed=true]{background:var(--accent)}
 </style>
 </head>
 <body>
@@ -1878,6 +1883,14 @@ body.posing .propMotion,body.zen .propMotion{display:none !important}
   let freeCamera = false;
   const freeLook = new THREE.Vector3(0, 1.0, 0);
   let ringDrag = null, bodyDrag = null;
+  // pose mode: what touching a character does. 'lock' = nothing (the camera turns), 'move' = drag to move, 'turn' = drag to turn
+  let poseMoveMode = 'lock';
+  const poseMoveBar = document.createElement('div'); poseMoveBar.className = 'poseMoveBar';
+  [['lock','🔒 固定'],['move','✥ 移動'],['turn','⟳ 向き']].forEach(([k, l]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.dataset.mode = k;
+    b.onclick = e => { e.stopPropagation(); poseMoveMode = k; syncPoseMoveBar(); }; poseMoveBar.appendChild(b); });
+  document.body.appendChild(poseMoveBar);
+  function syncPoseMoveBar(){ [...poseMoveBar.children].forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === poseMoveMode)); }
+  syncPoseMoveBar();
   const canMove = () => controlled || place === 'street';
   const pinch = new Map(); let pinchD = 0, pinchCenter = null;
   const groundPlane = new THREE.Plane(new THREE.Vector3(0,1,0), 0);
@@ -1901,7 +1914,8 @@ body.posing .propMotion,body.zen .propMotion{display:none !important}
       // the floor ring just because the same ray continues down to the floor.
       const ringHits = sel.ringHit ? ray.intersectObject(sel.ringHit, false) : [];
       const bodyHits = ray.intersectObject(sel.vrm.scene, true);
-      if (ringHits.length && (!bodyHits.length || ringHits[0].distance < bodyHits[0].distance)){
+      const turnHit = poseMoveMode === 'turn' ? (ringHits.length || bodyHits.length) : (poseMoveMode === 'move' && ringHits.length && (!bodyHits.length || ringHits[0].distance < bodyHits[0].distance));
+      if (turnHit){
         const center = new THREE.Vector3(sel.pos.x, 0.02, sel.pos.z).project(camera);
         const cx = (center.x + 1)*0.5*innerWidth, cy = (1-center.y)*0.5*innerHeight;
         ringDrag = {id:e.pointerId, c:sel, cx, cy, lastAngle:Math.atan2(e.clientY-cy, e.clientX-cx)};
@@ -1911,7 +1925,11 @@ body.posing .propMotion,body.zen .propMotion{display:none !important}
       }
       // 2) Touching a character selects it and starts free floor-plane movement.
       const touched = findCharacterAt(e.clientX, e.clientY);
-      if (touched){
+      if (touched && poseMoveMode !== 'move'){
+        // fixed / turn mode: a touch only picks the character; dragging still turns the camera
+        if (touched !== sel){ select(touched); e.preventDefault(); return; }
+      }
+      else if (touched){
         if (touched !== sel) select(touched);
         const gp = groundPointFromScreen(e.clientX, e.clientY);
         bodyDrag = {id:e.pointerId, c:touched, lastX:e.clientX, lastY:e.clientY,
@@ -2992,7 +3010,7 @@ body.posing .propMotion,body.zen .propMotion{display:none !important}
     if (!usingProp(c)) return;
     const u = c.propUse, ps = u.ps;
     if (!kind){
-      u.motion = null; u.curHips = null;
+      u.motion = null; u.curHips = null; propPlace(c, u.pose.hips || [0,0,0]);
       for (const p of POSE_PARTS) for (const sl of p.s) if (!sl.special || sl.special === 'hipsTilt' || sl.special === 'hipsSide') setVal(p.key, sl.k, u.pose.snap.v[p.key+'.'+sl.k] || 0, ps);
     } else u.motion = {kind, t0: clock.elapsedTime};
     if (poseMode && c === sel && typeof renderSliders === 'function') renderSliders();
@@ -3006,10 +3024,17 @@ body.posing .propMotion,body.zen .propMotion{display:none !important}
     const A = m.v[i], B = m.v[j], names = PROP_MOTIONS.names;
     for (let k = 0; k < names.length; k++){ const [p, s] = names[k].split('.'); setVal(p, s, A[k] + (B[k] - A[k]) * a, ps); }
     const H = m.h[i], H2 = m.h[j]; u.curHips = [0,1,2].map(q => H[q] + (H2[q] - H[q]) * a);
-    const p = SPECIAL_PROPS.find(x => x.id === u.id); if (!p) return;
-    const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw), h = u.curHips;
-    c.pos.x = p.x + h[0]*cy + h[2]*sy; c.pos.z = p.z - h[0]*sy + h[2]*cy;
+    propPlace(c, u.curHips);
+  }
+  // place the avatar from a hips position given in the prop's coordinates, plus any move the player made
+  function propPlace(c, h){
+    const u = c.propUse, p = SPECIAL_PROPS.find(x => x.id === u.id); if (!p) return;
+    u.off = u.off || {x:0, z:0};
+    if (u.lastSet){ u.off.x += c.pos.x - u.lastSet.x; u.off.z += c.pos.z - u.lastSet.z; }   // the player dragged the avatar
+    const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
+    c.pos.x = p.x + h[0]*cy + h[2]*sy + u.off.x; c.pos.z = p.z - h[0]*sy + h[2]*cy + u.off.z;
     c.group.position.x = c.pos.x; c.group.position.z = c.pos.z;   // same frame as the bones
+    u.lastSet = {x:c.pos.x, z:c.pos.z};
   }
   const propMotionPanel = document.createElement('div'); propMotionPanel.className = 'propMotion'; propMotionPanel.hidden = true;
   PROP_MOTION_LABELS.forEach(([k, l]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.dataset.kind = k || '';
@@ -3036,7 +3061,7 @@ body.posing .propMotion,body.zen .propMotion{display:none !important}
     const ps = buildPropPoseState(pose.snap);
     if (c.poseData && c.poseData.face) ps.face = c.poseData.face, ps.faceAmount = c.poseData.faceAmount || 100;
     c.poseData = ps;   // pose mode now edits the prop pose (expression, tongue, eyes, fine angles)
-    c.propUse = {id:p.id, idx, pose, ps, prevPose:prev};
+    c.propUse = {id:p.id, idx, pose, ps, prevPose:prev, off:{x:0, z:0}, lastSet:{x:c.pos.x, z:c.pos.z}};
     if (poseMode && c === sel && typeof renderSliders === 'function') renderSliders();
   }
   function endPropUse(c, quiet){
