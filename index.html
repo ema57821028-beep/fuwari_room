@@ -1097,7 +1097,8 @@ body.zen .poseMoveBar{display:none !important}
       };
       const indexes = [
         findIndex('Tongue_Out'), findIndex('Tongue_Curl'),
-        findIndex('Tongue_Left'), findIndex('Tongue_Right'), findIndex('Tongue_Twist')
+        findIndex('Tongue_Left'), findIndex('Tongue_Right'), findIndex('Tongue_Twist'),
+        findIndex('Tongue_Curl_Down')
       ];
       // Some VRM0 importers replace target names with morphTarget0...; use the known five-target order.
       if (indexes.every(i => i < 0) && o.morphTargetInfluences.length >= 5) indexes.splice(0, 5, 0, 1, 2, 3, 4);
@@ -2114,7 +2115,7 @@ body.zen .poseMoveBar{display:none !important}
     ]},
     {key:'tongue', label:'舌', s:[
       {k:'out', label:'舌を出す', special:'tongueOut', min:0, max:100},
-      {k:'curl', label:'舌を丸める', special:'tongueCurl', min:0, max:100},
+      {k:'curl', label:'舌先の上下（＋上／−下）', special:'tongueCurl', min:-100, max:100},
       {k:'left', label:'舌を左へ', special:'tongueLeft', min:0, max:100},
       {k:'right', label:'舌を右へ', special:'tongueRight', min:0, max:100},
       {k:'twist', label:'舌をひねる', special:'tongueTwist', min:0, max:100}
@@ -3442,23 +3443,26 @@ body.zen .poseMoveBar{display:none !important}
     }
     const em = c.vrm.expressionManager;
     if (em){
-      const names = em.expressions ? (em.expressions instanceof Map ? [...em.expressions.keys()] : Object.keys(em.expressions)) : [];
+      const names = em.expressionMap ? Object.keys(em.expressionMap) : (em.expressions instanceof Map ? [...em.expressions.keys()] : []);
       const find = wanted => names.find(n => String(n).toLowerCase() === wanted.toLowerCase());
-      const pairs = [
-        ['out','Tongue_Out'], ['curl','Tongue_Curl'], ['left','Tongue_Left'],
-        ['right','Tongue_Right'], ['twist','Tongue_Twist']
-      ];
-      for (const [key, name] of pairs){
+      const values = tongueMorphValues(c.tongueWeights);
+      const exprNames = ['Tongue_Out','Tongue_Curl','Tongue_Left','Tongue_Right','Tongue_Twist','Tongue_Curl_Down'];
+      exprNames.forEach((name, i) => {
         const actual = find(name);
-        if (actual != null){ try { em.setValue(actual, c.tongueWeights[key]); } catch(e){} }
-      }
+        if (actual != null){ try { em.setValue(actual, values[i]); } catch(e){} }
+      });
     }
+  }
+  // curl is -1..1: plus = Tongue_Curl (tip up), minus = Tongue_Curl_Down (tip down)
+  function tongueMorphValues(w){
+    const curl = w.curl || 0;
+    return [w.out || 0, Math.max(0, curl), w.left || 0, w.right || 0, w.twist || 0, Math.max(0, -curl)];
   }
   function applyTongueMeshMorphs(c){
     if (!c || !c.tongueMeshes || !c.tongueWeights) return;
-    const values = ['out','curl','left','right','twist'].map(k => c.tongueWeights[k] || 0);
+    const values = tongueMorphValues(c.tongueWeights);
     for (const item of c.tongueMeshes){
-      for (let i=0;i<5;i++){
+      for (let i=0;i<item.indexes.length;i++){
         const index = item.indexes[i];
         if (index >= 0 && index < item.mesh.morphTargetInfluences.length){
           item.mesh.morphTargetInfluences[index] = values[i];
