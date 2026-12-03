@@ -2957,13 +2957,14 @@ body.posing .placeMenu{display:none}
   const specialPropRoots = new Map();
 
   // ---------- poses used on the special-room props (converted from the Unity .anim files) ----------
-  // fwd/side: offset (m) from the prop's centre along the prop's front / right; yaw: extra turn (rad).
+  // The avatar is placed on the prop's own origin (as in the Unity prefab), facing the prop's front.
+  // rootZ: forward shift from the Unity pose, in hips heights. fwd/side: extra shift (m); yaw: extra turn (rad).
   // Adjust these if the avatar does not line up with a prop.
   const PROP_POSES = {
     pole:  [{label:'ポール', fwd:0, side:0, yaw:0, snap:{"basePosture":"standing","v":{"rArm.up":-85.0,"lArm.up":-85.0,"rLeg.front":4.2,"rLeg.open":3.1,"rLeg.twist":15.0,"lLeg.front":4.2,"lLeg.open":3.1,"lLeg.twist":15.0}}}],
-    bench: [{label:'ベンチ', fwd:0.16, side:0, yaw:0, snap:{"basePosture":"prone","v":{"head.nod":23.6,"neck.nod":-2.1,"body.bend":-40.0,"hips.tilt":21.8,"rArm.up":-47.2,"rArm.front":-12.3,"rArm.twist":-42.0,"rElbow.bend":128.6,"rHand.twist":7.2,"lArm.up":-47.2,"lArm.front":-12.3,"lArm.twist":42.0,"lElbow.bend":128.6,"lHand.twist":-7.2,"rLeg.front":110.0,"rLeg.open":36.0,"rKnee.bend":112.7,"lLeg.front":110.0,"lLeg.open":36.0,"lKnee.bend":116.7,"back.chestLift":-25.0,"rAnkle.bend":-23.0,"lAnkle.bend":-22.6}}}],
+    bench: [{label:'ベンチ', fwd:0, rootZ:0.2, side:0, yaw:0, snap:{"basePosture":"prone","v":{"head.nod":23.6,"neck.nod":-2.1,"body.bend":-40.0,"hips.tilt":21.8,"rArm.up":-47.2,"rArm.front":-12.3,"rArm.twist":-42.0,"rElbow.bend":128.6,"rHand.twist":7.2,"lArm.up":-47.2,"lArm.front":-12.3,"lArm.twist":42.0,"lElbow.bend":128.6,"lHand.twist":-7.2,"rLeg.front":110.0,"rLeg.open":36.0,"rKnee.bend":112.7,"lLeg.front":110.0,"lLeg.open":36.0,"lKnee.bend":116.7,"back.chestLift":-25.0,"rAnkle.bend":-23.0,"lAnkle.bend":-22.6}}}],
     table: [{label:'膝立ち', fwd:0, side:0, yaw:0, snap:{"basePosture":"standing","v":{"head.nod":-4.4,"neck.nod":5.9,"rArm.up":-52.8,"rArm.front":1.6,"rArm.twist":-63.4,"rElbow.bend":112.4,"rHand.twist":4.4,"lArm.up":-52.8,"lArm.front":1.6,"lArm.twist":63.4,"lElbow.bend":112.4,"lHand.twist":-4.4,"rLeg.front":-10.0,"rLeg.open":18.0,"rKnee.bend":72.7,"lLeg.front":-10.0,"lLeg.open":18.0,"lKnee.bend":72.7,"back.chestLift":-19.9,"lAnkle.bend":5.6}}},
-            {label:'うつ伏せ', fwd:0.16, side:0, yaw:0, snap:{"basePosture":"prone","v":{"head.nod":23.6,"neck.nod":30.0,"body.bend":-32.0,"rArm.up":-47.6,"rArm.front":20.1,"rArm.twist":-85.6,"rElbow.bend":83.9,"rHand.twist":-1.2,"lArm.up":-47.6,"lArm.front":20.1,"lArm.twist":85.6,"lElbow.bend":83.9,"lHand.twist":1.2,"rLeg.front":102.0,"rLeg.open":18.0,"rKnee.bend":80.7,"lLeg.front":102.0,"lLeg.open":18.0,"lKnee.bend":80.7,"rAnkle.bend":5.6,"lAnkle.bend":5.6}}}],
+            {label:'うつ伏せ', fwd:0, rootZ:0.2, side:0, yaw:0, snap:{"basePosture":"prone","v":{"head.nod":23.6,"neck.nod":30.0,"body.bend":-32.0,"rArm.up":-47.6,"rArm.front":20.1,"rArm.twist":-85.6,"rElbow.bend":83.9,"rHand.twist":-1.2,"lArm.up":-47.6,"lArm.front":20.1,"lArm.twist":85.6,"lElbow.bend":83.9,"lHand.twist":1.2,"rLeg.front":102.0,"rLeg.open":18.0,"rKnee.bend":80.7,"lLeg.front":102.0,"lLeg.open":18.0,"lKnee.bend":80.7,"rAnkle.bend":5.6,"lAnkle.bend":5.6}}}],
     x:     [{label:'X型器具', fwd:0, side:0, yaw:0, snap:{"basePosture":"standing","v":{"rArm.up":-4.9,"rArm.front":59.6,"rArm.twist":-90.0,"lArm.up":-4.9,"lArm.front":59.6,"lArm.twist":90.0,"rLeg.front":2.3,"rLeg.open":30.1,"rLeg.twist":4.7,"lLeg.front":2.3,"lLeg.open":30.1,"lLeg.twist":4.7}}}]
   };
   const propRay = new THREE.Raycaster();
@@ -2981,8 +2982,8 @@ body.posing .placeMenu{display:none}
     idx = ((idx || 0) % list.length + list.length) % list.length;
     const pose = list[idx];
     stopAnim(c); if (c.mode === 'sit') standUp(c);
-    const yaw = p.yaw + (pose.yaw || 0);
-    c.pos.set(p.x + Math.sin(yaw)*pose.fwd + Math.cos(yaw)*pose.side, 0, p.z + Math.cos(yaw)*pose.fwd - Math.sin(yaw)*pose.side);
+    const yaw = p.yaw + (pose.yaw || 0), fwd = (pose.fwd || 0) + (pose.rootZ || 0)*(c.hipsRestY || 0.8), side = pose.side || 0;
+    c.pos.set(p.x + Math.sin(yaw)*fwd + Math.cos(yaw)*side, 0, p.z + Math.cos(yaw)*fwd - Math.sin(yaw)*side);
     c.heading = yaw;
     c.mode = 'propuse'; c.target = null; c.path = null; c.after = null; c.faceCamera = false; c.faceTo = null;
     c.poseFloorOffset = 0; c.poseFloorTick = 0;
@@ -3015,7 +3016,8 @@ body.posing .placeMenu{display:none}
         let bounds=new THREE.Box3().setFromObject(root);
         if(bounds.isEmpty()) throw new Error('FBXにメッシュがありません');
         const size=bounds.getSize(new THREE.Vector3());
-        const factor=p.height/(size.y||Math.max(size.x,size.z)||1);
+        // real size from the Unity export (metres), so the poses line up with the prop
+        const factor=(p.scale!=null)?p.scale:1;
         root.scale.setScalar(factor);
         root.updateMatrixWorld(true);
         bounds=new THREE.Box3().setFromObject(root);
@@ -3537,9 +3539,9 @@ body.posing .placeMenu{display:none}
                 c.heading = Math.atan2(p.x-c.pos.x, p.z-c.pos.z);
                 c.mode = 'idle'; c.target = null; c.path = null; c.after = null;
                 c.faceCamera = false; c.faceTo = null;
-                startPropUse(c, p, 0);
+                say(p.label+'の前に来たよ。使用ポーズは準備中だよ', 2300, c);
               };
-              if (Math.hypot(c.pos.x-p.standX, c.pos.z-p.standZ) > 0.22) walkTo(c,p.standX,p.standZ,use); else use();
+              startPropUse(c, p, 0);
             };
             label = p.label+'を使用する';
           }
