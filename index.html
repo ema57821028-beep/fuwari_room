@@ -1340,7 +1340,7 @@ body.posing .placeMenu{display:none}
     for (let i=0;i<40;i++){ const x = b.x0 + 0.4 + Math.random()*(b.x1 - b.x0 - 0.8), z = b.z0 + 0.4 + Math.random()*Math.max(0.01, b.z1 - b.z0 - 0.8);
       if (!inObstacle(x, z) && !chars.some(c => c.pos.distanceTo(new THREE.Vector3(x,0,z)) < 0.8)) return [x, z]; }
     return [(b.x0 + b.x1)/2, (b.z0 + b.z1)/2]; }
-  function walkTo(c, x, z, then){ if (c.mode === 'sit') standUp(c); leaveBed(c); endSocial(c);
+  function walkTo(c, x, z, then){ if (c.propUse){ c.propUse = null; c.poseFloorOffset = 0; } if (c.mode === 'sit') standUp(c); leaveBed(c); endSocial(c);
     c.target = new THREE.Vector2(x, z); c.after = then || null; c.mode = 'walk'; c.stuckT = 0;
     c.path = findPath(c.pos.x, c.pos.z, x, z);
     if (c.path && c.path.length){ const last = c.path[c.path.length - 1]; c.target.set(last.x, last.y); } }
@@ -1706,7 +1706,7 @@ body.posing .placeMenu{display:none}
   const SOFA_LINES = [['ねえねえ、聞いて！','なになに？'],['このソファ、ふかふかだね','ずっと座ってたい〜'],['今度いっしょにお出かけしよ','いいね、どこ行く？'],
     ['最近ハマってることある？','えっとね…ひみつ！'],['ふふっ、なんか眠くなってきた','わたしも〜'],['その髪型、似合ってるね','ほんと？うれしい']];
   const HUG_LINES = [['ぎゅ〜っ！','えへへ、あったかい'],['会いたかった〜！','わたしも！'],['ぎゅってしていい？','もちろん！']];
-  const STATIC_MODES = new Set(['sit','bedsit','lie','hug','cook','bedmove','bath','brush','away','hide','onbed']);
+  const STATIC_MODES = new Set(['propuse','sit','bedsit','lie','hug','cook','bedmove','bath','brush','away','hide','onbed']);
 
   // ---------- navigation: grid A* around furniture ----------
   const NAV = {};
@@ -2955,6 +2955,47 @@ body.posing .placeMenu{display:none}
     {id:'x', label:'X型器具', file:'special_room_assets/X_Restrain.fbx', x:0.35, z:-1.45, height:1.7, yaw:0, standX:0.35, standZ:-0.35}
   ];
   const specialPropRoots = new Map();
+
+  // ---------- poses used on the special-room props (converted from the Unity .anim files) ----------
+  // fwd/side: offset (m) from the prop's centre along the prop's front / right; yaw: extra turn (rad).
+  // Adjust these if the avatar does not line up with a prop.
+  const PROP_POSES = {
+    pole:  [{label:'ポール', fwd:0, side:0, yaw:0, snap:{"basePosture":"standing","v":{"rArm.up":-85.0,"lArm.up":-85.0,"rLeg.front":4.2,"rLeg.open":3.1,"rLeg.twist":15.0,"lLeg.front":4.2,"lLeg.open":3.1,"lLeg.twist":15.0}}}],
+    bench: [{label:'ベンチ', fwd:0.16, side:0, yaw:0, snap:{"basePosture":"prone","v":{"head.nod":23.6,"neck.nod":-2.1,"body.bend":-40.0,"hips.tilt":21.8,"rArm.up":-47.2,"rArm.front":-12.3,"rArm.twist":-42.0,"rElbow.bend":128.6,"rHand.twist":7.2,"lArm.up":-47.2,"lArm.front":-12.3,"lArm.twist":42.0,"lElbow.bend":128.6,"lHand.twist":-7.2,"rLeg.front":110.0,"rLeg.open":36.0,"rKnee.bend":112.7,"lLeg.front":110.0,"lLeg.open":36.0,"lKnee.bend":116.7,"back.chestLift":-25.0,"rAnkle.bend":-23.0,"lAnkle.bend":-22.6}}}],
+    table: [{label:'膝立ち', fwd:0, side:0, yaw:0, snap:{"basePosture":"standing","v":{"head.nod":-4.4,"neck.nod":5.9,"rArm.up":-52.8,"rArm.front":1.6,"rArm.twist":-63.4,"rElbow.bend":112.4,"rHand.twist":4.4,"lArm.up":-52.8,"lArm.front":1.6,"lArm.twist":63.4,"lElbow.bend":112.4,"lHand.twist":-4.4,"rLeg.front":-10.0,"rLeg.open":18.0,"rKnee.bend":72.7,"lLeg.front":-10.0,"lLeg.open":18.0,"lKnee.bend":72.7,"back.chestLift":-19.9,"lAnkle.bend":5.6}}},
+            {label:'うつ伏せ', fwd:0.16, side:0, yaw:0, snap:{"basePosture":"prone","v":{"head.nod":23.6,"neck.nod":30.0,"body.bend":-32.0,"rArm.up":-47.6,"rArm.front":20.1,"rArm.twist":-85.6,"rElbow.bend":83.9,"rHand.twist":-1.2,"lArm.up":-47.6,"lArm.front":20.1,"lArm.twist":85.6,"lElbow.bend":83.9,"lHand.twist":1.2,"rLeg.front":102.0,"rLeg.open":18.0,"rKnee.bend":80.7,"lLeg.front":102.0,"lLeg.open":18.0,"lKnee.bend":80.7,"rAnkle.bend":5.6,"lAnkle.bend":5.6}}}],
+    x:     [{label:'X型器具', fwd:0, side:0, yaw:0, snap:{"basePosture":"standing","v":{"rArm.up":-4.9,"rArm.front":59.6,"rArm.twist":-90.0,"lArm.up":-4.9,"lArm.front":59.6,"lArm.twist":90.0,"rLeg.front":2.3,"rLeg.open":30.1,"rLeg.twist":4.7,"lLeg.front":2.3,"lLeg.open":30.1,"lLeg.twist":4.7}}}]
+  };
+  const propRay = new THREE.Raycaster();
+  const usingProp = c => !!(c && c.propUse && c.mode === 'propuse' && c.place === 'special');
+  function buildPropPoseState(snap){
+    const ps = makePoseState(); resetPose(ps);
+    ps.basePosture = snap.basePosture || 'standing';
+    ps.postureDrop = (ps.basePosture === 'prone' || ps.basePosture === 'supine') ? 0.48 : 0;
+    for (const key in snap.v){ const [p, k] = key.split('.'); setVal(p, k, snap.v[key], ps); }
+    ps.face = 'neutral'; ps.faceAmount = 100;
+    return ps;
+  }
+  function startPropUse(c, p, idx){
+    const list = PROP_POSES[p.id]; if (!list) return;
+    idx = ((idx || 0) % list.length + list.length) % list.length;
+    const pose = list[idx];
+    stopAnim(c); if (c.mode === 'sit') standUp(c);
+    const yaw = p.yaw + (pose.yaw || 0);
+    c.pos.set(p.x + Math.sin(yaw)*pose.fwd + Math.cos(yaw)*pose.side, 0, p.z + Math.cos(yaw)*pose.fwd - Math.sin(yaw)*pose.side);
+    c.heading = yaw;
+    c.mode = 'propuse'; c.target = null; c.path = null; c.after = null; c.faceCamera = false; c.faceTo = null;
+    c.poseFloorOffset = 0; c.poseFloorTick = 0;
+    c.propUse = {id:p.id, idx, ps:buildPropPoseState(pose.snap)};
+  }
+  function endPropUse(c, quiet){
+    if (!c || !c.propUse) return;
+    const p = SPECIAL_PROPS.find(x => x.id === c.propUse.id);
+    c.propUse = null; if (c.mode === 'propuse') c.mode = 'idle';
+    c.poseFloorOffset = 0; c.poseFloorTick = 0;
+    if (p){ c.pos.set(p.standX, 0, p.standZ); c.heading = Math.atan2(p.x - p.standX, p.z - p.standZ); }
+    if (!quiet) say('ふぅ…', 1200, c);
+  }
   // No permanent prop menu: props are placed in the room and become usable by proximity.
   const specialPropStatus = document.createElement('div');
   specialPropStatus.id = 'specialPropStatus';
@@ -3205,6 +3246,7 @@ body.posing .placeMenu{display:none}
   }
   function autopilot(c, t, dt){
     if (c.hiding) return false;
+    if (c.mode === 'propuse') return false;
     if (c.mode === 'hug') return hugTick(c, t, dt);
     if (c.mode === 'sit') sofaTick(c, t, dt);
     if (c.mode === 'bedsit' && t > c.modeUntil){ if (c.bedPhase === 'down') lieDown(c); else { leaveBed(c); c.nextIdea = t + 2; } return false; }
@@ -3319,8 +3361,9 @@ body.posing .placeMenu{display:none}
 
   function animate(c, t, dt, moving, running){
     if (c.anim){ runAnim(c, dt); applyMotionFace(c, t, dt); c.vrm.update(dt); applyTongueMeshMorphs(c); return; }
-    const N = c.nodes, posing = poseMode && c.poseActive;
-    const ps = poseStateFor(c);
+    const editing = poseMode && c.poseActive, onProp = usingProp(c);
+    const N = c.nodes, posing = editing || onProp;
+    const ps = (!editing && onProp) ? c.propUse.ps : poseStateFor(c);
     let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'hide' ? crouchTargets(t) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : (c.mode === 'sit' || c.mode === 'bedsit') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
     if (!posing && c.mode === 'brush'){ const w = Math.sin(t*14);
       Object.assign(T, {rightUpperArm:[0,62,58], rightLowerArm:[0,135 + w*6,0], leftUpperArm:[0,-30,-60], leftLowerArm:[0,-70,0], head:[-4,0,0]}); }
@@ -3362,7 +3405,7 @@ body.posing .placeMenu{display:none}
         c.poseFloorTick = (c.poseFloorTick || 0) + 1;
         if (c.poseFloorTick % 2 === 0 || !Number.isFinite(c.poseFloorOffset)){
           c.vrm.scene.updateWorldMatrix(true, true);
-          let minY = Infinity;
+          let minY = Infinity, minX = 0, minZ = 0;
           const vtx = new THREE.Vector3();
           c.vrm.scene.traverse(o => {
             if (!o.isMesh || !o.visible || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
@@ -3382,7 +3425,7 @@ body.posing .placeMenu{display:none}
                 vtx.fromBufferAttribute(attr, i);
                 o.boneTransform(i, vtx);
                 vtx.applyMatrix4(o.matrixWorld);
-                if (vtx.y < minY) minY = vtx.y;
+                if (vtx.y < minY){ minY = vtx.y; minX = vtx.x; minZ = vtx.z; }
               }
             } else {
               if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
@@ -3402,7 +3445,17 @@ body.posing .placeMenu{display:none}
             // Give the mattress a small visual clearance. A mathematically exact
             // contact point still looks sunk because the duvet surface is rounded
             // and the avatar mesh has broad, flat skin triangles.
-            const supportY = onBed ? BB.top + 0.085 : 0.015;
+            let supportY = onBed ? BB.top + 0.085 : 0.015;
+            if (usingProp(c) && !(poseMode && c.poseActive)){
+              supportY = 0.015;
+              const root = specialPropRoots.get(c.propUse.id);
+              if (root){
+                // cast down from a little above the lowest body point, so a table top overhead is ignored
+                propRay.set(new THREE.Vector3(minX, minY + 0.35, minZ), new THREE.Vector3(0, -1, 0)); propRay.far = 2;
+                const hit = propRay.intersectObject(root, true)[0];
+                if (hit) supportY = Math.max(supportY, hit.point.y + 0.01);
+              }
+            }
             const correction = supportY - minY;
             c.poseFloorOffset = THREE.MathUtils.clamp(c.poseFloorOffset + correction, -0.75, 2.5);
             c.group.position.y = c.pos.y + c.hop + c.poseFloorOffset;
@@ -3427,6 +3480,7 @@ body.posing .placeMenu{display:none}
       if (c.mode === 'bath' && c === sel && canMove() && t > c.modeUntil + 30) endBath(c);
       if (c.anim){ if (c === sel && canMove() && Math.hypot(mv.x, mv.y) > 0.3) stopAnim(c); }
       else if (poseMode && c.poseActive){}
+      else if (usingProp(c)){ if (c === sel && canMove() && Math.hypot(mv.x, mv.y) > 0.3) endPropUse(c); }
       else if (c === sel && canMove()){
         if (c.mode === 'sit' && Math.hypot(mv.x, mv.y) > 0.2) standUp(c);
         if (c.mode === 'lie' && c.onBed && !c.bedSlot && Math.hypot(mv.x, mv.y) > 0.2) sitOnBedFree(c);
@@ -3450,7 +3504,7 @@ body.posing .placeMenu{display:none}
       else if (c.faceTo && t >= c.modeUntil) c.faceTo = null;
       c.speed += ((moving ? (running ? 1.25 : 1) : 0) - c.speed)*Math.min(1, dt*6);
       if (c.hopV !== 0 || c.hop > 0){ c.hop += c.hopV*dt; c.hopV -= 9.8*dt; if (c.hop <= 0){ c.hop = 0; c.hopV = 0; } }
-      c.group.position.set(c.pos.x, c.pos.y + c.hop + ((poseMode && c.poseActive) ? (c.poseFloorOffset || 0) : 0), c.pos.z); c.group.rotation.y = c.heading;
+      c.group.position.set(c.pos.x, c.pos.y + c.hop + (((poseMode && c.poseActive) || usingProp(c)) ? (c.poseFloorOffset || 0) : 0), c.pos.z); c.group.rotation.y = c.heading;
       animate(c, t, dt, moving, running);
     });
 
@@ -3462,7 +3516,13 @@ body.posing .placeMenu{display:none}
         for (const id in P.doors){ const d = P.doors[id]; if (!d.stand) continue; const k = Math.hypot(c.pos.x - d.stand[0], c.pos.z - d.stand[1]); if (k < dd){ dd = k; door = [id, d]; } }
         const SH = seatsHere(), dSeat = SH.length ? Math.min(...SH.map(s => Math.hypot(c.pos.x - s.sx, c.pos.z - s.z))) : 99, nearSeat = dSeat < 0.9;
         const dBed = P.bed ? bedRectDist(P.bed, c.pos.x, c.pos.z) : 99;
-        if (place === 'special') {
+        if (place === 'special' && usingProp(c)) {
+          const p = SPECIAL_PROPS.find(x => x.id === c.propUse.id), list = PROP_POSES[c.propUse.id] || [];
+          if (p && list.length > 1 && c.propUse.idx < list.length - 1){
+            const next = c.propUse.idx + 1; act = () => startPropUse(c, p, next); label = list[next].label + 'にする';
+          } else { act = () => endPropUse(c); label = (p ? p.label : '') + 'をやめる'; }
+        }
+        else if (place === 'special') {
           const nearProp = SPECIAL_PROPS
             .map(p => ({p, d: Math.hypot(c.pos.x-p.standX, c.pos.z-p.standZ)}))
             .filter(v => specialPropRoots.has(v.p.id) && v.d < 1.15)
@@ -3477,7 +3537,7 @@ body.posing .placeMenu{display:none}
                 c.heading = Math.atan2(p.x-c.pos.x, p.z-c.pos.z);
                 c.mode = 'idle'; c.target = null; c.path = null; c.after = null;
                 c.faceCamera = false; c.faceTo = null;
-                say(p.label+'の前に来たよ。使用ポーズは準備中だよ', 2300, c);
+                startPropUse(c, p, 0);
               };
               if (Math.hypot(c.pos.x-p.standX, c.pos.z-p.standZ) > 0.22) walkTo(c,p.standX,p.standZ,use); else use();
             };
