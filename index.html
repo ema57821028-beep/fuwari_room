@@ -3510,9 +3510,11 @@ body.zen .poseMoveBar{display:none !important}
       const edit = () => {
         r.className = 'clipRow edit'; r.innerHTML = '';
         const inp = document.createElement('input'); inp.value = cur; inp.setAttribute('aria-label', 'セリフ'); r.appendChild(inp);
+        // every keystroke is kept right away, so closing the screen never loses an edit; やめる puts back what was there
         const save = () => { setLine(c, t, inp.value); renderClipUI(); toast(inp.value.trim() && inp.value.trim() !== t ? 'セリフを変えたよ' : '元のセリフに戻したよ'); };
+        inp.oninput = () => setLine(c, t, inp.value);
         inp.onkeydown = e => { if (e.key === 'Enter') save(); };
-        btn('保存', save); if (cur !== t) btn('元に戻す', () => { inp.value = t; save(); }); btn('やめる', show);
+        btn('保存', save); if (cur !== t) btn('元に戻す', () => { inp.value = t; save(); }); btn('やめる', () => { setLine(c, t, cur); renderClipUI(); });
         setTimeout(() => { inp.focus(); inp.select(); }, 30);
       };
       show(); return r;
