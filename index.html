@@ -4093,6 +4093,16 @@ body.zen .poseMoveBar{display:none !important}
     if (p){ c.pos.set(p.standX, 0, p.standZ); c.heading = Math.atan2(p.x - p.standX, p.z - p.standZ); }
     if (!quiet) say('ふぅ…', 1200, c);
   }
+  // ---------- fixed face while on a prop: mouth "お", eyes up/down -14, tongue out 100%, tongue tip -100% ----------
+  const PROP_FACE = {mouth:'oh', eyesV:-14, tongueOut:100, tongueCurl:-100};
+  function applyPropFace(c, ps){
+    if (c.propMouthPrev === undefined) c.propMouthPrev = c.mouthVowel || 'neutral';
+    c.mouthVowel = PROP_FACE.mouth;
+    ps.gaze = 'manual';
+    setVal('eyes', 'vertical', PROP_FACE.eyesV, ps);
+    setVal('tongue', 'out', PROP_FACE.tongueOut, ps);
+    setVal('tongue', 'curl', PROP_FACE.tongueCurl, ps);
+  }
   // ---------- auto play: characters walking on their own in the special room use a prop ----------
   const AUTO_PROP_KINDS = ['normal', 'intense', 'exhaust', 'tremble', 'special'];   // 通常・激しく・力尽きる・ふるえる・前後に揺れる(腰をふる)
   const pickRand = a => a[Math.floor(Math.random()*a.length)];
@@ -4509,6 +4519,7 @@ body.zen .poseMoveBar{display:none !important}
     const N = c.nodes, posing = editing || onProp;
     const ps = poseStateFor(c);
     if (onProp && c.propUse.motion) propMotionTick(c, t, ps);
+    if (onProp) applyPropFace(c, ps); else if (c.propMouthPrev !== undefined){ c.mouthVowel = c.propMouthPrev; delete c.propMouthPrev; }
     let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'hide' ? crouchTargets(t) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : (c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
     if (!posing && c.mode === 'brush'){ const w = Math.sin(t*14);
       Object.assign(T, {rightUpperArm:[0,62,58], rightLowerArm:[0,135 + w*6,0], leftUpperArm:[0,-30,-60], leftLowerArm:[0,-70,0], head:[-4,0,0]}); }
@@ -4638,7 +4649,8 @@ body.zen .poseMoveBar{display:none !important}
       if (c.mode === 'bath' && c === sel && canMove() && t > c.modeUntil + 30) endBath(c);
       if (c.anim){ if (c === sel && canMove() && Math.hypot(mv.x, mv.y) > 0.3) stopAnim(c); }
       else if (c.poseActive){ if (!poseMode && c === sel && canMove() && Math.hypot(mv.x, mv.y) > 0.3) releasePose(c); }
-      else if (usingProp(c)){ /* stays on the prop until its button is pressed */ }
+      else if (usingProp(c)){ /* stays on the prop until its button is pressed; auto play swaps / ends by its timer */
+        if (c.propUse.auto && !(c === sel && canMove())) autoPropTick(c, t); }
       else if (c === sel && canMove()){
         if (c.mode === 'sit' && Math.hypot(mv.x, mv.y) > 0.2) standUp(c);
         if (c.mode === 'lie' && c.onBed && !c.bedSlot && Math.hypot(mv.x, mv.y) > 0.2) sitOnBedFree(c);
