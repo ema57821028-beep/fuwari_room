@@ -250,6 +250,12 @@ body.posing .placeMenu{display:none}
 #voiceModal .vwho{margin:16px 0 4px;font-size:15px}
 #voiceModal .vnote{margin:4px 0;font-size:12px;color:var(--soft)}
 #voiceModal .vnote:empty{display:none}
+#closetModal .vnote{margin:4px 0 10px;font-size:12px;color:var(--soft)}
+#closetModal .clRow{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--edge)}
+#closetModal .clRow .t{flex:1;min-width:0;font-size:15px;font-weight:700}
+#closetModal .clRow .t small{display:block;font-weight:400;font-size:12px;color:var(--soft)}
+#closetModal .clRow button{flex:none;padding:8px 12px;font-size:13px}
+#closetModal .clSec{margin:14px 0 6px;font-size:13px;font-weight:700;color:var(--soft)}
 #voiceModal .vrow input:not([type=range]):not([type=checkbox]){flex:1;min-width:0;padding:8px;border-radius:10px;border:1px solid var(--edge);background:var(--card);color:var(--chip-ink);font:inherit}
 #voiceModal .clipSec{margin:14px 0 4px;font-size:13px;font-weight:700;color:var(--soft)}
 #voiceModal .clipRow{display:flex;align-items:center;gap:6px;padding:7px 0;border-top:1px solid var(--edge)}
@@ -405,6 +411,16 @@ body.zen .poseMoveBar{display:none !important}
     <p>買った服は「着替え」ボタンでいつでも着られます。コインは街に落ちているよ。</p>
     <div id="shopList"></div>
     <div style="display:flex;justify-content:flex-end;margin-top:12px"><button id="shopClose">お店を出る</button></div>
+  </div>
+</div>
+<div class="modal" id="closetModal" hidden>
+  <div class="card" role="dialog" aria-label="クローゼット">
+    <div class="cardHead"><h2 id="closetTitle">クローゼット</h2><button class="modalX" type="button" data-close="closetModal" aria-label="とじる">✕</button></div>
+    <p class="vnote" style="display:block">この子の衣装違いのVRMを読み込むと、ここから着替えられます。衣装はこのスマホの中だけに保存されます。</p>
+    <div id="closetList"></div>
+    <div class="row" style="margin-top:10px"><button class="primary" id="closetImport" type="button">＋ 衣装を読み込む（VRM）</button></div>
+    <input type="file" id="closetFile" accept=".vrm,.glb,application/octet-stream" hidden>
+    <div id="closetColors"></div>
   </div>
 </div>
 <div class="modal" id="voiceModal" hidden>
@@ -1135,16 +1151,7 @@ body.zen .poseMoveBar{display:none !important}
     // VRM 1.0-style 'blend': the stronger the emotion, the weaker the mouth shapes (aa/ih/ou/ee/oh).
     ['happy','sad'].forEach(n => { const ex = v.expressionManager && v.expressionManager.getExpression(n); if (ex) ex.overrideMouth = 'blend'; });
     v.scene.traverse(o => { o.frustumCulled = false; if (o.isMesh) o.castShadow = true; }); res(v); }, rej)); }
-  async function addCharacter(buf, meta){
-    const v = await parseVRM(buf);
-    const nodes = {}; BONES.forEach(n => { const b = v.humanoid.getNormalizedBoneNode(n); if (b) nodes[n] = b; });
-    if (!nodes.hips) throw new Error('notvrm');
-    nodes.hips.rotation.order = 'YXZ';
-    const g = new THREE.Group(); g.add(v.scene); scene.add(g);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.4, 32), ringMat); ring.rotation.x = -Math.PI/2; ring.position.y = 0.012; ring.visible = false; g.add(ring);
-    const ringHit = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.92, 56), ringHitMat); ringHit.rotation.x = -Math.PI/2; ringHit.position.y = 0.018; ringHit.visible = false; g.add(ringHit);
-    if (v.lookAt) v.lookAt.target = camera;
-    const id = ++charSeq;
+  function findTongues(v){
     const tongueMeshes = [];
     v.scene.traverse(o => {
       if (!o.isMesh || !o.morphTargetInfluences) return;
@@ -1165,6 +1172,25 @@ body.zen .poseMoveBar{display:none !important}
       if (indexes.every(i => i < 0) && o.morphTargetInfluences.length >= 5) indexes.splice(0, 5, 0, 1, 2, 3, 4);
       tongueMeshes.push({mesh:o, indexes});
     });
+    return tongueMeshes;
+  }
+  async function unpackVRM(buf){
+    const u8 = new Uint8Array(buf, 0, 2);
+    if (u8[0] === 0x1f && u8[1] === 0x8b && 'DecompressionStream' in window) return await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    return buf;
+  }
+  async function addCharacter(buf, meta){
+    buf = await unpackVRM(buf);
+    const v = await parseVRM(buf);
+    const nodes = {}; BONES.forEach(n => { const b = v.humanoid.getNormalizedBoneNode(n); if (b) nodes[n] = b; });
+    if (!nodes.hips) throw new Error('notvrm');
+    nodes.hips.rotation.order = 'YXZ';
+    const g = new THREE.Group(); g.add(v.scene); scene.add(g);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.4, 32), ringMat); ring.rotation.x = -Math.PI/2; ring.position.y = 0.012; ring.visible = false; g.add(ring);
+    const ringHit = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.92, 56), ringHitMat); ringHit.rotation.x = -Math.PI/2; ringHit.position.y = 0.018; ringHit.visible = false; g.add(ringHit);
+    if (v.lookAt) v.lookAt.target = camera;
+    const id = ++charSeq;
+    const tongueMeshes = findTongues(v);
     const c = { id, key: meta.key, name: meta.name || ('キャラ' + id), vrm:v, nodes, tongueMeshes, group:g, ring, ringHit, hipsRestY: nodes.hips.position.y,
       pos: new THREE.Vector3(), heading:0, mode:'idle', target:null, after:null, modeUntil:0, faceCamera:false, speed:0, walkPhase:Math.random()*6,
       hop:0, hopV:0, happyUntil:0, blinkAt:2 + Math.random()*2, nextIdea:3 + Math.random()*5, wearing: store.get('wearing:' + meta.key, 'default'),
@@ -1222,7 +1248,7 @@ body.zen .poseMoveBar{display:none !important}
       for (const r of roster){
         try {
           const buf = r.key === 'default' ? await decode() : (await idb.get('model:' + r.key) || {}).buf;
-          if (buf) await addCharacter(buf, r);
+          if (buf){ const c = await addCharacter(buf, r); try { await restoreOutfit(c); } catch(e){ console.warn('outfit', e); } }
         } catch(e){ console.warn('model failed', r, e); }
       }
       if (!chars.length) await addCharacter(await decode(), {key:'default', name:'いつものあの子'});
@@ -1275,8 +1301,7 @@ body.zen .poseMoveBar{display:none !important}
       if (o0.shade && 'shadeMultiplyTexture' in m) m.shadeMultiplyTexture = fn ? tex : o0.shade; }); });
   }
   function wear(c, id){ if (typeof fillCloset === 'function' && CLOSET.garments.length) fillCloset(); c.wearing = id; store.set('wearing:' + c.key, id); try { applyOutfit(c); } catch(e){ console.error(e); } }
-  $('outfitBtn').onclick = () => { const c = sel; if (!c) return; const list = OUTFITS.filter(o => owned.includes(o.id)); const i = list.findIndex(o => o.id === c.wearing);
-    const next = list[(i+1) % list.length]; wear(c, next.id); say(next.id === 'default' ? 'やっぱりいつもの服が落ち着くね' : next.name + '、どうかな？', 2200); c.happyUntil = clock.elapsedTime + 2; };
+  $('outfitBtn').onclick = () => goToCloset(sel);
   function renderShop(){
     const el = $('shopList'); el.innerHTML = ''; const c = sel;
     OUTFITS.forEach(o => {
@@ -1734,6 +1759,108 @@ body.zen .poseMoveBar{display:none !important}
   // ---------- closet ----------
   fillCloset();
   function openCloset(sec){ CLOSET.openUntil = clock.elapsedTime + (sec || 8); }
+  // ---- outfits: other VRM files of the same character, kept per character in IndexedDB ----
+  const outfitList = c => store.get('outfits:' + c.key, []);
+  const outfitNow = c => store.get('outfitNow:' + c.key, 'base');
+  let closetFor = null, swapping = false;
+  async function baseBuf(c){ return c.key === 'default' ? await decode() : ((await idb.get('model:' + c.key)) || {}).buf; }
+  async function swapModel(c, buf){
+    buf = await unpackVRM(buf);
+    const v = await parseVRM(buf);
+    const nodes = {}; BONES.forEach(n => { const b = v.humanoid.getNormalizedBoneNode(n); if (b) nodes[n] = b; });
+    if (!nodes.hips) throw new Error('notvrm');
+    nodes.hips.rotation.order = 'YXZ';
+    stopAnim(c); c.ik = null;
+    // hand-held props follow the new body
+    const props = (c.props || []).map(r => ({r, parent: r.obj.parent})); props.forEach(({r}) => r.obj.parent && r.obj.parent.remove(r.obj));
+    const old = c.vrm; c.group.remove(old.scene); try { THREE_VRM.VRMUtils.deepDispose(old.scene); } catch(e){}
+    c.group.add(v.scene); if (v.lookAt) v.lookAt.target = camera;
+    c.vrm = v; c.nodes = nodes; c.tongueMeshes = findTongues(v); c.hipsRestY = nodes.hips.position.y;
+    c.origTex = new Map(); c.texCache = new Map();
+    props.forEach(({r}) => { try { (r.target === 'world' ? c.group : (propTarget(c, r.target) || c.group)).add(r.obj); } catch(e){} });
+    try { applyOutfit(c); } catch(e){}
+  }
+  async function restoreOutfit(c){
+    const id = outfitNow(c); if (id === 'base') return;
+    const rec = await idb.get('outfit:' + c.key + ':' + id); if (!rec || !rec.buf){ store.set('outfitNow:' + c.key, 'base'); return; }
+    await swapModel(c, rec.buf.slice(0));
+  }
+  function goToCloset(c){
+    if (!c) return;
+    if (groupCook || cheer || (typeof ball !== 'undefined' && ball)){ say('いまは遊んでるから、あとでね', 1800, c); return; }
+    if (c.place !== 'room'){
+      // pop over to your own room and walk in from the door
+      const d = PLACES.room.doors.hall; c.place = 'room'; c.pos.set(d.arrive[0], 0, d.arrive[1]); c.heading = d.arrive[2];
+      viewPlace('room', [], null);
+    } else if (place !== 'room') viewPlace('room', [], null);
+    if (c.poseActive) releasePose(c); if (c.seat) standUp(c);
+    controlled = false; updateBar();
+    walkTo(c, CLOSET.stand.x, CLOSET.stand.z, () => { c.mode = 'idle'; c.heading = Math.PI/2; openCloset(60); say('どれにしようかな〜', 1600, c); setTimeout(() => openClosetModal(c), 600); });
+  }
+  function openClosetModal(c){
+    closetFor = c; renderCloset(); $('closetModal').hidden = false;
+  }
+  function renderCloset(){
+    const c = closetFor, box = $('closetList'); box.innerHTML = ''; if (!c) return;
+    $('closetTitle').textContent = 'クローゼット（' + c.name + '）';
+    const now = outfitNow(c), row = (label, sub, id, removable) => {
+      const r = document.createElement('div'); r.className = 'clRow';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = (now === id ? '👗 ' : '') + label;
+      if (sub){ const s = document.createElement('small'); s.textContent = sub; t.appendChild(s); } r.appendChild(t);
+      const wearB = document.createElement('button'); wearB.type = 'button'; wearB.textContent = now === id ? '着ている' : '着る'; wearB.disabled = now === id || swapping;
+      wearB.className = now === id ? '' : 'primary'; wearB.onclick = () => wearOutfit(c, id); r.appendChild(wearB);
+      if (removable){ const del = document.createElement('button'); del.type = 'button'; del.textContent = '✕'; del.setAttribute('aria-label', label + 'を消す');
+        del.onclick = async () => { if (!del.dataset.armed){ del.dataset.armed = '1'; del.textContent = '消す？'; setTimeout(() => { delete del.dataset.armed; del.textContent = '✕'; }, 3000); return; }
+          await removeOutfit(c, id); }; r.appendChild(del); }
+      box.appendChild(r); };
+    row('いつもの服', 'このキャラを最初に読み込んだときの服', 'base', false);
+    outfitList(c).forEach(o => row(o.name, '', o.id, true));
+    // color variations still work for models that support them (the built-in one)
+    const cc = $('closetColors'); cc.innerHTML = '';
+    let recolor = false; c.vrm.scene.traverse(ob => { if (ob.isMesh) (Array.isArray(ob.material) ? ob.material : [ob.material]).forEach(m => { if (/Tops|Bottoms/.test(m.name || '')) recolor = true; }); });
+    const own = OUTFITS.filter(o => owned.includes(o.id));
+    if (recolor && own.length > 1){
+      const h = document.createElement('div'); h.className = 'clSec'; h.textContent = '色を変える'; cc.appendChild(h);
+      const rw = document.createElement('div'); rw.className = 'row';
+      own.forEach(o => { const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = o.name; b.setAttribute('aria-pressed', c.wearing === o.id);
+        b.onclick = () => { $('closetModal').hidden = true; changeInto(c, o.id); }; rw.appendChild(b); });
+      cc.appendChild(rw); }
+  }
+  async function wearOutfit(c, id){
+    if (swapping || !c) return; swapping = true; renderCloset();
+    const sEl = document.createElement('div'); sEl.className = 'status'; sEl.textContent = 'おきがえ中…'; document.body.appendChild(sEl);
+    try {
+      const buf = id === 'base' ? await baseBuf(c) : ((await idb.get('outfit:' + c.key + ':' + id)) || {}).buf;
+      if (!buf) throw new Error('missing');
+      $('closetModal').hidden = true;
+      openCloset(4); c.heading = Math.PI/2;
+      await swapModel(c, buf.slice(0));
+      store.set('outfitNow:' + c.key, id);
+      setTimeout(() => { c.heading = Math.atan2(camera.position.x - c.pos.x, camera.position.z - c.pos.z); c.happyUntil = clock.elapsedTime + 3; if (c.hop === 0) c.hopV = 2.0;
+        say(id === 'base' ? 'やっぱりいつもの服が落ち着くね' : 'じゃーん！どうかな？', 2200, c); }, 250);
+    } catch(e){ console.error(e); say('この服は着られなかったみたい', 2000, c); }
+    finally { swapping = false; sEl.remove(); if (!$('closetModal').hidden) renderCloset(); }
+  }
+  async function removeOutfit(c, id){
+    store.set('outfits:' + c.key, outfitList(c).filter(o => o.id !== id)); await idb.del('outfit:' + c.key + ':' + id);
+    if (outfitNow(c) === id){ store.set('outfitNow:' + c.key, 'base'); await wearOutfit(c, 'base'); }
+    renderCloset();
+  }
+  $('closetImport').onclick = () => { $('closetFile').value = ''; $('closetFile').click(); };
+  $('closetFile').onchange = async () => {
+    const c = closetFor, f = $('closetFile').files[0]; if (!c || !f) return;
+    if (f.size > 60*1024*1024){ toast('ファイルが大きすぎるみたい…'); return; }
+    const sEl = document.createElement('div'); sEl.className = 'status'; sEl.textContent = '衣装を読み込んでいます…'; document.body.appendChild(sEl);
+    try {
+      const buf = await unpackVRM(await f.arrayBuffer());
+      await parseVRM(buf.slice(0));   // make sure it really is a VRM before keeping it
+      const id = 'o' + Date.now(), name = f.name.replace(/\.(vrm|glb)$/i, '').slice(0, 20) || '衣装';
+      await idb.put('outfit:' + c.key + ':' + id, {name, buf});
+      store.set('outfits:' + c.key, outfitList(c).concat([{id, name}]));
+      renderCloset(); toast('「' + name + '」をクローゼットに入れたよ');
+    } catch(e){ console.error(e); toast(e && e.message === 'notvrm' ? 'これはVRMファイルじゃないみたい' : 'このファイルは読み込めなかったよ'); }
+    finally { sEl.remove(); }
+  };
   function changeInto(c, id){
     const o = OUTFITS.find(x => x.id === id); if (!o) return;
     c.heading = Math.PI/2; openCloset(4); wear(c, id);
@@ -1762,7 +1889,7 @@ body.zen .poseMoveBar{display:none !important}
     let o = h.object; while (o && !o.userData.outfit && !o.userData.closet) o = o.parent; if (!o) return false;
     if (o.userData.closet || CLOSET.open < 0.5){
       if (CLOSET.openUntil > clock.elapsedTime && o.userData.closet) CLOSET.openUntil = 0;
-      else { openCloset(15); toast('着たい服をタップしてね'); }
+      else { openCloset(60); if (sel) openClosetModal(sel); }
       return true; }
     openCloset(15); pickOutfit(sel, o.userData.outfit); return true;
   }
@@ -3763,7 +3890,7 @@ body.zen .poseMoveBar{display:none !important}
     if (f.size > 60*1024*1024){ say('ファイルが大きすぎるみたい…', 2400); return; }
     const sEl = document.createElement('div'); sEl.className = 'status'; sEl.textContent = 'モデルを読み込んでいます…'; document.body.appendChild(sEl);
     try {
-      const buf = await f.arrayBuffer(); const key = 'm' + Date.now();
+      const buf = await unpackVRM(await f.arrayBuffer()); const key = 'm' + Date.now();
       const c = await addCharacter(buf.slice(0), {key, name: f.name.replace(/\.vrm$/i, '').slice(0, 14) || 'キャラ'});
       await idb.put('model:' + key, {name:f.name, buf}); await saveRoster();
       if (place === 'street'){ c.pos.set(sel ? sel.pos.x + 0.8 : HOME.x, 0, sel ? sel.pos.z : HOME.z + 0.6); select(c); say('はじめまして！これからよろしくね', 2600, c); }
@@ -4546,7 +4673,7 @@ body.zen .poseMoveBar{display:none !important}
         else if (!act && P.stove && Math.hypot(c.pos.x - P.stove.x, c.pos.z - P.stove.z) < 0.9 && (!P.stove.by || P.stove.by === c)){
           act = () => { if (c.mode === 'cook') finishCook(c); else startCook(c); }; label = c.mode === 'cook' ? 'できあがり！' : 'りょうりする'; }
         else if (!act && place === 'room' && Math.hypot(c.pos.x - CLOSET.stand.x, c.pos.z - CLOSET.stand.z) < 0.8){
-          act = () => { if (CLOSET.openUntil > clock.elapsedTime) CLOSET.openUntil = 0; else { openCloset(15); toast('着たい服をタップしてね'); } }; label = CLOSET.open > 0.5 ? 'クローゼットをしめる' : 'クローゼットをあける'; }
+          act = () => { c.heading = Math.PI/2; openCloset(60); openClosetModal(c); }; label = 'クローゼットをあける'; }
         else if (!act && P.window && Math.hypot(c.pos.x - P.window.x, c.pos.z - P.window.z) < 0.9){ act = () => { c.heading = Math.PI; windowTalk(c); }; label = '窓の外を見る'; }
       } else if (place === 'street'){
         if (Math.hypot(c.pos.x - HOME.x, c.pos.z - HOME.z) < 1.4){ act = () => goTo('genkan', 'home'); label = 'おうちに帰る'; }
