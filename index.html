@@ -1542,7 +1542,7 @@ body.zen .poseMoveBar{display:none !important}
     living:[['sofa','🛋','ソファでくつろぎ中',20,40,3],['tv','📺','テレビを見てる',20,40,1.5],['cook','🍳','料理中',15,25,1.5],['snack','🍰','おやつ中',10,20,1]],
     room:[['sleep','💤','すやすや',40,80,1],['relax','🛏','ベッドでごろごろ',20,35,2],['sofa','🛋','ソファでくつろぎ中',15,30,1],['closet','👗','着替え中',8,12,0.8],['window','🪟','窓の外を見てる',10,20,1]],
     master:[['sleep','💤','すやすや',50,90,1.5],['relax','🌙','ベッドでのんびり',20,40,2]],
-    special:[['sofa','🛋','ソファでくつろぎ中',20,40,3],['relax','🌹','特別室でのんびり',15,30,1.5]],
+    special:[['sofa','🛋','ソファでくつろぎ中',20,40,3],['relax','🌹','特別室でのんびり',15,30,1.5],['prop','⛓','小道具で遊んでる',20,40,3]],
     bath:[['bath','🛁','お風呂',25,45,3],['brush','🪥','歯みがき中',8,14,1.5]],
     hall:[['walk','🚶','ろうかをおさんぽ中',6,12,1],['toilet','🚽','トイレ',6,10,1]],
     genkan:[['shoes','👟','くつをそろえてる',6,12,1]],
@@ -1565,7 +1565,7 @@ body.zen .poseMoveBar{display:none !important}
   function deriveOff(c){
     const t = clock.elapsedTime, m = c.mode, L = OFF_ACTS[c.place]; if (!L) return null;
     const act = m === 'sit' ? (c.place === 'living' ? 'tv' : 'sofa') : m === 'cook' ? 'cook' : m === 'lie' ? (c.sleeping ? 'sleep' : 'relax')
-      : (m === 'bedsit' || m === 'bedmove') ? 'relax' : m === 'bath' ? 'bath' : m === 'brush' ? 'brush' : m === 'away' ? 'toilet' : m === 'window' ? 'window' : null;
+      : (m === 'bedsit' || m === 'bedmove') ? 'relax' : m === 'bath' ? 'bath' : m === 'brush' ? 'brush' : m === 'away' ? 'toilet' : m === 'window' ? 'window' : m === 'propuse' ? 'prop' : null;
     const a = act && L.find(x => x[0] === act); if (!a) return pickOffAct(c);
     return {act, emoji:a[1], label:a[2], until:Math.max(t + 8, c.modeUntil || 0)};
   }
@@ -1584,6 +1584,7 @@ body.zen .poseMoveBar{display:none !important}
     else if (o.act === 'bath' && place === 'bath' && !BATH.tub.by){ startBath(c); ok = true; }
     else if (o.act === 'brush' && place === 'bath' && !BATH.sink.by){ startBrush(c); ok = true; }
     else if (o.act === 'toilet' && place === 'hall' && !HALL.toiletBy){ const d = HALL.doors.toilet; c.pos.set(d.stand[0], 0, d.stand[1]); enterToilet(c); ok = true; }
+    else if (o.act === 'prop' && place === 'special'){ const fp = freeProps(c); if (fp.length){ ok = beginAutoProp(c, pickRand(fp), t); if (ok) c.propUse.autoEnd = Math.max(o.until, t + 15); } }
     else if (o.act === 'window' && P.window){ c.pos.set(P.window.x, 0, P.window.z); c.mode = 'window'; c.heading = Math.PI; ok = true; }
     if (ok) c.modeUntil = Math.max(o.until, t + 5);
     c.nextIdea = t + 2 + Math.random()*3;
@@ -4013,7 +4014,7 @@ body.zen .poseMoveBar{display:none !important}
   function propMotionTick(c, t, ps){
     const u = c.propUse, m = PROP_MOTIONS[u.id] && PROP_MOTIONS[u.id][u.motion.kind]; if (!m) return;
     const mo = u.motion, dt = mo.lastT == null ? 0 : Math.min(0.1, Math.max(0, t - mo.lastT)); mo.lastT = t;
-    mo.f += dt * m.fps * propSpeed;
+    mo.f += dt * m.fps * (u.speed != null ? u.speed : propSpeed);
     const n = m.v.length, names = PROP_MOTIONS.names;
     let A, B, a, H, H2;
     if (m.loop){
@@ -4044,11 +4045,12 @@ body.zen .poseMoveBar{display:none !important}
   }
   const propMotionPanel = document.createElement('div'); propMotionPanel.className = 'propMotion'; propMotionPanel.hidden = true;
   PROP_MOTION_LABELS.forEach(([k, l]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.dataset.kind = k || '';
-    b.onclick = e => { e.stopPropagation(); if (sel) setPropMotion(sel, k); }; propMotionPanel.appendChild(b); });
+    b.onclick = e => { e.stopPropagation(); if (sel){ if (sel.propUse) sel.propUse.auto = false; setPropMotion(sel, k); } }; propMotionPanel.appendChild(b); });
   const loopBtnP = document.createElement('button'); loopBtnP.type = 'button'; loopBtnP.className = 'opt';
   loopBtnP.onclick = e => { e.stopPropagation(); propLoop = !propLoop; syncPropMotionPanel(); };
   const speedBtnP = document.createElement('button'); speedBtnP.type = 'button'; speedBtnP.className = 'opt';
-  speedBtnP.onclick = e => { e.stopPropagation(); propSpeed = PROP_SPEEDS[(PROP_SPEEDS.indexOf(propSpeed) + 1) % PROP_SPEEDS.length]; syncPropMotionPanel(); };
+  speedBtnP.onclick = e => { e.stopPropagation(); const cur = (usingProp(sel) && sel.propUse.speed != null) ? sel.propUse.speed : propSpeed;
+    propSpeed = PROP_SPEEDS[(PROP_SPEEDS.indexOf(cur) + 1) % PROP_SPEEDS.length]; if (usingProp(sel)){ sel.propUse.speed = propSpeed; sel.propUse.auto = false; } syncPropMotionPanel(); };
   const brk = document.createElement('i'); brk.className = 'brk';
   propMotionPanel.prepend(loopBtnP, speedBtnP, brk);
   document.body.appendChild(propMotionPanel);
@@ -4060,7 +4062,7 @@ body.zen .poseMoveBar{display:none !important}
       if (b.dataset.kind === 'special') b.textContent = SPECIAL_LABEL[sel.propUse.id] || '特別';
       b.setAttribute('aria-pressed', b.dataset.kind === cur); });
     loopBtnP.textContent = propLoop ? '🔁 ループ ON' : '➡ 1回だけ'; loopBtnP.setAttribute('aria-pressed', propLoop);
-    speedBtnP.textContent = '速さ ×' + propSpeed;
+    speedBtnP.textContent = '速さ ×' + (sel.propUse.speed != null ? sel.propUse.speed : propSpeed);
   }
   setInterval(syncPropMotionPanel, 250);
   function startPropUse(c, p, idx){
@@ -4090,6 +4092,46 @@ body.zen .poseMoveBar{display:none !important}
     c.poseFloorOffset = 0; c.poseFloorTick = 0;
     if (p){ c.pos.set(p.standX, 0, p.standZ); c.heading = Math.atan2(p.x - p.standX, p.z - p.standZ); }
     if (!quiet) say('ふぅ…', 1200, c);
+  }
+  // ---------- auto play: characters walking on their own in the special room use a prop ----------
+  const AUTO_PROP_KINDS = ['normal', 'intense', 'exhaust', 'tremble', 'special'];   // 通常・激しく・力尽きる・ふるえる・前後に揺れる(腰をふる)
+  const pickRand = a => a[Math.floor(Math.random()*a.length)];
+  function propTakenBy(id, except){ return chars.find(o => o !== except && o.propUse && o.propUse.id === id && (o.mode === 'propuse' || o.propClaim === id)); }
+  function freeProps(c){ return SPECIAL_PROPS.filter(p => specialPropRoots.has(p.id) && PROP_POSES[p.id] && !propTakenBy(p.id, c) && !chars.some(o => o !== c && o.propClaim === p.id)); }
+  function autoPropShuffle(c){   // pick a random motion and a random speed
+    const u = c.propUse; if (!u) return;
+    const kinds = AUTO_PROP_KINDS.filter(k => PROP_MOTIONS[u.id] && PROP_MOTIONS[u.id][k]);
+    const prev = u.motion && u.motion.kind;
+    let k = pickRand(kinds); if (kinds.length > 1 && k === prev) k = pickRand(kinds.filter(x => x !== prev));
+    u.speed = pickRand(PROP_SPEEDS);
+    setPropMotion(c, k);
+    const t = clock.elapsedTime;
+    u.autoNext = t + (k === 'exhaust' ? 9 : 6) + Math.random()*8;
+  }
+  function beginAutoProp(c, p, t){
+    startPropUse(c, p, 0);
+    if (!usingProp(c)) return false;
+    c.propUse.auto = true;
+    c.propUse.autoEnd = t + 25 + Math.random()*30;
+    autoPropShuffle(c);
+    return true;
+  }
+  function goProp(c){
+    if (place !== 'special') return false;
+    const list = freeProps(c); if (!list.length) return false;
+    const p = pickRand(list);
+    c.propClaim = p.id;
+    walkTo(c, p.standX, p.standZ, () => {
+      c.propClaim = null;
+      if (c.place !== 'special' || propTakenBy(p.id, c)) { c.mode = 'idle'; return; }
+      beginAutoProp(c, p, clock.elapsedTime);
+    });
+    return true;
+  }
+  function autoPropTick(c, t){   // runs while an auto-started character is on a prop
+    const u = c.propUse; if (!u || !u.auto) return;
+    if (t > u.autoEnd){ endPropUse(c); c.nextIdea = t + 2 + Math.random()*3; return; }
+    if (t > (u.autoNext || 0)) autoPropShuffle(c);
   }
   // No permanent prop menu: props are placed in the room and become usable by proximity.
   const specialPropStatus = document.createElement('div');
@@ -4342,7 +4384,8 @@ body.zen .poseMoveBar{display:none !important}
   }
   function autopilot(c, t, dt){
     if (c.hiding) return false;
-    if (c.mode === 'propuse') return false;
+    if (c.mode === 'propuse'){ autoPropTick(c, t); return false; }
+    if (c.propClaim && c.mode !== 'walk') c.propClaim = null;
     if (c.mode === 'hug') return hugTick(c, t, dt);
     if (c.mode === 'sit') sofaTick(c, t, dt);
     if (c.mode === 'bedsit' && t > c.modeUntil){ if (c.bedPhase === 'down') lieDown(c); else { leaveBed(c); c.nextIdea = t + 2; } return false; }
@@ -4370,6 +4413,7 @@ body.zen .poseMoveBar{display:none !important}
         if (place === 'hall') opts.push(['toilet', 0.5]);
         if (P.stove) opts.push(['cook', 1.2]);
         if (P.window) opts.push(['window', 0.8]);
+        if (place === 'special' && freeProps(c).length) opts.push(['prop', 3]);
         let rr = Math.random()*opts.reduce((n, o) => n + o[1], 0), pick = 'walk';
         for (const [k, w] of opts){ rr -= w; if (rr < 0){ pick = k; break; } }
         const wander = () => { const [x,z] = freeSpot(); walkTo(c, x, z, () => { c.mode = 'idle'; c.faceCamera = Math.random() < 0.5; }); };
@@ -4389,6 +4433,7 @@ body.zen .poseMoveBar{display:none !important}
         else if (pick === 'toilet'){ if (!goToilet(c)) wander(); }
         else if (pick === 'cook'){ if (!goCook(c)) wander(); }
         else if (pick === 'window'){ if (!lookWindow(c)) wander(); }
+        else if (pick === 'prop'){ if (!goProp(c)) wander(); }
         else wander();
       }
       c.nextIdea = t + 5 + Math.random()*6;
