@@ -416,9 +416,14 @@ body.zen .poseMoveBar{display:none !important}
 <div class="modal" id="closetModal" hidden>
   <div class="card" role="dialog" aria-label="クローゼット">
     <div class="cardHead"><h2 id="closetTitle">クローゼット</h2><button class="modalX" type="button" data-close="closetModal" aria-label="とじる">✕</button></div>
-    <p class="vnote" style="display:block">この子の衣装違いのVRMを読み込むと、ここから着替えられます。衣装はこのスマホの中だけに保存されます。</p>
+    <p class="vnote" style="display:block">まず肌テクスチャを選んで、そのあと必要なら衣装を選べます。肌だけ変更してもOK。登録した素材はこのブラウザ内に保存されます。</p>
+    <div class="clSec">① 肌テクスチャ</div>
+    <div id="closetSkinList"></div>
+    <div class="row" style="margin-top:8px"><button class="primary" id="closetSkinImport" type="button">＋ 肌テクスチャを追加（VRM / PNG / JPG）</button></div>
+    <input type="file" id="closetSkinFile" accept=".vrm,.glb,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/octet-stream" hidden>
+    <div class="clSec">② 衣装（選択しなくてもOK）</div>
     <div id="closetList"></div>
-    <div class="row" style="margin-top:10px"><button class="primary" id="closetImport" type="button">＋ 衣装を読み込む（VRM）</button></div>
+    <div class="row" style="margin-top:10px"><button class="primary" id="closetImport" type="button">＋ 専用衣装を追加（VRM）</button></div>
     <input type="file" id="closetFile" accept=".vrm,.glb,application/octet-stream" hidden>
     <div id="closetColors"></div>
   </div>
@@ -1248,7 +1253,7 @@ body.zen .poseMoveBar{display:none !important}
       for (const r of roster){
         try {
           const buf = r.key === 'default' ? await decode() : (await idb.get('model:' + r.key) || {}).buf;
-          if (buf){ const c = await addCharacter(buf, r); try { await restoreOutfit(c); } catch(e){ console.warn('outfit', e); } }
+          if (buf){ const c = await addCharacter(buf, r); try { await restoreOutfit(c); await applySkinTexture(c); } catch(e){ console.warn('outfit / skin texture', e); } }
         } catch(e){ console.warn('model failed', r, e); }
       }
       if (!chars.length) await addCharacter(await decode(), {key:'default', name:'いつものあの子'});
@@ -1780,6 +1785,7 @@ body.zen .poseMoveBar{display:none !important}
     c.origTex = new Map(); c.texCache = new Map();
     props.forEach(({r}) => { try { (r.target === 'world' ? c.group : (propTarget(c, r.target) || c.group)).add(r.obj); } catch(e){} });
     try { applyOutfit(c); } catch(e){}
+    try { await applySkinTexture(c); } catch(e){ console.warn('skin texture', e); }
   }
   async function restoreOutfit(c){
     const id = outfitNow(c); if (id === 'base') return;
@@ -1801,9 +1807,83 @@ body.zen .poseMoveBar{display:none !important}
   function openClosetModal(c){
     closetFor = c; renderCloset(); $('closetModal').hidden = false;
   }
+  const skinTextureList = c => store.get('skinTextures:' + c.key, []);
+  const skinTextureNow = c => store.get('skinTextureNow:' + c.key, 'base');
+  async function applySkinTexture(c){
+    if (!c || !c.vrm) return;
+    const id = skinTextureNow(c);
+    if (c.skinTextureObj){ c.skinTextureObj.dispose(); c.skinTextureObj = null; }
+    if (id === 'base'){
+      try { applyOutfit(c); } catch(e){}
+      return;
+    }
+    const rec = await idb.get('skinTexture:' + c.key + ':' + id);
+    if (!rec || !rec.blob) { store.set('skinTextureNow:' + c.key, 'base'); try { applyOutfit(c); } catch(e){}; return; }
+    const url = URL.createObjectURL(rec.blob);
+    try {
+      const tex = await new Promise((resolve, reject) => new THREE.TextureLoader().load(url, resolve, undefined, reject));
+      URL.revokeObjectURL(url);
+      tex.flipY = false;
+      if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+      tex.needsUpdate = true;
+      let applied = 0;
+      c.vrm.scene.traverse(ob => {
+        if (!ob.isMesh) return;
+        (Array.isArray(ob.material) ? ob.material : [ob.material]).forEach(m => {
+          if (!/(Body|Skin)/i.test(m.name || '')) return;
+          if ('map' in m) { m.map = tex; m.needsUpdate = true; applied++; }
+          else if (m.uniforms && m.uniforms.map) { m.uniforms.map.value = tex; applied++; }
+        });
+      });
+      if (!applied) { tex.dispose(); throw new Error('肌のマテリアル（Body / Skin）が見つかりません'); }
+      c.skinTextureObj = tex;
+    } catch(e) {
+      URL.revokeObjectURL(url);
+      throw e;
+    }
+  }
+  async function selectSkinTexture(c, id){
+    if (!c || swapping) return;
+    try {
+      store.set('skinTextureNow:' + c.key, id);
+      await applySkinTexture(c);
+      renderCloset();
+      toast(id === 'base' ? '肌テクスチャを元に戻したよ' : '肌テクスチャを変更したよ');
+    } catch(e) {
+      console.error(e);
+      store.set('skinTextureNow:' + c.key, 'base');
+      try { await applySkinTexture(c); } catch(_){}
+      toast(e.message || '肌テクスチャを適用できなかったよ');
+      renderCloset();
+    }
+  }
   function renderCloset(){
     const c = closetFor, box = $('closetList'); box.innerHTML = ''; if (!c) return;
     $('closetTitle').textContent = 'クローゼット（' + c.name + '）';
+    const skinBox = $('closetSkinList'); skinBox.innerHTML = '';
+    const activeSkin = skinTextureNow(c);
+    const skinRow = (label, id, removable) => {
+      const r = document.createElement('div'); r.className = 'clRow';
+      const t = document.createElement('div'); t.className = 't';
+      t.textContent = (activeSkin === id ? '✨ ' : '') + label; r.appendChild(t);
+      const b = document.createElement('button'); b.type = 'button';
+      b.textContent = activeSkin === id ? '選択中' : '選ぶ'; b.disabled = activeSkin === id || swapping;
+      b.className = activeSkin === id ? '' : 'primary'; b.onclick = () => selectSkinTexture(c, id); r.appendChild(b);
+      if (removable) {
+        const del = document.createElement('button'); del.type = 'button'; del.textContent = '✕';
+        del.onclick = async () => {
+          if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = '消す？'; setTimeout(() => { delete del.dataset.armed; del.textContent = '✕'; }, 3000); return; }
+          await idb.del('skinTexture:' + c.key + ':' + id);
+          store.set('skinTextures:' + c.key, skinTextureList(c).filter(x => x.id !== id));
+          if (skinTextureNow(c) === id) await selectSkinTexture(c, 'base');
+          renderCloset();
+        };
+        r.appendChild(del);
+      }
+      skinBox.appendChild(r);
+    };
+    skinRow('元の肌テクスチャ', 'base', false);
+    skinTextureList(c).forEach(x => skinRow(x.name, x.id, true));
     const now = outfitNow(c), row = (label, sub, id, removable) => {
       const r = document.createElement('div'); r.className = 'clRow';
       const t = document.createElement('div'); t.className = 't'; t.textContent = (now === id ? '👗 ' : '') + label;
@@ -1847,6 +1927,44 @@ body.zen .poseMoveBar{display:none !important}
     if (outfitNow(c) === id){ store.set('outfitNow:' + c.key, 'base'); await wearOutfit(c, 'base'); }
     renderCloset();
   }
+  $('closetSkinImport').onclick = () => { $('closetSkinFile').value = ''; $('closetSkinFile').click(); };
+  $('closetSkinFile').onchange = async () => {
+    const c = closetFor, f = $('closetSkinFile').files[0]; if (!c || !f) return;
+    if (f.size > 30*1024*1024){ toast('テクスチャが大きすぎるみたい…（30MBまで）'); return; }
+    const sEl = document.createElement('div'); sEl.className = 'status'; sEl.textContent = '肌テクスチャを登録しています…'; document.body.appendChild(sEl);
+    try {
+      let blob;
+      if (/\.(vrm|glb)$/i.test(f.name) || f.type === 'application/octet-stream') {
+        const buf = await unpackVRM(await f.arrayBuffer());
+        const v = await parseVRM(buf.slice(0));
+        let source = null;
+        v.scene.traverse(ob => {
+          if (!ob.isMesh || source) return;
+          (Array.isArray(ob.material) ? ob.material : [ob.material]).forEach(m => {
+            if (source || !/(Body|Skin)/i.test(m.name || '')) return;
+            source = m.map || (m.uniforms && m.uniforms.map && m.uniforms.map.value) || null;
+          });
+        });
+        if (!source || !source.image) throw new Error('VRM内にBody / Skinの肌テクスチャが見つかりません');
+        const img = source.image, w = img.naturalWidth || img.videoWidth || img.width, h = img.naturalHeight || img.videoHeight || img.height;
+        if (!w || !h) throw new Error('肌テクスチャを読み取れません');
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        cv.getContext('2d').drawImage(img, 0, 0, w, h);
+        blob = await new Promise(resolve => cv.toBlob(resolve, 'image/png'));
+        try { THREE_VRM.VRMUtils.deepDispose(v.scene); } catch(e){}
+        if (!blob) throw new Error('肌テクスチャを書き出せません');
+      } else if (/^image\//.test(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name)) {
+        blob = f.slice(0, f.size, f.type || 'image/png');
+      } else throw new Error('VRM、PNG、JPG、WebPを選んでね');
+      const id = 's' + Date.now();
+      const name = f.name.replace(/\.(vrm|glb|png|jpe?g|webp)$/i, '').slice(0, 24) || '肌テクスチャ';
+      await idb.put('skinTexture:' + c.key + ':' + id, {name, blob});
+      store.set('skinTextures:' + c.key, skinTextureList(c).concat([{id, name}]));
+      await selectSkinTexture(c, id);
+      toast('「' + name + '」を肌テクスチャに登録したよ');
+    } catch(e) { console.error(e); toast(e.message || 'このファイルは読み込めなかったよ'); }
+    finally { sEl.remove(); renderCloset(); }
+  };
   $('closetImport').onclick = () => { $('closetFile').value = ''; $('closetFile').click(); };
   $('closetFile').onchange = async () => {
     const c = closetFor, f = $('closetFile').files[0]; if (!c || !f) return;
