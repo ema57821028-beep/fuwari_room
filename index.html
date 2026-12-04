@@ -419,6 +419,7 @@ body.zen .poseMoveBar{display:none !important}
     <p class="vnote" style="display:block">まず肌テクスチャを選んで、そのあと必要なら衣装を選べます。肌だけ変更してもOK。登録した素材はこのブラウザ内に保存されます。</p>
     <div class="clSec">① 肌テクスチャ</div>
     <div id="closetSkinList"></div>
+    <div id="skinFitPanel" style="margin:10px 0;padding:12px;border:1px solid rgba(255,255,255,.16);border-radius:12px;background:rgba(0,0,0,.12)"></div>
     <div class="row" style="margin-top:8px"><button class="primary" id="closetSkinImport" type="button">＋ 肌テクスチャを追加（VRM / PNG / JPG）</button></div>
     <input type="file" id="closetSkinFile" accept=".vrm,.glb,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/octet-stream" hidden>
     <div class="clSec">② 衣装（選択しなくてもOK）</div>
@@ -1783,6 +1784,7 @@ body.zen .poseMoveBar{display:none !important}
     c.group.add(v.scene); if (v.lookAt) v.lookAt.target = camera;
     c.vrm = v; c.nodes = nodes; c.tongueMeshes = findTongues(v); c.hipsRestY = nodes.hips.position.y;
     c.origTex = new Map(); c.texCache = new Map(); c.garmentVisibility = new Map();
+    try { analyzeClosetVRM(c); } catch(e) { console.warn('VRM analysis', e); }
     props.forEach(({r}) => { try { (r.target === 'world' ? c.group : (propTarget(c, r.target) || c.group)).add(r.obj); } catch(e){} });
     try { applyOutfit(c); } catch(e){}
     try { await applySkinTexture(c); } catch(e){ console.warn('skin texture', e); }
@@ -1859,7 +1861,9 @@ body.zen .poseMoveBar{display:none !important}
     walkTo(c, CLOSET.stand.x, CLOSET.stand.z, () => { c.mode = 'idle'; c.heading = Math.PI/2; openCloset(60); say('どれにしようかな〜', 1600, c); setTimeout(() => openClosetModal(c), 600); });
   }
   function openClosetModal(c){
-    closetFor = c; renderCloset(); $('closetModal').hidden = false;
+    closetFor = c;
+    try { if (!store.get(skinAnalysisKey(c), null)) analyzeClosetVRM(c); } catch(e) { console.warn('VRM analysis', e); }
+    renderCloset(); $('closetModal').hidden = false;
   }
   const skinTextureList = c => store.get('skinTextures:' + c.key, []);
   const skinTextureNow = c => store.get('skinTextureNow:' + c.key, 'base');
@@ -1880,6 +1884,7 @@ body.zen .poseMoveBar{display:none !important}
       tex.flipY = false;
       if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
       tex.needsUpdate = true;
+      applySkinFitToTexture(tex, c);
       let applied = 0;
       c.vrm.scene.traverse(ob => {
         if (!ob.isMesh) return;
@@ -1911,8 +1916,74 @@ body.zen .poseMoveBar{display:none !important}
       renderCloset();
     }
   }
+  const skinFitKey = c => 'skinFit:' + c.key + ':' + (c.skinModelSignature || 'unscanned');
+  const skinAnalysisKey = c => 'skinAnalysis:' + c.key;
+  const defaultSkinFit = () => ({offsetX:0, offsetY:0, scaleX:1, scaleY:1, rotation:0});
+  const getSkinFit = c => Object.assign(defaultSkinFit(), store.get(skinFitKey(c), {}));
+  function analyzeClosetVRM(c){
+    if (!c || !c.vrm) throw new Error('解析するVRMが見つかりません');
+    const meshes = [], targets = [];
+    c.vrm.scene.traverse(ob => {
+      if (!ob.isMesh || !ob.geometry) return;
+      const uv = ob.geometry.attributes && ob.geometry.attributes.uv;
+      const mats = (Array.isArray(ob.material) ? ob.material : [ob.material]).filter(Boolean);
+      const matNames = mats.map(m => m.name || '(名前なし)');
+      const meshName = ob.name || '(メッシュ名なし)';
+      const bodyMats = mats.filter(m => /(Body|Skin)/i.test(m.name || ''));
+      const pos = ob.geometry.attributes && ob.geometry.attributes.position;
+      const idx = ob.geometry.index;
+      const info = {mesh:meshName, materials:matNames, uvCount:uv ? uv.count : 0, vertexCount:pos ? pos.count : 0, indexCount:idx ? idx.count : 0, materialCount:mats.length};
+      meshes.push(info);
+      if (bodyMats.length && uv) targets.push({mesh:meshName, materials:bodyMats.map(m => m.name || '(名前なし)'), uvCount:uv.count});
+    });
+    const signatureSource = meshes.map(x=>[x.mesh,x.materials.join(','),x.uvCount,x.vertexCount,x.indexCount].join(':')).join('|');
+    let hash=2166136261; for(let i=0;i<signatureSource.length;i++){hash^=signatureSource.charCodeAt(i);hash=Math.imul(hash,16777619);}
+    c.skinModelSignature = (hash>>>0).toString(16);
+    const report = {at:Date.now(), signature:c.skinModelSignature, meshCount:meshes.length, uvMeshCount:meshes.filter(x=>x.uvCount>0).length, targetCount:targets.length, targets, meshes:meshes.slice(0,80)};
+    store.set(skinAnalysisKey(c), report);
+    return report;
+  }
+  function applySkinFitToTexture(tex, c){
+    const f = getSkinFit(c);
+    tex.wrapS = THREE.ClampToEdgeWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.center.set(.5,.5);
+    tex.offset.set(f.offsetX, f.offsetY);
+    tex.repeat.set(f.scaleX, f.scaleY);
+    tex.rotation = f.rotation * Math.PI / 180;
+    tex.needsUpdate = true;
+  }
+  function renderSkinFitPanel(c){
+    const panel = $('skinFitPanel'); if (!panel || !c) return;
+    const report = store.get(skinAnalysisKey(c), null), fit = getSkinFit(c);
+    panel.innerHTML = '';
+    const heading = document.createElement('div'); heading.style.cssText = 'font-weight:700;margin-bottom:6px'; heading.textContent = 'このVRMに合わせる'; panel.appendChild(heading);
+    const desc = document.createElement('div'); desc.style.cssText = 'font-size:12px;opacity:.8;line-height:1.5;margin-bottom:8px';
+    desc.textContent = report ? `解析済み：メッシュ ${report.meshCount}個／UVあり ${report.uvMeshCount}個／肌マテリアル ${report.targetCount}個` : '最初に現在のVRMを解析して、肌メッシュとUV情報を調べます。'; panel.appendChild(desc);
+    const scan = document.createElement('button'); scan.type='button'; scan.className='small'; scan.textContent='このVRMを解析'; scan.disabled=swapping;
+    scan.onclick=()=>{ try { const r=analyzeClosetVRM(c); renderSkinFitPanel(c); toast(r.targetCount ? `解析完了：肌マテリアル ${r.targetCount}個を確認` : '解析したけど、Body / Skinという名前の肌マテリアルが見つからなかったよ'); } catch(e){toast(e.message||'解析できませんでした');} };
+    panel.appendChild(scan);
+    if (report && report.targetCount){
+      const names=document.createElement('div'); names.style.cssText='font-size:11px;opacity:.75;margin:6px 0 8px';
+      names.textContent='対象：'+report.targets.slice(0,5).map(x=>x.mesh+' ['+x.materials.join(', ')+']').join(' / '); panel.appendChild(names);
+    } else if(report){
+      const warn=document.createElement('div'); warn.style.cssText='font-size:11px;color:#ffcf8a;margin:6px 0'; warn.textContent='肌マテリアルを特定できません。VRM内のマテリアル名が Body または Skin か確認してください。'; panel.appendChild(warn);
+    }
+    const controls=[['横位置','offsetX',-1,1,.01],['縦位置','offsetY',-1,1,.01],['横サイズ','scaleX',.1,2,.01],['縦サイズ','scaleY',.1,2,.01],['回転','rotation',-180,180,1]];
+    controls.forEach(([label,key,min,max,step])=>{
+      const row=document.createElement('label'); row.style.cssText='display:grid;grid-template-columns:72px 1fr 48px;gap:8px;align-items:center;margin:7px 0;font-size:12px';
+      const title=document.createElement('span'); title.textContent=label;
+      const input=document.createElement('input'); input.type='range'; input.min=min; input.max=max; input.step=step; input.value=fit[key]; input.style.width='100%';
+      const value=document.createElement('span'); value.textContent=key==='rotation'?Math.round(fit[key])+'°':Number(fit[key]).toFixed(2); value.style.textAlign='right';
+      input.oninput=()=>{ const next=getSkinFit(c); next[key]=Number(input.value); store.set(skinFitKey(c),next); value.textContent=key==='rotation'?Math.round(next[key])+'°':next[key].toFixed(2); if(c.skinTextureObj) applySkinFitToTexture(c.skinTextureObj,c); };
+      row.append(title,input,value); panel.appendChild(row);
+    });
+    const reset=document.createElement('button'); reset.type='button'; reset.className='small'; reset.textContent='調整をリセット'; reset.style.marginTop='4px';
+    reset.onclick=()=>{store.set(skinFitKey(c),defaultSkinFit());renderSkinFitPanel(c);if(c.skinTextureObj)applySkinFitToTexture(c.skinTextureObj,c);}; panel.appendChild(reset);
+    const note=document.createElement('div'); note.style.cssText='font-size:11px;opacity:.7;line-height:1.45;margin-top:8px'; note.textContent='調整値はVRMごとに保存されます。画像の部位を自動認識してUVを完全に描き替える機能ではなく、UV上の位置・倍率・回転を合わせるための調整です。'; panel.appendChild(note);
+  }
   function renderCloset(){
     const c = closetFor, box = $('closetList'); box.innerHTML = ''; if (!c) return;
+    renderSkinFitPanel(c);
     $('closetTitle').textContent = 'クローゼット（' + c.name + '）';
     const skinBox = $('closetSkinList'); skinBox.innerHTML = '';
     const activeSkin = skinTextureNow(c);
