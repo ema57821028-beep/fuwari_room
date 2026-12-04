@@ -243,6 +243,11 @@ body.posing .placeMenu{display:none}
 #voiceModal .vwho{margin:16px 0 4px;font-size:15px}
 #voiceModal .vnote{margin:4px 0;font-size:12px;color:var(--soft)}
 #voiceModal .vnote:empty{display:none}
+#voiceModal .clipSec{margin:14px 0 4px;font-size:13px;font-weight:700;color:var(--soft)}
+#voiceModal .clipRow{display:flex;align-items:center;gap:6px;padding:7px 0;border-top:1px solid var(--edge)}
+#voiceModal .clipRow .t{flex:1;min-width:0;font-size:14px;line-height:1.35}
+#voiceModal .clipRow button{flex:none;padding:6px 9px;font-size:13px;min-height:0}
+#voiceModal .clipRow.has .t::before{content:'🎵 ';}
 .hhide{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 8px;font-size:13px;font-weight:800;color:var(--chip-ink)}
 @media (prefers-reduced-motion:reduce){ .toast,button{transition:none} }
 .propMotion{position:fixed;right:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 74px + 62px);display:flex;gap:6px;z-index:22;flex-wrap:wrap;justify-content:flex-end;max-width:92vw}
@@ -398,6 +403,12 @@ body.zen .poseMoveBar{display:none !important}
     <div class="vrow"><span>高さ</span><input type="range" id="voicePitch" min="50" max="200" aria-label="声の高さ"><b id="voicePitchV"></b></div>
     <div class="vrow"><span>はやさ</span><input type="range" id="voiceRate" min="60" max="150" aria-label="話すはやさ"><b id="voiceRateV"></b></div>
     <div class="row"><button class="primary" id="voiceTest" type="button">ためしに話す</button><button id="voiceReset" type="button">この子の声を元に戻す</button></div>
+    <h3 class="vwho">作った声を使う（CoeFontなど）</h3>
+    <p class="vnote" style="display:block">CoeFontなどで作った音声ファイルをセリフに割り当てると、そのセリフは機械の読み上げのかわりにその声で話します。「コピー」でセリフを写して音声を作り、「🎵」でファイルを選んでね。</p>
+    <div class="row"><button id="clipBulk" type="button">まとめて読み込む</button><span class="vnote" id="clipCount" style="display:block;align-self:center"></span></div>
+    <input type="file" id="clipFile" accept="audio/*,.mp3,.wav,.m4a,.ogg" hidden>
+    <input type="file" id="clipFiles" accept="audio/*,.mp3,.wav,.m4a,.ogg" multiple hidden>
+    <div id="clipList"></div>
   </div>
 </div>
 <div class="modal" id="motionModal" hidden>
@@ -2571,21 +2582,102 @@ body.zen .poseMoveBar{display:none !important}
   let voiceOn = store.get('voiceOn', true), voiceVol = store.get('voiceVol', 80), jaVoices = [], speakQ = 0;
   function loadVoices(){ if (!VS) return; const all = VS.getVoices() || []; jaVoices = all.filter(v => /^ja/i.test(v.lang || '')); }
   if (VS){ loadVoices(); try { VS.addEventListener('voiceschanged', loadVoices); } catch(_){ VS.onvoiceschanged = loadVoices; } }
-  const defaultVoice = c => ({pitch: 1.15 + ((c.id*3)%5)*0.13, rate: 1.05, name: ''});
+  const defaultVoice = c => ({pitch: 1.15 + ((c.id*3)%5)*0.13, rate: 1.0 + ((c.id*2)%3)*0.06, name: ''});
   function voiceOf(c){ return Object.assign(defaultVoice(c), store.get('voice:' + c.key, {})); }
+  // Prefer natural/neural voices (Edge "Natural", Google, Apple Enhanced/Premium) over the flat default ones.
+  function voiceScore(x){ const n = x.name || ''; let s = 0;
+    if (/natural|neural|online|network/i.test(n)) s += 30; if (/premium|enhanced|拡張|siri/i.test(n)) s += 20;
+    if (/google/i.test(n)) s += 10; if (!x.localService) s += 3; return s; }
+  function rankedVoices(){ return jaVoices.slice().sort((a, b) => voiceScore(b) - voiceScore(a)); }
+  // A character with no chosen voice gets one of the best voices, a different one per character when there are several.
+  function pickVoice(c, v){ const named = jaVoices.find(x => x.name === v.name); if (named) return named;
+    const r = rankedVoices(); if (!r.length) return null; const top = r.filter(x => voiceScore(x) >= voiceScore(r[0]) - 10);
+    return top[c.id % top.length]; }
   function cleanSpeech(t){
     return String(t).replace(/[〜~]/g, 'ー').replace(/…+/g, '、').replace(/[♪♡☆★]/g, '').replace(/\p{Extended_Pictographic}/gu, '').replace(/\s+/g, ' ').trim(); }
+  // Split a line into short phrases and give each its own pitch/speed from its punctuation and the character's mood,
+  // so lines are not all read with the same flat tone.
+  function prosody(c, raw){
+    const now = (typeof clock !== 'undefined') ? clock.elapsedTime : 0;
+    const happy = c.happyUntil > now, sleepy = !!c.sleeping;
+    const whisper = /^[（(].*[）)]$/.test(String(raw).trim());
+    const parts = String(raw).replace(/[（）()]/g, '').match(/[^。！？!?…]+[。！？!?…♪〜~ー]*|[。！？!?…♪]+/g) || [String(raw)];
+    const out = [];
+    parts.forEach((p, i) => {
+      const t = cleanSpeech(p); if (!t || /^[、。！？!?\s]+$/.test(t)) return;
+      let dp = 0, dr = 0, dv = 1;
+      const excl = /[！!]/.test(p), ques = /[？?]/.test(p), trail = /…/.test(p), stretch = /[〜~]/.test(p), music = /[♪♡]/.test(p);
+      if (excl){ dp += 0.18; dr += 0.10; }
+      if (ques){ dp += 0.12; dr -= 0.03; }
+      if (trail){ dp -= 0.12; dr -= 0.15; dv *= 0.85; }
+      if (stretch){ dp += 0.05; dr -= 0.06; }
+      if (music){ dp += 0.10; }
+      if (/^(えへへ|ふふ|くすくす|あはは)/.test(t)){ dp += 0.08; dr -= 0.05; }
+      if (/^(ふぅ|すやすや|ごろーん|うーん)/.test(t)){ dp -= 0.10; dr -= 0.12; }
+      if (happy){ dp += 0.08; dr += 0.04; }
+      if (sleepy){ dp -= 0.15; dr -= 0.20; dv *= 0.5; }
+      if (whisper){ dp -= 0.05; dr -= 0.08; dv *= 0.45; }
+      if (parts.length > 1 && i === parts.length - 1 && !excl && !ques) dp -= 0.05;   // settle down at the end
+      dp += (Math.random() - 0.5) * 0.08; dr += (Math.random() - 0.5) * 0.06;         // never exactly the same twice
+      out.push({t, dp, dr, dv});
+    });
+    return out;
+  }
+  // ---- voices made elsewhere (CoeFont etc.): audio files assigned to lines, per character, kept in IndexedDB
+  const VOICE_LINES = ["やっほー！わたしの声、どうかな？", "おはよう！今日もいい日になるといいね", "こんにちは！来てくれてうれしいな", "おかえり！今日もおつかれさま", "まだ起きてるの？無理しないでね", "やっぱりいつもの服が落ち着くね", "着替えたよ！", "コインが足りないみたい…街で集めてこよう", "これかわいい！買っちゃった♪", "夜の商店街ってわくわくするね", "お出かけだ〜！", "どこに行こうかな？", "ソファがいっぱいだ〜", "星がきれい…", "夕焼け、きれいだね", "朝の光って気持ちいいね", "いい天気〜", "ごろーん", "ふかふか〜", "いいお湯〜♪", "ぽかぽか〜", "アヒルさんかわいい", "あったまる〜", "いま入ってるみたい", "さっぱりした！", "ぽっかぽか〜", "じゅんばんこね", "しゃかしゃか♪", "ピカピカ！", "いま使ってるみたい", "おまたせ〜", "ふぅ", "ただいま〜", "なにしてるの？", "あ、いたいた！", "かくれんぼはおうちでやろうよ！", "かくれんぼしよ！10かぞえてね", "みつかっちゃった〜！", "え〜、もう見つかった！", "あはは、バレた〜", "くすくす…", "ふふっ", "（しーっ…）", "この服は商店街のようふく屋さんで買えるよ", "いま着てるよ〜", "クローゼットの前まで来てね", "なに作ろうかな〜", "とんとんとん♪", "いいにおいしてきた！", "できた〜！", "おいしくできたよ", "味見してみる？", "きたよ！", "ちょっと休憩〜", "ここには窓がないみたい", "やっほー！", "今日なにしてた？", "その服かわいいね", "えへへ、ありがと", "おなかすいたね", "パン屋さん行く？", "ねえねえ、聞いて！", "なになに？", "このソファ、ふかふかだね", "ずっと座ってたい〜", "今度いっしょにお出かけしよ", "いいね、どこ行く？", "ぎゅ〜っ！", "えへへ、あったかい", "会いたかった〜！", "わたしも！", "ぎゅってしていい？", "もちろん！", "ちょっと横になろうかな", "ベッドふかふか〜", "すやすや…", "となりおいでよ〜", "いっしょに座ろ？", "うん！", "えへへ、なあに？", "呼んだ？", "今日はなにしてたの？", "このおへや、気に入ってるんだ", "いっしょにいると楽しいな", "次はどこに行く？", "わたしの番？", "もう1人呼んでね", "考え中…", "うーん、こうかな…？", "こんな感じ？", "ちょっと待ってからもう一回お願い！", "うまくわからなかった…言い方を変えてみて", "これ以上はおへやに入りきらないよ", "はじめまして！これからよろしくね", "おじゃましまーす！はじめまして！", "またいつでも呼んでね", "ふわぁ…よく寝た", "よいしょっと", "いらっしゃいませ〜って感じ？", "コインみっけ！"];
+  const clipNorm = t => String(t).normalize('NFKC').replace(/[\s♪♡☆★！!？?。．.、,…〜~ーｰ\-（）()「」『』]|\+\d+/g, '');
+  const clipCache = new Map();          // charKey -> Map(norm -> objectURL)
+  const clipLoading = new Map();
+  function loadClips(c){
+    if (clipCache.has(c.key)) return Promise.resolve(clipCache.get(c.key));
+    if (clipLoading.has(c.key)) return clipLoading.get(c.key);
+    const pr = (async () => { const m = new Map(); const idx = (await idb.get('clipidx:' + c.key)) || [];
+      for (const n of idx){ const r = await idb.get('clip:' + c.key + ':' + n); if (r && r.buf) m.set(n, URL.createObjectURL(new Blob([r.buf], {type: r.type || 'audio/mpeg'}))); }
+      clipCache.set(c.key, m); clipLoading.delete(c.key); return m; })();
+    clipLoading.set(c.key, pr); return pr;
+  }
+  async function saveClip(c, text, file){
+    const n = clipNorm(text); if (!n) return; const m = await loadClips(c);
+    await idb.put('clip:' + c.key + ':' + n, {buf: await file.arrayBuffer(), type: file.type || 'audio/mpeg', text});
+    const idx = (await idb.get('clipidx:' + c.key)) || []; if (!idx.includes(n)){ idx.push(n); await idb.put('clipidx:' + c.key, idx); }
+    if (m.has(n)) URL.revokeObjectURL(m.get(n)); m.set(n, URL.createObjectURL(file));
+  }
+  async function removeClip(c, text){
+    const n = clipNorm(text), m = await loadClips(c); await idb.del('clip:' + c.key + ':' + n);
+    const idx = ((await idb.get('clipidx:' + c.key)) || []).filter(x => x !== n); await idb.put('clipidx:' + c.key, idx);
+    if (m.has(n)){ URL.revokeObjectURL(m.get(n)); m.delete(n); }
+  }
+  const clipPlaying = new Map();        // charKey -> Audio
+  function playClip(c, url){
+    const old = clipPlaying.get(c.key); if (old){ try { old.pause(); } catch(_){} }
+    const au = new Audio(url); au.volume = Math.max(0, Math.min(1, (voiceVol/100) * (c.sleeping ? 0.4 : 1)));
+    au.onplaying = () => { c.talking = true; };
+    au.onended = au.onerror = au.onpause = () => { c.talking = false; if (clipPlaying.get(c.key) === au) clipPlaying.delete(c.key); };
+    clipPlaying.set(c.key, au); au.play().catch(() => { c.talking = false; });
+  }
+  function rememberLine(c, text){ const k = 'heard:' + c.key, h = store.get(k, []).filter(x => x !== text); h.unshift(text); store.set(k, h.slice(0, 30)); }
   function speak(c, text, force){
-    if (!VS || !c || (!voiceOn && !force) || (!force && c.place !== place)) return;
-    const t = cleanSpeech(text); if (!t) return;
+    if (!c) return;
+    if (!clipCache.has(c.key)){ loadClips(c).then(() => speak(c, text, force)); return; }
+    if (!(!voiceOn && !force) && (force || c.place === place)){
+      rememberLine(c, String(text));
+      const url = clipCache.get(c.key).get(clipNorm(text)); if (url){ playClip(c, url); return; }
+    }
+    if (!VS || (!voiceOn && !force) || (!force && c.place !== place)) return;
+    const chunks = prosody(c, text); if (!chunks.length) return;
     if (speakQ > 1){ VS.cancel(); speakQ = 0; chars.forEach(x => { x.talking = false; }); }
-    const u = new SpeechSynthesisUtterance(t), v = voiceOf(c);
-    u.lang = 'ja-JP'; u.pitch = Math.max(0, Math.min(2, v.pitch)); u.rate = Math.max(0.5, Math.min(2, v.rate));
-    u.volume = (voiceVol/100)*(c.sleeping ? 0.4 : 1);
-    const vv = jaVoices.find(x => x.name === v.name) || jaVoices[0]; if (vv) u.voice = vv;
-    u.onstart = () => { c.talking = true; };
-    u.onend = u.onerror = () => { c.talking = false; speakQ = Math.max(0, speakQ - 1); };
-    speakQ++; try { VS.speak(u); } catch(_){ speakQ--; }
+    const v = voiceOf(c), vv = pickVoice(c, v);
+    let left = chunks.length; speakQ++;
+    const done = () => { if (--left > 0) return; c.talking = false; speakQ = Math.max(0, speakQ - 1); };
+    chunks.forEach(k => {
+      const u = new SpeechSynthesisUtterance(k.t);
+      u.lang = 'ja-JP'; u.pitch = Math.max(0, Math.min(2, v.pitch + k.dp)); u.rate = Math.max(0.5, Math.min(2, v.rate * (1 + k.dr)));
+      u.volume = Math.max(0, Math.min(1, (voiceVol/100) * k.dv));
+      if (vv) u.voice = vv;
+      u.onstart = () => { c.talking = true; };
+      u.onend = u.onerror = done;
+      try { VS.speak(u); } catch(_){ done(); }
+    });
   }
   // phones only allow speech after the first tap on the page
   let voiceUnlocked = false;
@@ -2598,14 +2690,40 @@ body.zen .poseMoveBar{display:none !important}
     $('voiceWho').textContent = c ? c.name + ' の声' : 'キャラを選んでね';
     const vs = $('voiceSel'); vs.innerHTML = '';
     const auto = document.createElement('option'); auto.value = ''; auto.textContent = 'おまかせ'; vs.appendChild(auto);
-    jaVoices.forEach(x => { const o = document.createElement('option'); o.value = x.name; o.textContent = x.name; vs.appendChild(o); });
+    rankedVoices().forEach(x => { const o = document.createElement('option'); o.value = x.name; o.textContent = x.name; vs.appendChild(o); });
     if (v){ vs.value = jaVoices.some(x => x.name === v.name) ? v.name : '';
       $('voicePitch').value = Math.round(v.pitch*100); $('voicePitchV').textContent = v.pitch.toFixed(2);
       $('voiceRate').value = Math.round(v.rate*100); $('voiceRateV').textContent = v.rate.toFixed(2) + '倍'; }
     ['voiceSel','voicePitch','voiceRate','voiceTest','voiceReset'].forEach(id => { $(id).disabled = !c || !VS; });
   }
+  let clipTarget = null;
+  async function renderClipUI(){
+    const box = $('clipList'), c = sel; box.innerHTML = ''; $('clipBulk').disabled = !c;
+    if (!c){ $('clipCount').textContent = ''; return; }
+    const m = await loadClips(c); if (sel !== c) return;
+    $('clipCount').textContent = m.size ? m.size + 'セリフ 設定ずみ' : '';
+    const heard = store.get('heard:' + c.key, []).filter(t => !VOICE_LINES.some(x => clipNorm(x) === clipNorm(t)));
+    const section = (title, list) => { if (!list.length) return; const h = document.createElement('div'); h.className = 'clipSec'; h.textContent = title; box.appendChild(h);
+      list.forEach(t => { const has = m.has(clipNorm(t)), r = document.createElement('div'); r.className = 'clipRow' + (has ? ' has' : '');
+        const tx = document.createElement('span'); tx.className = 't'; tx.textContent = t; r.appendChild(tx);
+        const btn = (label, fn, aria) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (aria) b.setAttribute('aria-label', aria); b.onclick = fn; r.appendChild(b); };
+        btn('コピー', async () => { try { await navigator.clipboard.writeText(t); toast('セリフをコピーしたよ'); } catch(_){ toast('コピーできなかったよ'); } });
+        if (has){ btn('▶', () => playClip(c, m.get(clipNorm(t))), '再生'); btn('✕', async () => { await removeClip(c, t); renderClipUI(); }, '割り当てを外す'); }
+        else btn('🎵', () => { clipTarget = {c, t}; $('clipFile').value = ''; $('clipFile').click(); }, '音声ファイルを選ぶ');
+        box.appendChild(r); }); };
+    section('最近話したセリフ', heard.slice(0, 12));
+    section('セリフ一覧', VOICE_LINES);
+  }
+  $('clipFile').onchange = async () => { const f = $('clipFile').files[0], g = clipTarget; clipTarget = null; if (!f || !g) return;
+    await saveClip(g.c, g.t, f); toast('声を割り当てたよ'); renderClipUI(); playClip(g.c, clipCache.get(g.c.key).get(clipNorm(g.t))); };
+  // bulk: a file whose name is the line itself (e.g. "えへへ、なあに？.mp3") goes to that line
+  $('clipBulk').onclick = () => { $('clipFiles').value = ''; $('clipFiles').click(); };
+  $('clipFiles').onchange = async () => { const c = sel; if (!c) return; const fs = [...$('clipFiles').files];
+    const pool = VOICE_LINES.concat(store.get('heard:' + c.key, [])); let ok = 0;
+    for (const f of fs){ const n = clipNorm(f.name.replace(/\.[^.]+$/, '')); const t = pool.find(x => clipNorm(x) === n); if (t){ await saveClip(c, t, f); ok++; } }
+    toast(ok + '/' + fs.length + ' 個を割り当てたよ' + (ok < fs.length ? '（ファイル名がセリフと同じものだけ）' : '')); renderClipUI(); };
   function saveVoice(patch){ const c = sel; if (!c) return; store.set('voice:' + c.key, Object.assign(store.get('voice:' + c.key, {}), patch)); renderVoiceUI(); }
-  $('voiceBtn').onclick = () => { loadVoices(); renderVoiceUI(); $('voiceModal').hidden = false; };
+  $('voiceBtn').onclick = () => { loadVoices(); renderVoiceUI(); renderClipUI(); $('voiceModal').hidden = false; };
   $('voiceOn').onchange = () => { voiceOn = $('voiceOn').checked; store.set('voiceOn', voiceOn); if (!voiceOn && VS){ VS.cancel(); speakQ = 0; chars.forEach(x => { x.talking = false; }); } };
   $('voiceVol').oninput = () => { voiceVol = +$('voiceVol').value; store.set('voiceVol', voiceVol); $('voiceVolV').textContent = voiceVol + '%'; };
   $('voiceSel').onchange = () => saveVoice({name: $('voiceSel').value});
