@@ -1783,7 +1783,7 @@ body.zen .poseMoveBar{display:none !important}
     const old = c.vrm; c.group.remove(old.scene); try { THREE_VRM.VRMUtils.deepDispose(old.scene); } catch(e){}
     c.group.add(v.scene); if (v.lookAt) v.lookAt.target = camera;
     c.vrm = v; c.nodes = nodes; c.tongueMeshes = findTongues(v); c.hipsRestY = nodes.hips.position.y;
-    c.origTex = new Map(); c.texCache = new Map(); c.garmentVisibility = new Map(); c.skinTexs = []; c.skinTexByMat = new Map();
+    c.origTex = new Map(); c.texCache = new Map(); c.garmentVisibility = new Map(); c.skinTexs = []; c.skinTexByMat = new Map(); c.clothesOff = false; c.solidCache = new Map();
     try { analyzeClosetVRM(c); } catch(e) { console.warn('VRM analysis', e); }
     props.forEach(({r}) => { try { (r.target === 'world' ? c.group : (propTarget(c, r.target) || c.group)).add(r.obj); } catch(e){} });
     try { applyOutfit(c); } catch(e){}
@@ -1810,6 +1810,295 @@ body.zen .poseMoveBar{display:none !important}
     });
     return changed;
   }
+  // ---------- body patch: fill the body holes left by "delete body mesh hidden under clothes" exports ----------
+  // A donor body (a registered base-body VRM, or the built-in model) is retargeted onto this character's skeleton:
+  // every donor vertex keeps its offset from the bones it follows, rotated / scaled to this character's proportions.
+  // Only donor triangles where this character has no skin nearby are kept (plus a small overlap that is tucked
+  // slightly under the existing skin), and the patch shares the character's own skin material, so imported
+  // skin textures apply to it too.
+  let bodyDonorCache = null;
+  const bodyPatchOn = c => store.get('bodyPatchOn:' + c.key, true);
+  const PATCH_SKIP = /head|jaw|eye|hand|thumb|index|middle|ring|little|foot|toes/i;
+  async function bodyDonorVRM(){
+    const rec = await idb.get('bodyDonor');
+    const key = rec && rec.buf ? (rec.id || 'custom') : 'builtin';
+    if (bodyDonorCache && bodyDonorCache.key === key) return bodyDonorCache;
+    const raw = rec && rec.buf ? rec.buf.slice(0) : await decode();
+    const v = await parseVRM(await unpackVRM(raw));
+    v.scene.updateMatrixWorld(true);
+    if (bodyDonorCache){ try { THREE_VRM.VRMUtils.deepDispose(bodyDonorCache.vrm.scene); } catch(e){} }
+    bodyDonorCache = {key, name: rec && rec.buf ? rec.name : '内蔵モデル', vrm:v};
+    return bodyDonorCache;
+  }
+  const isSkinMat = m => !!m && /(Body|Skin)/i.test(m.name || '') && !/Outline/i.test(m.name || '');
+  const isBodySkinMat = m => isSkinMat(m) && !/(Face|Head|Hair|Eye|Ear)/i.test(m.name || '');
+  // triangle-corner indices of the mesh that use its first (non-outline) material
+  function mainTriIndices(ob){
+    const g = ob.geometry, idx = g.index, total = idx ? idx.count : g.attributes.position.count, out = [];
+    let ranges = [[0, total]];
+    if (Array.isArray(ob.material) && g.groups && g.groups.length) ranges = g.groups.filter(gr => gr.materialIndex === 0).map(gr => [gr.start, Math.min(total, gr.start + gr.count)]);
+    ranges.forEach(([s, e]) => { for (let i = s; i + 3 <= e; i += 3) out.push(idx ? idx.getX(i) : i, idx ? idx.getX(i+1) : i+1, idx ? idx.getX(i+2) : i+2); });
+    return out;
+  }
+  function bodySkinMesh(vrm){
+    let best = null, bestN = 0;
+    vrm.scene.traverse(ob => {
+      if (!ob.isSkinnedMesh || ob.userData.bodyPatch || !ob.geometry || !ob.geometry.attributes.uv || !ob.geometry.attributes.skinIndex) return;
+      const m0 = Array.isArray(ob.material) ? ob.material[0] : ob.material;
+      if (!isBodySkinMat(m0)) return;
+      const n = mainTriIndices(ob).length; if (n > bestN){ best = ob; bestN = n; }
+    });
+    return best;
+  }
+  function pointHash(cell){
+    const m = new Map(), key = (x, y, z) => x + ',' + y + ',' + z;
+    return {
+      add(x, y, z){ const k = key(Math.floor(x/cell), Math.floor(y/cell), Math.floor(z/cell)); let a = m.get(k); if (!a) m.set(k, a = []); a.push(x, y, z); },
+      near(x, y, z, r){
+        const cx = Math.floor(x/cell), cy = Math.floor(y/cell), cz = Math.floor(z/cell), r2 = r*r;
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++){
+          const a = m.get(key(cx+dx, cy+dy, cz+dz)); if (!a) continue;
+          for (let i = 0; i < a.length; i += 3){ const ex = a[i]-x, ey = a[i+1]-y, ez = a[i+2]-z; if (ex*ex + ey*ey + ez*ez < r2) return true; }
+        }
+        return false;
+      }
+    };
+  }
+  function removeBodyPatch(c){
+    if (!c || !c.vrm) return;
+    const old = []; c.vrm.scene.traverse(ob => { if (ob.userData.bodyPatch) old.push(ob); });
+    old.forEach(ob => { if (ob.parent) ob.parent.remove(ob); ob.geometry.dispose(); });
+  }
+  // r147 BufferAttribute has no getComponent; also undo normalized integer storage
+  function attrComp(a, i, j){
+    const v = j === 0 ? a.getX(i) : j === 1 ? a.getY(i) : j === 2 ? a.getZ(i) : a.getW(i);
+    if (!a.normalized) return v;
+    const A = a.array; return A instanceof Uint8Array ? v/255 : A instanceof Uint16Array ? v/65535 : A instanceof Int8Array ? Math.max(-1, v/127) : A instanceof Int16Array ? Math.max(-1, v/32767) : v;
+  }
+  function buildBodyPatch(c, dv){
+    const tMesh = bodySkinMesh(c.vrm), dMesh = bodySkinMesh(dv);
+    if (!tMesh) throw new Error('このVRMの体の肌メッシュが見つかりません');
+    if (!dMesh) throw new Error('素体VRMに体の肌メッシュが見つかりません');
+    const THR = .022, SHRINK = .0025;
+    const v3 = () => new THREE.Vector3(), m4 = () => new THREE.Matrix4();
+    // --- this character's skin surface, in its bind (rest) frame ---
+    const tBindInv = new THREE.Matrix4().copy(tMesh.bindMatrix).invert();   // (bindMatrixInverse follows the moving character in 'attached' mode)
+    const hash = pointHash(THR), p = v3(), q = v3(), r = v3();
+    c.vrm.scene.traverse(ob => {
+      if (!ob.isSkinnedMesh || ob.userData.bodyPatch) return;
+      const m0 = Array.isArray(ob.material) ? ob.material[0] : ob.material; if (!isSkinMat(m0)) return;
+      const pos = ob.geometry.attributes.position, tri = mainTriIndices(ob), M = m4().multiplyMatrices(tBindInv, ob.bindMatrix);
+      const get = (i, out) => out.fromBufferAttribute(pos, i).applyMatrix4(M);
+      for (let i = 0; i < tri.length; i += 3){
+        get(tri[i], p); get(tri[i+1], q); get(tri[i+2], r);
+        hash.add(p.x, p.y, p.z);
+        hash.add((p.x+q.x)/2, (p.y+q.y)/2, (p.z+q.z)/2); hash.add((q.x+r.x)/2, (q.y+r.y)/2, (q.z+r.z)/2); hash.add((r.x+p.x)/2, (r.y+p.y)/2, (r.z+p.z)/2);
+        hash.add((p.x+q.x+r.x)/3, (p.y+q.y+r.y)/3, (p.z+q.z+r.z)/3);
+      }
+    });
+    // --- bone correspondence ---
+    // (three-vrm prunes each mesh's skeleton to the bones it uses, so rest data is gathered from every skinned mesh)
+    const tRest = new Map();   // target bone node -> rest position in the bind frame
+    c.vrm.scene.traverse(ob => {
+      if (!ob.isSkinnedMesh || ob.userData.bodyPatch || !ob.skeleton) return;
+      ob.skeleton.bones.forEach((bn, i) => { if (!tRest.has(bn) && ob.skeleton.boneInverses[i]) tRest.set(bn, {inv:ob.skeleton.boneInverses[i].clone(), pos:v3().setFromMatrixPosition(m4().copy(ob.skeleton.boneInverses[i]).invert())}); });
+    });
+    const tByName = new Map(); tRest.forEach((_, bn) => { if (!tByName.has(bn.name)) tByName.set(bn.name, bn); });
+    const tUp = bn => { for (let o = bn; o; o = o.parent) if (tRest.has(o)) return o; return null; };
+    const tHuman = n => { const t = c.vrm.humanoid.getRawBoneNode(n); return t ? tUp(t) : null; };
+    const dHuman = new Map(); BONES.forEach(n => { const d = dv.humanoid.getRawBoneNode(n); if (d) dHuman.set(d, n); });
+    const dToBind = m4().multiplyMatrices(dMesh.bindMatrix, m4().copy(dMesh.matrixWorld).invert());   // donor current world -> donor bind frame
+    const dNodePos = o => v3().setFromMatrixPosition(o.matrixWorld).applyMatrix4(dToBind);
+    const tHips = tHuman('hips') || [...tRest.keys()][0];
+    if (!tHips) throw new Error('このVRMの骨格を読み取れません');
+    const pBones = [], pIdx = new Map();
+    const useBone = bn => { if (!pIdx.has(bn)){ pIdx.set(bn, pBones.length); pBones.push(bn); } return pIdx.get(bn); };
+    const dB = dMesh.skeleton.bones;
+    const map = dB.map(b => {
+      let human = null;
+      for (let o = b; o; o = o.parent) if (dHuman.has(o)){ human = dHuman.get(o); break; }
+      for (let o = b; o; o = o.parent){
+        let t = tByName.get(o.name) || null;
+        if (!t && dHuman.has(o)){ const raw = c.vrm.humanoid.getRawBoneNode(dHuman.get(o)); if (raw && tRest.has(raw)) t = raw; }
+        if (t) return {k:useBone(t), tp:tRest.get(t).pos, dp:dNodePos(o), human};
+      }
+      const dh = dv.humanoid.getRawBoneNode('hips');
+      return {k:useBone(tHips), tp:tRest.get(tHips).pos, dp:dh ? dNodePos(dh) : v3(), human};
+    });
+    // --- facing and proportions ---
+    const dPosH = n => { const o = dv.humanoid.getRawBoneNode(n); return o ? dNodePos(o) : null; };
+    const tPosH = n => { const t = tHuman(n); return t ? tRest.get(t).pos : null; };
+    const rot = new THREE.Quaternion(); let scale = 1;
+    const dl = dPosH('leftUpperLeg'), dr = dPosH('rightUpperLeg'), tl = tPosH('leftUpperLeg'), tr = tPosH('rightUpperLeg');
+    if (dl && dr && tl && tr){
+      const a = v3().subVectors(dl, dr).setY(0).normalize(), b = v3().subVectors(tl, tr).setY(0).normalize();
+      if (a.lengthSq() > 0 && b.lengthSq() > 0){ if (a.dot(b) < -.999) rot.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI); else rot.setFromUnitVectors(a, b); }
+    }
+    const dh = dPosH('hips'), dn = dPosH('neck') || dPosH('head'), th = tPosH('hips'), tn = tPosH('neck') || tPosH('head');
+    if (dh && dn && th && tn){ const s = th.distanceTo(tn)/Math.max(1e-6, dh.distanceTo(dn)); if (s > .3 && s < 3) scale = s; }
+    // --- retarget every donor vertex ---
+    const g = dMesh.geometry, pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    const n = pos.count, P = new Float32Array(n*3), N = new Float32Array(n*3), SI = new Uint16Array(n*4), SW = new Float32Array(n*4), skip = new Uint8Array(n);
+    const dBind = dMesh.bindMatrix, dBindN = new THREE.Matrix3().getNormalMatrix(dBind), tBindInvN = new THREE.Matrix3().getNormalMatrix(tBindInv);
+    const w = v3(), acc = v3(), off = v3(), nn = v3();
+    for (let i = 0; i < n; i++){
+      w.fromBufferAttribute(pos, i).applyMatrix4(dBind); acc.set(0, 0, 0);
+      let wsum = 0, domW = -1, dom = null;
+      for (let j = 0; j < 4; j++){
+        const wt = attrComp(sw, i, j); if (wt <= 0) continue;
+        const mp = map[si.normalized ? 0 : attrComp(si, i, j)] || map[0];
+        off.subVectors(w, mp.dp).multiplyScalar(scale).applyQuaternion(rot).add(mp.tp);
+        acc.addScaledVector(off, wt); wsum += wt; SI[i*4+j] = mp.k; SW[i*4+j] = wt;
+        if (wt > domW){ domW = wt; dom = mp; }
+      }
+      if (wsum > 0) acc.multiplyScalar(1/wsum);
+      if (nor){ nn.fromBufferAttribute(nor, i).applyMatrix3(dBindN).applyQuaternion(rot).normalize(); acc.addScaledVector(nn, -SHRINK); nn.applyMatrix3(tBindInvN).normalize(); N[i*3] = nn.x; N[i*3+1] = nn.y; N[i*3+2] = nn.z; }
+      acc.applyMatrix4(tBindInv); P[i*3] = acc.x; P[i*3+1] = acc.y; P[i*3+2] = acc.z;
+      if (dom && dom.human && PATCH_SKIP.test(dom.human)) skip[i] = 1;
+    }
+    // --- keep the donor triangles that cover holes ---
+    const tri = mainTriIndices(dMesh), nt = tri.length/3, keep = new Uint8Array(nt);
+    const far = (x, y, z) => !hash.near(x, y, z, THR);
+    for (let t = 0; t < nt; t++){
+      const a = tri[t*3], b = tri[t*3+1], cc = tri[t*3+2];
+      if (skip[a] && skip[b] && skip[cc]) continue;
+      let f = 0;
+      if (far(P[a*3], P[a*3+1], P[a*3+2])) f++;
+      if (far(P[b*3], P[b*3+1], P[b*3+2])) f++;
+      if (far(P[cc*3], P[cc*3+1], P[cc*3+2])) f++;
+      if (far((P[a*3]+P[b*3]+P[cc*3])/3, (P[a*3+1]+P[b*3+1]+P[cc*3+1])/3, (P[a*3+2]+P[b*3+2]+P[cc*3+2])/3)) f++;
+      if (f >= 3) keep[t] = 1;
+    }
+    let kept = 0; for (let t = 0; t < nt; t++) kept += keep[t];
+    if (kept < 8) return null;   // nothing missing
+    // grow the patch a few rings so it tucks under the edge of the hole
+    const posKey = i => Math.round(P[i*3]*2000) + ',' + Math.round(P[i*3+1]*2000) + ',' + Math.round(P[i*3+2]*2000);   // welds UV-seam duplicates
+    const vkey = new Array(n); for (let i = 0; i < n; i++) vkey[i] = posKey(i);
+    for (let ring = 0; ring < 3; ring++){
+      const mark = new Set();
+      for (let t = 0; t < nt; t++) if (keep[t]) for (let j = 0; j < 3; j++) mark.add(vkey[tri[t*3+j]]);
+      for (let t = 0; t < nt; t++) if (!keep[t]){
+        const a = tri[t*3], b = tri[t*3+1], cc = tri[t*3+2];
+        if (skip[a] && skip[b] && skip[cc]) continue;
+        if (mark.has(vkey[a]) || mark.has(vkey[b]) || mark.has(vkey[cc])) keep[t] = 2;
+      }
+      for (let t = 0; t < nt; t++) if (keep[t] === 2) keep[t] = 1;
+    }
+    // --- compact into a new geometry ---
+    const remap = new Int32Array(n).fill(-1), idxOut = []; let nv = 0;
+    for (let t = 0; t < nt; t++) if (keep[t]) for (let j = 0; j < 3; j++){ const v = tri[t*3+j]; if (remap[v] < 0) remap[v] = nv++; idxOut.push(remap[v]); }
+    const oP = new Float32Array(nv*3), oN = new Float32Array(nv*3), oU = new Float32Array(nv*2), oSI = new Uint16Array(nv*4), oSW = new Float32Array(nv*4);
+    for (let v = 0; v < n; v++){ const o = remap[v]; if (o < 0) continue;
+      oP.set(P.subarray(v*3, v*3+3), o*3); oN.set(N.subarray(v*3, v*3+3), o*3);
+      oU[o*2] = attrComp(uv, v, 0); oU[o*2+1] = attrComp(uv, v, 1); oSI.set(SI.subarray(v*4, v*4+4), o*4); oSW.set(SW.subarray(v*4, v*4+4), o*4); }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(oP, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(oN, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(oU, 2));
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(oSI, 4));
+    geo.setAttribute('skinWeight', new THREE.BufferAttribute(oSW, 4));
+    geo.setIndex(nv > 65535 ? new THREE.Uint32BufferAttribute(idxOut, 1) : new THREE.Uint16BufferAttribute(idxOut, 1));
+    if (Array.isArray(tMesh.material)) tMesh.material.forEach((_, i) => geo.addGroup(0, idxOut.length, i));   // main + outline, like the original
+    geo.computeBoundingSphere();
+    const patch = new THREE.SkinnedMesh(geo, tMesh.material);
+    patch.name = 'BodyPatch'; patch.userData.bodyPatch = true; patch.frustumCulled = false;
+    patch.castShadow = tMesh.castShadow; patch.receiveShadow = tMesh.receiveShadow; patch.layers.mask = tMesh.layers.mask; patch.renderOrder = tMesh.renderOrder;
+    patch.position.copy(tMesh.position); patch.quaternion.copy(tMesh.quaternion); patch.scale.copy(tMesh.scale);
+    tMesh.parent.add(patch);
+    patch.bindMode = tMesh.bindMode; patch.bind(new THREE.Skeleton(pBones, pBones.map(bn => tRest.get(bn).inv)), tMesh.bindMatrix);
+    return {patch, tris: idxOut.length/3};
+  }
+  // ---------- opaque skin: VRoid makes the body texture transparent where clothes cover it (alpha cutout) ----------
+  // When the clothes come off, transparent texels are filled with the surrounding skin colour (push-pull fill) and made opaque.
+  function fillTransparent(img){
+    let [w, h] = imgSize(img); if (!w || !h) return null;
+    const k = Math.min(1, 2048/Math.max(w, h)); w = Math.max(1, Math.round(w*k)); h = Math.max(1, Math.round(h*k));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d', {willReadFrequently:true}); g.drawImage(img, 0, 0, w, h);
+    const id = g.getImageData(0, 0, w, h), d = id.data, n = w*h;
+    let holes = 0; for (let i = 0; i < n; i++) if (d[i*4+3] < 128) holes++;
+    if (holes < n*.002) return null;   // already opaque enough
+    // pyramid of weighted colour sums
+    const lv = []; let cw = w, ch = h;
+    const R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n), W = new Float32Array(n);
+    // typical skin colour = per-channel median of the opaque texels; texels far from it (underwear, ink, lines) barely count
+    const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)]; let nOk = 0;
+    for (let i = 0; i < n; i++) if (d[i*4+3] >= 128){ hist[0][d[i*4]]++; hist[1][d[i*4+1]]++; hist[2][d[i*4+2]]++; nOk++; }
+    const med = hist.map(hh => { let acc = 0; for (let v = 0; v < 256; v++){ acc += hh[v]; if (acc >= nOk/2) return v; } return 200; });
+    for (let i = 0; i < n; i++){
+      let ok = d[i*4+3] >= 128 ? 1 : 0;
+      if (ok){ const dist = Math.max(Math.abs(d[i*4]-med[0]), Math.abs(d[i*4+1]-med[1]), Math.abs(d[i*4+2]-med[2])); ok = dist < 35 ? 1 : dist < 90 ? (90-dist)/55 : .01; }
+      W[i] = ok; R[i] = d[i*4]*ok; G[i] = d[i*4+1]*ok; B[i] = d[i*4+2]*ok;
+    }
+    lv.push({w:cw, h:ch, R, G, B, W});
+    while (cw > 1 || ch > 1){
+      const nw = Math.max(1, cw >> 1), nh = Math.max(1, ch >> 1), p = lv[lv.length-1];
+      const r = new Float32Array(nw*nh), gg = new Float32Array(nw*nh), b = new Float32Array(nw*nh), ww = new Float32Array(nw*nh);
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++){ const s = y*cw+x, t = Math.min(nh-1, y >> 1)*nw + Math.min(nw-1, x >> 1); r[t] += p.R[s]; gg[t] += p.G[s]; b[t] += p.B[s]; ww[t] += p.W[s]; }
+      cw = nw; ch = nh; lv.push({w:cw, h:ch, R:r, G:gg, B:b, W:ww});
+    }
+    // fill from coarse to fine: empty cells take the parent's average
+    for (let L = lv.length - 2; L >= 0; L--){
+      const c = lv[L], p = lv[L+1];
+      for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++){
+        const s = y*c.w+x; if (c.W[s] >= .5) continue;
+        const t = Math.min(p.h-1, y >> 1)*p.w + Math.min(p.w-1, x >> 1), pw = p.W[t] || 1;
+        const a = c.W[s]*2, keep = Math.min(1, a);   // blend weak own colour with the parent's average
+        const cr = c.W[s] > 0 ? c.R[s]/c.W[s] : 0, cg = c.W[s] > 0 ? c.G[s]/c.W[s] : 0, cb = c.W[s] > 0 ? c.B[s]/c.W[s] : 0;
+        c.R[s] = cr*keep + p.R[t]/pw*(1-keep); c.G[s] = cg*keep + p.G[t]/pw*(1-keep); c.B[s] = cb*keep + p.B[t]/pw*(1-keep); c.W[s] = 1;
+      }
+    }
+    const L0 = lv[0], filled = new Uint8Array(n);
+    for (let i = 0; i < n; i++){ if (d[i*4+3] >= 128){ d[i*4+3] = 255; continue; } const ww = L0.W[i] || 1; d[i*4] = L0.R[i]/ww; d[i*4+1] = L0.G[i]/ww; d[i*4+2] = L0.B[i]/ww; d[i*4+3] = 255; filled[i] = 1; }
+    // soften the blocky fill (only inside the filled area)
+    for (let pass = 0; pass < 4; pass++){
+      const src = new Uint8ClampedArray(d);
+      for (let y = 1; y < h-1; y++) for (let x = 1; x < w-1; x++){ const i = y*w+x; if (!filled[i]) continue;
+        for (let c = 0; c < 3; c++) d[i*4+c] = (src[i*4+c]*2 + src[(i-1)*4+c] + src[(i+1)*4+c] + src[(i-w)*4+c] + src[(i+w)*4+c])/6; }
+    }
+    g.putImageData(id, 0, 0);
+    return cv;
+  }
+  function solidifySkin(c){
+    if (!c || !c.vrm) return 0;
+    if (!c.solidCache) c.solidCache = new Map();
+    let changed = 0;
+    skinTargets(c).forEach(t => {
+      if (!isBodySkinMat(t.mat)) return;
+      t.mats.forEach(m => {
+        const cur = matMap(m); if (!cur || !cur.image || cur.userData.solidOf) return;
+        if (!c.solidCache.has(cur)){
+          let cv = null; try { cv = fillTransparent(cur.image); } catch(e){ console.warn('skin fill', e); }
+          let st = null;
+          if (cv){ st = new THREE.CanvasTexture(cv); st.flipY = cur.flipY; st.encoding = cur.encoding; st.wrapS = cur.wrapS; st.wrapT = cur.wrapT; st.magFilter = cur.magFilter; st.minFilter = cur.minFilter;
+            st.center.copy(cur.center); st.offset.copy(cur.offset); st.repeat.copy(cur.repeat); st.rotation = cur.rotation; st.userData.solidOf = cur; st.needsUpdate = true; }
+          c.solidCache.set(cur, st);
+        }
+        const st = c.solidCache.get(cur); if (!st) return;
+        setMatMap(m, st);
+        if ('shadeMultiplyTexture' in m && m.shadeMultiplyTexture === cur) m.shadeMultiplyTexture = st;
+        m.userData.solidFrom = cur; changed++;
+      });
+    });
+    return changed;
+  }
+  function unsolidifySkin(c){
+    if (!c || !c.vrm) return;
+    skinTargets(c).forEach(t => t.mats.forEach(m => { const src = m.userData.solidFrom; if (!src) return; const cur = matMap(m);
+      if (cur && cur.userData.solidOf === src){ setMatMap(m, src); if ('shadeMultiplyTexture' in m && m.shadeMultiplyTexture === cur) m.shadeMultiplyTexture = src; }
+      delete m.userData.solidFrom; }));
+  }
+  // called after the clothes are hidden
+  async function ensureBodyPatch(c){
+    if (!c || !c.vrm) return null;
+    removeBodyPatch(c); unsolidifySkin(c);
+    c.clothesOff = true;
+    if (!bodyPatchOn(c)) return null;
+    const filled = solidifySkin(c);                 // transparent skin under the clothes
+    const donor = await bodyDonorVRM();
+    const patch = buildBodyPatch(c, donor.vrm);     // body polygons deleted under the clothes
+    return (filled || patch) ? {filled, patch} : null;
+  }
   async function wearNoOutfit(c){
     if (swapping || !c) return;
     swapping = true; renderCloset();
@@ -1827,7 +2116,10 @@ body.zen .poseMoveBar{display:none !important}
         store.set('outfitNow:' + c.key, 'base');
         say('このVRMは衣装と身体が一体になっていて、衣装だけ外せないみたい', 2800, c);
       } else {
-        say('衣装を外したよ', 2000, c);
+        sEl.textContent = '服の下の体を確認しています…';
+        let patched = null;
+        try { patched = await ensureBodyPatch(c); } catch(e){ console.warn('body patch', e); toast(e.message || '胴体を補えなかったよ'); }
+        say(patched ? '衣装を外したよ（欠けていた体を補ったよ）' : '衣装を外したよ', 2200, c);
       }
     } catch(e) {
       console.error(e); say('衣装を外せなかったみたい', 2200, c);
@@ -1843,6 +2135,7 @@ body.zen .poseMoveBar{display:none !important}
       await swapModel(c, buf.slice(0));
       const count = setClothingVisible(c, false);
       if (!count) store.set('outfitNow:' + c.key, 'base');
+      else { try { await ensureBodyPatch(c); } catch(e){ console.warn('body patch', e); } }
       return;
     }
     const rec = await idb.get('outfit:' + c.key + ':' + id); if (!rec || !rec.buf){ store.set('outfitNow:' + c.key, 'base'); return; }
@@ -2116,10 +2409,12 @@ body.zen .poseMoveBar{display:none !important}
   }
   async function applySkinTexture(c, opts = {}){
     if (!c || !c.vrm) return null;
+    unsolidifySkin(c);
     const id = skinTextureNow(c), targets = skinTargets(c);
     targets.forEach(t => t.mats.forEach(m => rememberSkinOrig(c, m)));
     clearSkinOverride(c, targets);
-    if (id === 'base'){ try { applyOutfit(c); } catch(e){} return null; }
+    const resolid = () => { if (c.clothesOff && bodyPatchOn(c)) solidifySkin(c); };
+    if (id === 'base'){ try { applyOutfit(c); } catch(e){} resolid(); return null; }
     const rec = await idb.get('skinTexture:' + c.key + ':' + id);
     if (!rec || (!rec.blob && !(rec.parts && rec.parts.length))){ store.set('skinTextureNow:' + c.key, 'base'); try { applyOutfit(c); } catch(e){} return null; }
     if (!targets.length) throw new Error('肌のマテリアル（Body / Skin）が見つかりません');
@@ -2135,6 +2430,7 @@ body.zen .poseMoveBar{display:none !important}
       finally { sEl.remove(); }
     }
     if (!applySkinPlan(c, targets, parts, plan)) throw new Error('このVRMに合う肌マテリアルが見つかりませんでした');
+    resolid();
     return plan;
   }
   const fitPercent = plan => { if (!plan) return null; const v = Object.values(plan.mats).filter(m => m.use).map(m => m.score); return v.length ? Math.round(Math.max(0, Math.min(1, Math.max(...v)))*100) : 0; };
@@ -2158,7 +2454,7 @@ body.zen .poseMoveBar{display:none !important}
     if (!c || !c.vrm) throw new Error('解析するVRMが見つかりません');
     const meshes = [], targets = [];
     c.vrm.scene.traverse(ob => {
-      if (!ob.isMesh || !ob.geometry) return;
+      if (!ob.isMesh || !ob.geometry || ob.userData.bodyPatch) return;
       const uv = ob.geometry.attributes && ob.geometry.attributes.uv;
       const mats = (Array.isArray(ob.material) ? ob.material : [ob.material]).filter(Boolean);
       const matNames = mats.map(m => m.name || '(名前なし)');
@@ -2219,7 +2515,7 @@ body.zen .poseMoveBar{display:none !important}
         const value = el('span', 'text-align:right', fmt(r.p[key]));
         input.oninput = () => {
           const p = store.get(autoFitKey(c, id), plan), m = p.mats[c.skinFitSel]; m.p[key] = Number(input.value); m.auto = false; store.set(autoFitKey(c, id), p);
-          value.textContent = fmt(m.p[key]); const tex = c.skinTexByMat && c.skinTexByMat.get(c.skinFitSel); if (tex) setTexFit(tex, m.p);
+          value.textContent = fmt(m.p[key]); const tex = c.skinTexByMat && c.skinTexByMat.get(c.skinFitSel); if (tex){ setTexFit(tex, m.p); const st = c.solidCache && c.solidCache.get(tex); if (st) setTexFit(st, m.p); }
         };
         row.append(el('span', '', label), input, value); panel.appendChild(row);
       });
@@ -2229,7 +2525,7 @@ body.zen .poseMoveBar{display:none !important}
     refit.onclick = async () => { refit.disabled = true; try { analyzeClosetVRM(c); store.set(autoFitKey(c, id), null); await selectSkinTexture(c, id, {refit:true}); } finally { renderSkinFitPanel(c); } };
     const plain = document.createElement('button'); plain.type = 'button'; plain.className = 'small'; plain.textContent = 'この部位を補正なしに'; plain.disabled = !keys.length;
     plain.onclick = () => { const p = store.get(autoFitKey(c, id), plan); if (!p || !p.mats[c.skinFitSel]) return; const m = p.mats[c.skinFitSel]; m.p = defaultSkinFit(); m.auto = false; store.set(autoFitKey(c, id), p);
-      const tex = c.skinTexByMat && c.skinTexByMat.get(c.skinFitSel); if (tex) setTexFit(tex, m.p); renderSkinFitPanel(c); };
+      const tex = c.skinTexByMat && c.skinTexByMat.get(c.skinFitSel); if (tex){ setTexFit(tex, m.p); const st = c.solidCache && c.solidCache.get(tex); if (st) setTexFit(st, m.p); } renderSkinFitPanel(c); };
     btns.append(refit, plain); panel.appendChild(btns);
     panel.appendChild(el('div', 'font-size:11px;opacity:.7;line-height:1.45;margin-top:8px',
       'VRMを読み込んだ／着替えたタイミングで、そのVRMのUV配置と元の肌に合わせて自動調整します（結果はVRMとテクスチャの組み合わせごとに保存）。一致度が低い部位は自動で適用を外します。UV配置そのものが大きく違うモデル同士では、位置・倍率・回転の補正だけでは完全には合わないことがあります。'));
@@ -2277,6 +2573,7 @@ body.zen .poseMoveBar{display:none !important}
     row('いつもの服', 'このキャラを最初に読み込んだときの服', 'base', false);
     row('衣装を外す', '元のVRMに戻して、衣装メッシュを非表示にする', 'none', false);
     outfitList(c).forEach(o => row(o.name, '', o.id, true));
+    renderBodyPatchPanel(c, box);
     // color variations still work for models that support them (the built-in one)
     const cc = $('closetColors'); cc.innerHTML = '';
     let recolor = false; c.vrm.scene.traverse(ob => { if (ob.isMesh) (Array.isArray(ob.material) ? ob.material : [ob.material]).forEach(m => { if (/Tops|Bottoms/.test(m.name || '')) recolor = true; }); });
@@ -2287,6 +2584,55 @@ body.zen .poseMoveBar{display:none !important}
       own.forEach(o => { const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = o.name; b.setAttribute('aria-pressed', c.wearing === o.id);
         b.onclick = () => { $('closetModal').hidden = true; changeInto(c, o.id); }; rw.appendChild(b); });
       cc.appendChild(rw); }
+  }
+  function renderBodyPatchPanel(c, box){
+    const wrap = document.createElement('div'); wrap.style.cssText = 'margin:10px 0 4px;padding:12px;border:1px solid rgba(255,255,255,.16);border-radius:12px;background:rgba(0,0,0,.12)';
+    const h = document.createElement('div'); h.style.cssText = 'font-weight:700;margin-bottom:6px'; h.textContent = '服の下の体を補う'; wrap.appendChild(h);
+    const d = document.createElement('div'); d.style.cssText = 'font-size:12px;opacity:.8;line-height:1.5;margin-bottom:8px';
+    d.textContent = '「衣装を外す」とき、服の下で透明になっている肌テクスチャをまわりの肌色で埋めて不透明にします。服の下のポリゴン自体が削除されているVRMは、素体VRMの体をこのキャラの骨格と体格に合わせて移植し、欠けた部分だけを埋めます。';
+    wrap.appendChild(d);
+    const on = bodyPatchOn(c);
+    const tg = document.createElement('label'); tg.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:13px;margin:4px 0 8px';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = on; cb.disabled = swapping;
+    cb.onchange = async () => { store.set('bodyPatchOn:' + c.key, cb.checked); if (!cb.checked){ removeBodyPatch(c); unsolidifySkin(c); }
+      if (outfitNow(c) === 'none'){ try { const r = await ensureBodyPatch(c); if (cb.checked) toast(r ? '欠けていた体を補ったよ' : '補う必要のある部分は見つからなかったよ'); } catch(e){ toast(e.message || '胴体を補えなかったよ'); } }
+      renderCloset(); };
+    const tt = document.createElement('span'); tt.textContent = '衣装を外したときに欠けた体を自動で補う'; tg.append(cb, tt); wrap.appendChild(tg);
+    const donorLine = document.createElement('div'); donorLine.style.cssText = 'font-size:12px;opacity:.85;margin-bottom:6px'; donorLine.textContent = '素体：確認中…'; wrap.appendChild(donorLine);
+    idb.get('bodyDonor').then(r => { donorLine.textContent = '素体：' + (r && r.buf ? r.name : '内蔵モデル（標準）'); }).catch(() => { donorLine.textContent = '素体：内蔵モデル（標準）'; });
+    const btns = document.createElement('div'); btns.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px';
+    const add = document.createElement('button'); add.type = 'button'; add.className = 'small primary'; add.textContent = '素体VRMを登録'; add.disabled = swapping;
+    add.onclick = () => { let inp = $('bodyDonorFile');
+      if (!inp){ inp = document.createElement('input'); inp.type = 'file'; inp.id = 'bodyDonorFile'; inp.accept = '.vrm,.glb,application/octet-stream'; inp.hidden = true; document.body.appendChild(inp); inp.onchange = () => importBodyDonor(inp.files[0]); }
+      inp.value = ''; inp.click(); };
+    const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'small'; reset.textContent = '内蔵モデルに戻す'; reset.disabled = swapping;
+    reset.onclick = async () => { await idb.del('bodyDonor'); toast('素体を内蔵モデルに戻したよ'); await refreshBodyPatch(); renderCloset(); };
+    btns.append(add, reset); wrap.appendChild(btns);
+    const note = document.createElement('div'); note.style.cssText = 'font-size:11px;opacity:.7;line-height:1.45;margin-top:8px';
+    note.textContent = '素体VRMには、VRoid Studioで「服で隠れる体のメッシュを削除」をオフにして書き出したVRM（服ありでもOK）が向いています。同じVRoid系の体なら肌のつながりが自然になります。';
+    wrap.appendChild(note);
+    box.appendChild(wrap);
+  }
+  async function refreshBodyPatch(){
+    const c = closetFor; if (!c || outfitNow(c) !== 'none') return;
+    try { await ensureBodyPatch(c); } catch(e){ toast(e.message || '胴体を補えなかったよ'); }
+  }
+  async function importBodyDonor(f){
+    if (!f) return;
+    if (f.size > 60*1024*1024){ toast('ファイルが大きすぎるみたい…'); return; }
+    const sEl = document.createElement('div'); sEl.className = 'status'; sEl.textContent = '素体VRMを確認しています…'; document.body.appendChild(sEl);
+    try {
+      const buf = await unpackVRM(await f.arrayBuffer());
+      const v = await parseVRM(buf.slice(0));
+      const ok = !!bodySkinMesh(v);
+      try { THREE_VRM.VRMUtils.deepDispose(v.scene); } catch(e){}
+      if (!ok) throw new Error('このVRMには体の肌メッシュ（Body / Skin）が見つからないよ');
+      const name = f.name.replace(/\.(vrm|glb)$/i, '').slice(0, 24) || '素体';
+      await idb.put('bodyDonor', {id:'d' + Date.now(), name, buf});
+      toast('「' + name + '」を素体に登録したよ');
+      await refreshBodyPatch();
+    } catch(e){ console.error(e); toast(e && e.message === 'notvrm' ? 'これはVRMファイルじゃないみたい' : (e.message || 'このファイルは読み込めなかったよ')); }
+    finally { sEl.remove(); renderCloset(); }
   }
   async function wearOutfit(c, id){
     if (swapping || !c) return; swapping = true; renderCloset();
