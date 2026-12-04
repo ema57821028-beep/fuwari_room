@@ -293,6 +293,12 @@ body.zen .poseMoveBar{display:none !important}
   <div class="pill" id="mood">♡ 0</div>
 </div>
 <div class="more placeMenu" id="placeMenu" hidden></div>
+<div class="chat" id="talkRow" hidden>
+  <input id="talkIn" type="text" enterkeyhint="send" autocomplete="off" placeholder="話しかける" aria-label="話しかける">
+  <button class="primary" id="talkGo" type="button">話す</button>
+  <button id="talkSet" type="button" aria-label="おしゃべりの設定" title="おしゃべりの設定">⚙</button>
+  <button id="talkClose" type="button" aria-label="おしゃべりを閉じる" title="閉じる">✕</button>
+</div>
 <div class="chat" id="chatRow" hidden>
   <input id="chatIn" type="text" placeholder="例：右手を上げてピースして" aria-label="キャラへのお願い" enterkeyhint="send" autocomplete="off">
   <button id="chatGo" class="primary">うごかす</button>
@@ -314,6 +320,7 @@ body.zen .poseMoveBar{display:none !important}
 </div>
 <div hidden><button id="sitBtn">ソファにすわって</button><button id="windowBtn">窓の外を見て</button></div>
 <div class="more" id="moreMenu" hidden>
+  <button id="talkBtn">💬 おしゃべり</button>
   <button id="callBtn">よぶ</button>
   <button id="outfitBtn">着替え</button>
   <button id="voiceBtn">🔊 声の設定</button>
@@ -441,8 +448,11 @@ body.zen .poseMoveBar{display:none !important}
     <div class="vrow"><span>はやさ</span><input type="range" id="voiceRate" min="60" max="150" aria-label="話すはやさ"><b id="voiceRateV"></b></div>
     <div class="row"><button class="primary" id="voiceTest" type="button">ためしに話す</button><button id="voiceReset" type="button">この子の声を元に戻す</button></div>
     <h3 class="vwho" id="elWho">ElevenLabsの声</h3>
-    <p class="vnote" style="display:block">ElevenLabsのAPIキーと声を設定すると、セリフをその声で読み上げます（Geminiより優先）。キーはこのスマホの中だけに保存されます。声：ElevenLabs</p>
-    <div class="vrow"><span>キー</span><input type="password" id="elKey" placeholder="APIキーを貼り付け" autocomplete="off" spellcheck="false"></div>
+    <p class="vnote" style="display:block">ElevenLabsのAPIキーと声を設定すると、セリフをその声で読み上げます（Geminiより優先）。キーはこのスマホの中だけに保存されます。声：ElevenLabs<br>別のアカウントで作った声は、そのアカウントのキーでしか使えません。アカウントごとにA〜Dへキーを入れると、全部の声が下の一覧に並び、選んだ声のアカウントのキーが自動で使われます。</p>
+    <div class="vrow"><span>キーA</span><input type="password" id="elKey" class="elKeyIn" data-i="0" placeholder="アカウントAのAPIキー" autocomplete="off" spellcheck="false"></div>
+    <div class="vrow"><span>キーB</span><input type="password" id="elKey2" class="elKeyIn" data-i="1" placeholder="アカウントBのAPIキー（なくてもOK）" autocomplete="off" spellcheck="false"></div>
+    <div class="vrow"><span>キーC</span><input type="password" id="elKey3" class="elKeyIn" data-i="2" placeholder="アカウントCのAPIキー（なくてもOK）" autocomplete="off" spellcheck="false"></div>
+    <div class="vrow"><span>キーD</span><input type="password" id="elKey4" class="elKeyIn" data-i="3" placeholder="アカウントDのAPIキー（なくてもOK）" autocomplete="off" spellcheck="false"></div>
     <div class="row"><button id="elCheck" type="button">接続を確認</button></div>
     <p class="vnote" id="elStatus" style="white-space:pre-line"></p>
     <div class="vrow"><span>声</span><select id="elVoiceSel" aria-label="ElevenLabsの声"></select></div>
@@ -471,6 +481,22 @@ body.zen .poseMoveBar{display:none !important}
     <input type="file" id="clipFile" accept="audio/*,.mp3,.wav,.m4a,.ogg" hidden>
     <input type="file" id="clipFiles" accept="audio/*,.mp3,.wav,.m4a,.ogg" multiple hidden>
     <div id="clipList"></div>
+  </div>
+</div>
+<div class="modal" id="talkModal" hidden>
+  <div class="card" role="dialog" aria-label="おしゃべりの設定">
+    <div class="cardHead"><h2>おしゃべり</h2><button class="modalX" type="button" data-close="talkModal" aria-label="とじる">✕</button></div>
+    <p class="vnote" style="display:block">AnthropicのClaudeを使って、キャラが自分で返事を考えて会話します。APIキーはこのスマホの中だけに保存され、Anthropic以外には送られません。使った分だけAPI料金がかかります。</p>
+    <div class="vrow"><span>キー</span><input type="password" id="talkKey" placeholder="sk-ant-… を貼り付け" autocomplete="off" spellcheck="false"></div>
+    <div class="vrow"><span>モデル</span><select id="talkModel" aria-label="モデル"></select></div>
+    <div class="row"><button id="talkCheck" type="button">接続を確認</button></div>
+    <p class="vnote" id="talkStatus" style="display:block;white-space:pre-line"></p>
+    <h3 class="vwho" id="talkWho">キャラの性格</h3>
+    <p class="vnote" style="display:block">性格・口調・好きなもの・関係などを自由に書いてね（キャラごとに保存）。空なら、やさしく明るい子として話します。</p>
+    <textarea id="talkPersona" rows="4" style="width:100%;font:inherit;font-size:14px;padding:10px;border-radius:12px;border:1px solid var(--line);box-sizing:border-box" placeholder="例：元気でちょっと甘えんぼ。語尾に「〜だよ」をよく使う。甘いものとゲームが好き。"></textarea>
+    <div class="vrow"><span>呼び方</span><input id="talkCallMe" placeholder="あなたの呼ばれ方（例：〇〇くん）" autocomplete="off"></div>
+    <label class="vrow vcheck"><input type="checkbox" id="talkAuto"> ときどき自分から話しかけてくる</label>
+    <div class="row"><button class="primary" id="talkStart" type="button">話しはじめる</button><button id="talkForget" type="button">この子との会話を忘れる</button></div>
   </div>
 </div>
 <div class="modal" id="motionModal" hidden>
@@ -4110,12 +4136,24 @@ body.zen .poseMoveBar{display:none !important}
   // background so they are in Gemini's voice next time.
   // ---- ElevenLabs: same flow as Gemini (cache, queue, background), chosen first when a character has an ElevenLabs voice
   const EL_API = 'https://api.elevenlabs.io/v1/';
-  let elKey = store.get('elKey', ''), elModel = store.get('elModel', 'eleven_v4'), elPauseUntil = 0;
-  const elOf = c => Object.assign({voice: ''}, store.get('el:' + c.key, {}));
-  const engineOf = c => !c ? null : (elKey && elOf(c).voice) ? 'el' : (gemKey && gemOf(c).voice) ? 'gem' : null;
+  let elKey = store.get('elKey', ''), elModel = store.get('elModel', 'eleven_v4');
+  // several ElevenLabs accounts: A = the original key, B〜D = extra accounts (a voice only works with its own account's key)
+  const EL_N = 4, EL_LABEL = ['A','B','C','D'];
+  let elKeys = [elKey].concat(store.get('elKeysExtra', [])).slice(0, EL_N); while (elKeys.length < EL_N) elKeys.push('');
+  let elPause = {};   // per-account pause (rate limit / monthly quota)
+  const elKeyAt = i => (elKeys[i] || '').trim();
+  const elOf = c => Object.assign({voice: '', acct: 0}, store.get('el:' + c.key, {}));
+  const elAcctOf = c => { const a = +elOf(c).acct || 0; return a >= 0 && a < EL_N ? a : 0; };
+  const elKeyFor = c => elKeyAt(elAcctOf(c));
+  const elMulti = () => elKeys.filter(k => (k || '').trim()).length > 1;
+  function readElKeys(){
+    document.querySelectorAll('.elKeyIn').forEach(inp => { elKeys[+inp.dataset.i] = inp.value.trim(); });
+    elKey = elKeys[0]; store.set('elKey', elKey); store.set('elKeysExtra', elKeys.slice(1));
+  }
+  const engineOf = c => !c ? null : (elKeyFor(c) && elOf(c).voice) ? 'el' : (gemKey && gemOf(c).voice) ? 'gem' : null;
   const engName = c => engineOf(c) === 'el' ? 'ElevenLabs' : 'Gemini';
   const gapFor = c => engineOf(c) === 'el' ? 1200 : gemGap;
-  const pauseFor = c => engineOf(c) === 'el' ? elPauseUntil : gemPauseUntil;
+  const pauseFor = c => engineOf(c) === 'el' ? (elPause[elAcctOf(c)] || 0) : gemPauseUntil;
   function elStatus(t){ const el = $('elStatus'); if (el) el.textContent = t; }
   function elErrText(status, code, msg){
     const m = (code + ' ' + msg).toLowerCase();
@@ -4132,45 +4170,60 @@ body.zen .poseMoveBar{display:none !important}
   async function elFetch(c, text){
     const t = elText(text); if (!t) throw Object.assign(new Error('empty'), {status: 0});
     const r = await fetch(EL_API + 'text-to-speech/' + encodeURIComponent(elOf(c).voice) + '?output_format=mp3_22050_32', {
-      method: 'POST', headers: {'xi-api-key': elKey, 'Content-Type': 'application/json', 'Accept': 'audio/mpeg'},
+      method: 'POST', headers: {'xi-api-key': elKeyFor(c), 'Content-Type': 'application/json', 'Accept': 'audio/mpeg'},
       body: JSON.stringify({text: t, model_id: elModel})});
     if (!r.ok){ const j = await r.json().catch(() => ({})), d = j.detail || {}; const code = typeof d === 'object' ? (d.status || d.code || '') : '', msg = typeof d === 'string' ? d : (d.message || JSON.stringify(d).slice(0, 200));
-      throw Object.assign(new Error(msg), {status: r.status, code, engine: 'el'}); }
+      throw Object.assign(new Error(msg), {status: r.status, code, engine: 'el', acct: elAcctOf(c)}); }
     return await r.blob();
   }
   async function elCheck(){
-    elKey = $('elKey').value.trim(); store.set('elKey', elKey);
-    if (!elKey){ elStatus('APIキーを入れてね'); return; }
+    readElKeys();
+    const idx = elKeys.map((k, i) => k ? i : -1).filter(i => i >= 0);
+    if (!idx.length){ elStatus('APIキーを入れてね'); return; }
     elStatus('確認中…');
-    try {
-      const r = await fetch(EL_API + 'voices', {headers: {'xi-api-key': elKey}}), j = await r.json().catch(() => ({}));
-      if (!r.ok){ const d = j.detail || {}; elStatus((r.status === 401 && /permission/i.test(JSON.stringify(d))) ? 'キーはつながったよ。ただ「ボイス」の読み取り権限がないので、声の一覧は出せないよ。声のIDを貼り付けて使ってね。' : elErrText(r.status, d.status || '', d.message || '') + '（' + r.status + '）'); return; }
-      const vs = (j.voices || []).map(v => ({id: v.voice_id, name: v.name, cat: v.category}));
-      store.set('elVoices', vs); fillElVoices();
-      try { const mr = await fetch(EL_API + 'models', {headers: {'xi-api-key': elKey}}); if (mr.ok){ const ms = await mr.json(), sl = $('elModel');
-        (ms || []).filter(m => m.can_do_text_to_speech !== false && !sl.querySelector('option[value="' + m.model_id + '"]')).forEach(m => { const o = document.createElement('option'); o.value = m.model_id; o.textContent = m.name || m.model_id; sl.appendChild(o); });
-        store.set('elModels', (ms || []).map(m => ({id: m.model_id, name: m.name}))); sl.value = elModel; } } catch(_){}
-      let quota = '';
-      try { const q = await fetch(EL_API + 'user/subscription', {headers: {'xi-api-key': elKey}}); if (q.ok){ const u = await q.json(); quota = '\n今月：' + (u.character_count ?? '?') + ' / ' + (u.character_limit ?? '?') + ' クレジット使用'; } } catch(_){}
-      elStatus('つながったよ！ 自分の音声が' + vs.length + '個あるよ。上の「声」から選んでね。' + quota);
-    } catch(e){ elStatus('つながらなかったよ。電波を確認してね。'); }
+    const all = [], lines = []; let modelsDone = false;
+    for (const i of idx){
+      const key = elKeyAt(i), L = 'アカウント' + EL_LABEL[i] + '：';
+      try {
+        const r = await fetch(EL_API + 'voices', {headers: {'xi-api-key': key}}), j = await r.json().catch(() => ({}));
+        if (!r.ok){ const d = j.detail || {}; lines.push(L + ((r.status === 401 && /permission/i.test(JSON.stringify(d))) ? 'キーはつながったよ。ただ「ボイス」の読み取り権限がないので、声の一覧は出せないよ（声のIDを貼り付けて使ってね）' : elErrText(r.status, d.status || '', d.message || ''))); continue; }
+        const vs = (j.voices || []).map(v => ({id: v.voice_id, name: v.name, cat: v.category, acct: i}));
+        all.push(...vs);
+        if (!modelsDone){ try { const mr = await fetch(EL_API + 'models', {headers: {'xi-api-key': key}}); if (mr.ok){ const ms = await mr.json(), sl = $('elModel');
+          (ms || []).filter(m => m.can_do_text_to_speech !== false && !sl.querySelector('option[value="' + m.model_id + '"]')).forEach(m => { const o = document.createElement('option'); o.value = m.model_id; o.textContent = m.name || m.model_id; sl.appendChild(o); });
+          store.set('elModels', (ms || []).map(m => ({id: m.model_id, name: m.name}))); sl.value = elModel; modelsDone = true; } } catch(_){} }
+        let quota = '';
+        try { const q = await fetch(EL_API + 'user/subscription', {headers: {'xi-api-key': key}}); if (q.ok){ const u = await q.json(); quota = '（今月 ' + (u.character_count ?? '?') + ' / ' + (u.character_limit ?? '?') + '）'; } } catch(_){}
+        lines.push(L + 'つながったよ！ 自分の声 ' + vs.filter(v => v.cat !== 'premade').length + '個' + quota);
+        delete elPause[i];
+      } catch(e){ lines.push(L + 'つながらなかったよ。電波を確認してね。'); }
+    }
+    store.set('elVoices', all); fillElVoices();
+    elStatus(lines.join('\n') + (all.length ? '\n上の「声」から選んでね。' : ''));
   }
   function fillElVoices(){
-    const sl = $('elVoiceSel'); if (!sl) return; const c = sel, cur = c ? elOf(c).voice : '';
-    const vs = store.get('elVoices', []); sl.innerHTML = '';
+    const sl = $('elVoiceSel'); if (!sl) return; const c = sel, cur = c ? elOf(c).voice : '', curA = c ? elAcctOf(c) : 0;
+    const vs = store.get('elVoices', []).map(v => Object.assign({acct: 0}, v)); sl.innerHTML = '';
+    const multi = elMulti() || vs.some(v => v.acct);
     const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sl.appendChild(o); };
     add('', vs.length ? '使わない' : '（「接続を確認」で一覧が出るよ）');
-    vs.forEach(v => add(v.id, v.name + (v.cat === 'premade' ? '' : ' ★')));
-    if (cur && !vs.some(v => v.id === cur)) add(cur, 'ID：' + cur.slice(0, 10) + '…');
-    sl.value = cur;
+    // own voices first, then the premade ones
+    vs.slice().sort((x, y) => (x.cat === 'premade') - (y.cat === 'premade') || x.acct - y.acct)
+      .forEach(v => add(v.acct + '|' + v.id, (multi ? EL_LABEL[v.acct] + '：' : '') + v.name + (v.cat === 'premade' ? '' : ' ★')));
+    if (cur && !vs.some(v => v.id === cur && v.acct === curA)) add(curA + '|' + cur, (multi ? EL_LABEL[curA] + '：' : '') + 'ID：' + cur.slice(0, 10) + '…');
+    sl.value = cur ? curA + '|' + cur : '';
   }
-  function saveEl(){ const c = sel; if (!c) return; store.set('el:' + c.key, {voice: $('elVoice').value.trim()}); }
+  function saveEl(acct){
+    const c = sel; if (!c) return; const voice = $('elVoice').value.trim();
+    if (acct == null){ const known = store.get('elVoices', []).find(v => v.id === voice); acct = known ? (known.acct || 0) : elAcctOf(c); }   // pasted IDs: use the account that owns them
+    store.set('el:' + c.key, {voice, acct});
+  }
   let gemGap = store.get('gemGap', 6000), gemLastReq = 0, gemInflight = false, gemPumpT = 0;
   const gemBg = []; let gemFallback = store.get('gemFallback', false);
   const gemIdOf = (c, text) => { if (engineOf(c) === 'el') return 'eltts2:' + elModel + '|' + elOf(c).voice + '|' + elText(text);
     const g = gemOf(c); return 'gtts:' + gemModel + '|' + g.voice + '|' + g.style + '|' + gemText(text); };
   function gemNote429(e){
-    if (e.engine === 'el'){ if (e.status === 429) elPauseUntil = Date.now() + 5000; if (/quota|credits/i.test((e.code || '') + e.message)) elPauseUntil = Date.now() + 60*60000; return; }
+    if (e.engine === 'el'){ const a = e.acct || 0; if (e.status === 429) elPause[a] = Date.now() + 5000; if (/quota|credits/i.test((e.code || '') + e.message)) elPause[a] = Date.now() + 60*60000; return; }
     if (e.status !== 429) return;
     gemPauseUntil = Date.now() + (/per ?day|daily|PerDay/i.test(e.message || '') ? 30*60000 : 60000);
     gemGap = Math.min(30000, gemGap * 2); store.set('gemGap', gemGap);
@@ -4274,7 +4327,7 @@ body.zen .poseMoveBar{display:none !important}
     $('gemFallback').checked = gemFallback; ['gemBulk'].forEach(id => { $(id).disabled = !c; });
     if (gemStat && gemStat.c === c) gemProgress(); else $('gemBulkNote').textContent = '';
     $('elWho').textContent = c ? 'ElevenLabsの声（' + c.name + '）' : 'ElevenLabsの声';
-    $('elKey').value = elKey; $('elModel').value = elModel; $('elVoice').value = c ? elOf(c).voice : ''; fillElVoices();
+    document.querySelectorAll('.elKeyIn').forEach(inp => { inp.value = elKeys[+inp.dataset.i] || ''; }); $('elModel').value = elModel; $('elVoice').value = c ? elOf(c).voice : ''; fillElVoices();
     const spd = c ? (+store.get('speed:' + c.key, 1) || 1) : 1; $('clipSpeed').value = Math.round(spd * 100); $('clipSpeedV').textContent = spd.toFixed(2) + '倍';
     ['elVoiceSel','elVoice','elTest','clipSpeed'].forEach(id => { $(id).disabled = !c; });
     $('gemWho').textContent = c ? 'Geminiの声（' + c.name + '）' : 'Geminiの声';
@@ -4385,16 +4438,16 @@ body.zen .poseMoveBar{display:none !important}
     toast(ok + '/' + fs.length + ' 個を割り当てたよ' + (ok < fs.length ? '（ファイル名がセリフと同じものだけ）' : '')); renderClipUI(); };
   $('gemKey').onchange = () => { gemKey = $('gemKey').value.trim(); store.set('gemKey', gemKey); };
   $('gemCheck').onclick = gemCheck;
-  $('elKey').onchange = () => { elKey = $('elKey').value.trim(); store.set('elKey', elKey); };
+  document.querySelectorAll('.elKeyIn').forEach(inp => { inp.onchange = () => { readElKeys(); fillElVoices(); }; });
   $('elCheck').onclick = elCheck;
   $('clipSpeed').oninput = () => { const c = sel; if (!c) return; const v = +$('clipSpeed').value / 100; store.set('speed:' + c.key, v); $('clipSpeedV').textContent = v.toFixed(2) + '倍'; };
   $('clipSpeed').onchange = () => { const c = sel; if (!c) return; if (VS){ VS.cancel(); speakQ = 0; } speak(c, 'やっほー！わたしの声、どうかな？', true); };
-  $('elVoiceSel').onchange = () => { $('elVoice').value = $('elVoiceSel').value; saveEl(); };
+  $('elVoiceSel').onchange = () => { const v = $('elVoiceSel').value, k = v.indexOf('|'); $('elVoice').value = k >= 0 ? v.slice(k + 1) : v; saveEl(k >= 0 ? +v.slice(0, k) : 0); };
   $('elVoice').onchange = $('elVoice').oninput = () => { saveEl(); };
   $('elModel').onchange = () => { elModel = $('elModel').value; store.set('elModel', elModel); };
-  $('elTest').onclick = () => { const c = sel; if (!c) return; saveEl(); elKey = $('elKey').value.trim(); store.set('elKey', elKey);
-    if (!elKey){ elStatus('先にAPIキーを入れてね'); return; } if (!elOf(c).voice){ elStatus('声を選ぶか、声のIDを貼り付けてね'); return; }
-    elStatus('ElevenLabsが声を作っています…'); elPauseUntil = 0; gemSpeak(c, 'やっほー！わたしの声、どうかな？', true); };
+  $('elTest').onclick = () => { const c = sel; if (!c) return; readElKeys(); saveEl(); if (!elOf(c).voice){ elStatus('声を選ぶか、声のIDを貼り付けてね'); return; }
+    if (!elKeyFor(c)){ elStatus('この声はアカウント' + EL_LABEL[elAcctOf(c)] + 'のものだよ。キー' + EL_LABEL[elAcctOf(c)] + 'を入れてね'); return; }
+    elStatus('ElevenLabsが声を作っています…（アカウント' + EL_LABEL[elAcctOf(c)] + '）'); delete elPause[elAcctOf(c)]; gemSpeak(c, 'やっほー！わたしの声、どうかな？', true); };
   $('gemBulk').onclick = gemBulk;
   $('gemFallback').onchange = () => { gemFallback = $('gemFallback').checked; store.set('gemFallback', gemFallback); };
   $('gemVoice').onchange = $('gemVoice').oninput = saveGem; $('gemStyle').onchange = $('gemStyle').oninput = saveGem;
@@ -4679,6 +4732,160 @@ body.zen .poseMoveBar{display:none !important}
   // refresh the selected character's prop controls when switching characters
   const _selectForProps=select;
   select=function(c){_selectForProps(c);renderPropAdjust();};
+
+  // ================= TALK (free conversation with Claude, using the player's own API key) =================
+  // The key stays in this browser's localStorage and is sent only to api.anthropic.com.
+  const TALK_MODELS = [['claude-haiku-5-5','Haiku 5.5（はやい・安い・おすすめ）'],['claude-sonnet-5-5','Sonnet 5.5（かしこい）'],['claude-opus-5-5','Opus 5.5（いちばん賢い・高い）']];
+  const TALK_FACES = ['happy','relaxed','surprised','sad','angry','neutral'];
+  const talkKey = () => (store.get('claudeKey', '') || '').trim();
+  const talkModel = () => store.get('claudeModel', TALK_MODELS[0][0]);
+  const talkPersona = c => store.get('persona:' + c.key, '');
+  const talkCallMe = c => store.get('callMe:' + c.key, '');
+  const talkLog = c => store.get('talk:' + c.key, []);
+  const talkSaveLog = (c, log) => store.set('talk:' + c.key, log.slice(-24));
+  let talkBusy = false, talkIdleAt = 0;
+  async function claudeCall(system, messages, maxTokens){
+    const key = talkKey(); if (!key) throw {code:'nokey'};
+    let r;
+    try {
+      r = await fetch('https://api.anthropic.com/v1/messages', {method:'POST', headers:{
+        'content-type':'application/json', 'x-api-key':key, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true'},
+        body: JSON.stringify({model:talkModel(), max_tokens:maxTokens || 300, system, messages})});
+    } catch(e){ throw {code:'network'}; }
+    if (!r.ok){
+      let msg = ''; try { const j = await r.json(); msg = j && j.error && j.error.message || ''; } catch(e){}
+      throw {code: r.status === 401 ? 'badkey' : r.status === 429 ? 'rate' : r.status === 529 ? 'busy' : r.status === 400 && /credit|billing/i.test(msg) ? 'credit' : 'http', status:r.status, message:msg};
+    }
+    const j = await r.json();
+    return (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim();
+  }
+  const talkErrText = e => ({nokey:'APIキーが入っていないよ', badkey:'APIキーが違うみたい', rate:'ちょっと話しすぎたかも…少し待ってね', busy:'いま混んでるみたい…あとでもう一回！',
+    credit:'APIのクレジットが足りないみたい', network:'つながらないみたい…電波を確認してね'})[e && e.code] || ('うまく話せなかった…' + (e && e.status ? '（' + e.status + '）' : ''));
+  function talkDoing(c){
+    const m = c.mode;
+    if (c.off && c.off.label) return c.off.label;
+    return m === 'sit' ? 'ソファに座っている' : m === 'cook' ? '料理中' : m === 'lie' ? (c.sleeping ? '眠っている' : 'ベッドでごろごろしている') : (m === 'bedsit' || m === 'bedmove') ? 'ベッドでのんびりしている'
+      : m === 'bath' ? 'お風呂に入っている' : m === 'brush' ? '歯みがき中' : m === 'window' ? '窓の外を見ている' : m === 'walk' ? '歩いている' : c.poseActive ? 'ポーズをとっている' : 'のんびり立っている';
+  }
+  function talkSystem(c){
+    const h = hour(), hh = Math.floor(h), mm = Math.floor((h - hh)*60);
+    const timeWord = h < 4 ? '深夜' : h < 10 ? '朝' : h < 16 ? '昼' : h < 19 ? '夕方' : h < 23 ? '夜' : '深夜';
+    const others = chars.filter(x => x !== c && x.place === c.place).map(x => x.name);
+    const persona = talkPersona(c) || 'やさしくて明るい。親しい相手との何気ないおしゃべりが好き。';
+    const callMe = talkCallMe(c);
+    return [
+      `あなたは「${c.name}」というキャラクターです。小さな3Dの家で、話し相手（ユーザー）と一緒に暮らしています。ここからは${c.name}として、ユーザーと自然に会話してください。`,
+      `【${c.name}の性格・話し方】${persona}`,
+      callMe ? `【ユーザーの呼び方】ユーザーのことは「${callMe}」と呼ぶ。` : '',
+      `【いまの状況】時刻 ${hh}:${String(mm).padStart(2,'0')}（${timeWord}）／場所：${placeName(c.place)}／していること：${talkDoing(c)}／なかよし度 ${affection}${others.length ? '／同じ部屋に ' + others.join('、') + ' がいる' : ''}`,
+      '【話し方のルール】',
+      '- 話し言葉で、1〜2文・60文字くらいまでの短い返事にする（吹き出しに表示され、読み上げもされる）。',
+      '- 前の会話の流れを覚えて、質問されたら答え、ときどき自分からも質問や話題を出して会話を続ける。',
+      '- いまの時刻・場所・していることを自然に会話に反映してよい。',
+      '- 絵文字や記号の多用、ト書き（*笑う*など）、箇条書きはしない。',
+      '- 返事は次のJSONだけで返す。説明やコードブロックは書かない。',
+      '{"say":"セリフ","face":"happy|relaxed|surprised|sad|angry|neutral のどれか","action":null}',
+      'action はユーザーに頼まれたときだけ使う："come"（ユーザーのそばに来る）、"sofa"（ソファに座る）、"window"（窓の外を見る）。それ以外は null。',
+    ].filter(Boolean).join('\n');
+  }
+  function parseTalk(raw){
+    let o = null;
+    const m = raw && raw.match(/\{[\s\S]*\}/);
+    if (m){ try { o = JSON.parse(m[0]); } catch(e){ o = null; } }
+    if (!o || typeof o.say !== 'string'){ const t = String(raw || '').replace(/```[a-z]*|```/g, '').trim(); o = {say:t, face:'neutral', action:null}; }
+    o.say = o.say.replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!TALK_FACES.includes(o.face)) o.face = 'neutral';
+    return o;
+  }
+  function showTalk(c, o){
+    const ms = Math.min(9000, 2400 + o.say.length*110);
+    say(o.say, ms, c);
+    if (o.face === 'happy') c.happyUntil = clock.elapsedTime + 3;
+    else if (o.face !== 'neutral') c.faceHold = {f:o.face, until:clock.elapsedTime + Math.min(6, ms/1000)};
+    if (o.action && c.place === place && place !== 'street' && !poseMode){
+      if (controlled){ controlled = false; updateBar(); }
+      try { if (o.action === 'come') comeHere(c); else if (o.action === 'sofa') sitOnSofa(c); else if (o.action === 'window') lookWindow(c); } catch(e){ console.warn('talk action', e); }
+    }
+  }
+  async function talkTo(c, text, auto){
+    if (!c || talkBusy) return false;
+    if (!talkKey()){ openTalkSettings(); return false; }
+    talkBusy = true; renderTalkRow();
+    const log = talkLog(c), userTurn = auto ? '（しばらく会話がない。いまの状況に合わせて、あなたから短く話しかけて）' : text;
+    const messages = [];
+    log.forEach(x => { messages.push({role:'user', content:x.u}); messages.push({role:'assistant', content:x.a}); });
+    messages.push({role:'user', content:userTurn});
+    if (!auto){ c.happyUntil = Math.max(c.happyUntil || 0, clock.elapsedTime + 0.6); }
+    try {
+      const raw = await claudeCall(talkSystem(c), messages, 300);
+      const o = parseTalk(raw);
+      if (!o.say) throw {code:'empty'};
+      log.push({u:userTurn, a:JSON.stringify({say:o.say, face:o.face, action:o.action || null})}); talkSaveLog(c, log);
+      showTalk(c, o);
+      if (!auto){ const n = store.get('talkCount', 0) + 1; store.set('talkCount', n); if (n % 3 === 0){ affection++; store.set('affection', affection); showStats(); } }
+      return true;
+    } catch(e){
+      console.warn('talk', e);
+      if (!auto) say(talkErrText(e), 2800, c);
+      if (e && (e.code === 'badkey' || e.code === 'nokey')) toast('おしゃべり設定でAPIキーを確認してね');
+      return false;
+    } finally { talkBusy = false; talkIdleAt = clock.elapsedTime; renderTalkRow(); }
+  }
+  // ---- UI ----
+  const talkRow = $('talkRow'), talkIn = $('talkIn'), talkGo = $('talkGo');
+  function renderTalkRow(){
+    if (!talkRow) return;
+    talkGo.disabled = talkBusy; talkGo.textContent = talkBusy ? '…' : '話す';
+    talkIn.placeholder = sel ? sel.name + 'に話しかける' : '話しかける';
+  }
+  function setTalkOpen(open){
+    talkRow.hidden = !open; store.set('talkOpen', open);
+    if (open){ renderTalkRow(); talkIdleAt = clock.elapsedTime; setTimeout(() => talkIn.focus(), 50); }
+  }
+  function sendTalk(){
+    const text = talkIn.value.trim(), c = sel; if (!text || !c || talkBusy) return;
+    talkIn.value = ''; talkTo(c, text, false);
+  }
+  talkGo.onclick = sendTalk;
+  talkIn.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing){ e.preventDefault(); sendTalk(); } });
+  $('talkSet').onclick = () => openTalkSettings();
+  $('talkClose').onclick = () => setTalkOpen(false);
+  $('talkBtn').onclick = () => { if (!talkKey()) openTalkSettings(); else setTalkOpen(talkRow.hidden); };
+  function openTalkSettings(){
+    const c = sel;
+    $('talkKey').value = talkKey();
+    const ms = $('talkModel'); ms.innerHTML = ''; TALK_MODELS.forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; ms.appendChild(o); }); ms.value = talkModel();
+    $('talkWho').textContent = c ? c.name + 'の性格' : 'キャラの性格';
+    $('talkPersona').value = c ? talkPersona(c) : ''; $('talkCallMe').value = c ? talkCallMe(c) : '';
+    $('talkAuto').checked = store.get('talkAuto', false);
+    $('talkStatus').textContent = talkKey() ? '' : 'Anthropic Console（console.anthropic.com）でAPIキーを作って貼り付けてね。';
+    $('talkModal').hidden = false;
+  }
+  $('talkKey').onchange = () => { store.set('claudeKey', $('talkKey').value.trim()); };
+  $('talkModel').onchange = () => store.set('claudeModel', $('talkModel').value);
+  $('talkPersona').onchange = () => { if (sel) store.set('persona:' + sel.key, $('talkPersona').value.trim().slice(0, 600)); };
+  $('talkCallMe').onchange = () => { if (sel) store.set('callMe:' + sel.key, $('talkCallMe').value.trim().slice(0, 20)); };
+  $('talkAuto').onchange = () => store.set('talkAuto', $('talkAuto').checked);
+  $('talkCheck').onclick = async () => {
+    store.set('claudeKey', $('talkKey').value.trim()); store.set('claudeModel', $('talkModel').value);
+    const st = $('talkStatus'); st.textContent = '確認中…';
+    try { const t = await claudeCall('短く返事して。', [{role:'user', content:'こんにちは'}], 30); st.textContent = '✅ つながったよ（' + talkModel() + '）'; if (t) console.log('talk check:', t); }
+    catch(e){ st.textContent = '⚠️ ' + talkErrText(e) + (e && e.message ? '\n' + e.message : ''); }
+  };
+  $('talkForget').onclick = () => { if (!sel) return; store.set('talk:' + sel.key, []); $('talkStatus').textContent = sel.name + 'との会話の記録を消したよ'; };
+  $('talkStart').onclick = () => { $('talkModal').hidden = true; if (talkKey()) setTalkOpen(true); };
+  if (store.get('talkOpen', false) && talkKey()) setTalkOpen(true);
+  // now and then, start a conversation on their own (optional)
+  setInterval(() => {
+    const c = sel;
+    if (!c || talkBusy || !talkKey() || talkRow.hidden || !store.get('talkAuto', false) || document.hidden) return;
+    if (c.place !== place || c.sleeping || poseMode) return;
+    if (clock.elapsedTime - talkIdleAt < 150 + Math.random()*120) return;
+    talkIdleAt = clock.elapsedTime;
+    talkTo(c, '', true);
+  }, 15000);
+  const _selectForTalk = select;
+  select = function(c){ _selectForTalk(c); renderTalkRow(); };
 
   // ================= CHAT =================
   const chatRow = $('chatRow'), chatIn = $('chatIn'), chatGo = $('chatGo');
@@ -5398,8 +5605,9 @@ body.zen .poseMoveBar{display:none !important}
     const em = c.vrm.expressionManager;
     if (em){
       if (posing){ for (const f in c.faceW){ c.faceW[f] += ((ps.face === f ? ps.faceAmount/100 : 0) - c.faceW[f])*0.15; em.setValue(f, c.faceW[f]); } }
-      else { ['relaxed','surprised','sad','angry'].forEach(f => { if (c.faceW[f] > 0.001){ c.faceW[f] *= 0.85; em.setValue(f, c.faceW[f]); } });
-        c.faceW.happy = THREE.MathUtils.lerp(c.faceW.happy, t < c.happyUntil ? 1 : (c.mode === 'window' ? 0.4 : 0.15), 0.12); em.setValue('happy', c.faceW.happy); }
+      else { const hold = c.faceHold && t < c.faceHold.until ? c.faceHold.f : null;   // expression chosen in a conversation
+        ['relaxed','surprised','sad','angry'].forEach(f => { if (f === hold){ c.faceW[f] += (0.9 - c.faceW[f])*0.15; em.setValue(f, c.faceW[f]); } else if (c.faceW[f] > 0.001){ c.faceW[f] *= 0.85; em.setValue(f, c.faceW[f]); } });
+        c.faceW.happy = THREE.MathUtils.lerp(c.faceW.happy, hold ? 0 : t < c.happyUntil ? 1 : (c.mode === 'window' ? 0.4 : 0.15), 0.12); em.setValue('happy', c.faceW.happy); }
       let bl = 0; if (t > c.blinkAt){ const d = t - c.blinkAt; bl = d < 0.08 ? d/0.08 : d < 0.16 ? 1-(d-0.08)/0.08 : 0; if (d >= 0.16) c.blinkAt = t + 2 + Math.random()*3; }
       em.setValue('blink', (c.mode === 'lie' && c.sleeping) ? 1 : bl*(1 - Math.min(1, c.faceW.happy + c.faceW.relaxed)*0.9));
       // Keep the selected Japanese vowel shape active while other face controls animate.
