@@ -1782,13 +1782,67 @@ body.zen .poseMoveBar{display:none !important}
     const old = c.vrm; c.group.remove(old.scene); try { THREE_VRM.VRMUtils.deepDispose(old.scene); } catch(e){}
     c.group.add(v.scene); if (v.lookAt) v.lookAt.target = camera;
     c.vrm = v; c.nodes = nodes; c.tongueMeshes = findTongues(v); c.hipsRestY = nodes.hips.position.y;
-    c.origTex = new Map(); c.texCache = new Map();
+    c.origTex = new Map(); c.texCache = new Map(); c.garmentVisibility = new Map();
     props.forEach(({r}) => { try { (r.target === 'world' ? c.group : (propTarget(c, r.target) || c.group)).add(r.obj); } catch(e){} });
     try { applyOutfit(c); } catch(e){}
     try { await applySkinTexture(c); } catch(e){ console.warn('skin texture', e); }
   }
+  function setClothingVisible(c, visible){
+    if (!c || !c.vrm) return 0;
+    if (!c.garmentVisibility) c.garmentVisibility = new Map();
+    let changed = 0;
+    const garmentPattern = /(clothes?|cloth|outfit|garment|costume|uniform|dress|shirt|blouse|jacket|coat|vest|top|bottom|skirt|pants?|trousers|shorts|socks?|shoes?|boots?|sneakers?|underwear|lingerie|bra|panties|gloves?|accessor(y|ies)|tie|ribbon)/i;
+    c.vrm.scene.traverse(ob => {
+      if (!ob.isMesh) return;
+      const mats = (Array.isArray(ob.material) ? ob.material : [ob.material]).filter(Boolean);
+      const names = [ob.name || '', ...mats.map(m => m.name || '')].join(' ');
+      if (!garmentPattern.test(names)) return;
+      if (visible) {
+        if (c.garmentVisibility.has(ob)) ob.visible = c.garmentVisibility.get(ob);
+        c.garmentVisibility.delete(ob);
+      } else {
+        if (!c.garmentVisibility.has(ob)) c.garmentVisibility.set(ob, ob.visible);
+        ob.visible = false;
+      }
+      changed++;
+    });
+    return changed;
+  }
+  async function wearNoOutfit(c){
+    if (swapping || !c) return;
+    swapping = true; renderCloset();
+    const sEl = document.createElement('div'); sEl.className = 'status'; sEl.textContent = '衣装を外しています…'; document.body.appendChild(sEl);
+    try {
+      // Return to the original VRM first, then hide separately named clothing meshes.
+      const buf = await baseBuf(c);
+      if (!buf) throw new Error('元のVRMが見つかりません');
+      $('closetModal').hidden = true;
+      openCloset(4); c.heading = Math.PI/2;
+      await swapModel(c, buf.slice(0));
+      const count = setClothingVisible(c, false);
+      store.set('outfitNow:' + c.key, 'none');
+      if (!count) {
+        store.set('outfitNow:' + c.key, 'base');
+        say('このVRMは衣装と身体が一体になっていて、衣装だけ外せないみたい', 2800, c);
+      } else {
+        say('衣装を外したよ', 2000, c);
+      }
+    } catch(e) {
+      console.error(e); say('衣装を外せなかったみたい', 2200, c);
+    } finally {
+      swapping = false; sEl.remove();
+      if (!$('closetModal').hidden) renderCloset();
+    }
+  }
   async function restoreOutfit(c){
     const id = outfitNow(c); if (id === 'base') return;
+    if (id === 'none') {
+      const buf = await baseBuf(c); if (!buf) { store.set('outfitNow:' + c.key, 'base'); return; }
+      await swapModel(c, buf.slice(0));
+      const count = setClothingVisible(c, false);
+      if (!count) store.set('outfitNow:' + c.key, 'base');
+      return;
+    }
     const rec = await idb.get('outfit:' + c.key + ':' + id); if (!rec || !rec.buf){ store.set('outfitNow:' + c.key, 'base'); return; }
     await swapModel(c, rec.buf.slice(0));
   }
@@ -1895,6 +1949,7 @@ body.zen .poseMoveBar{display:none !important}
           await removeOutfit(c, id); }; r.appendChild(del); }
       box.appendChild(r); };
     row('いつもの服', 'このキャラを最初に読み込んだときの服', 'base', false);
+    row('衣装を外す', '元のVRMに戻して、衣装メッシュを非表示にする', 'none', false);
     outfitList(c).forEach(o => row(o.name, '', o.id, true));
     // color variations still work for models that support them (the built-in one)
     const cc = $('closetColors'); cc.innerHTML = '';
@@ -1911,6 +1966,11 @@ body.zen .poseMoveBar{display:none !important}
     if (swapping || !c) return; swapping = true; renderCloset();
     const sEl = document.createElement('div'); sEl.className = 'status'; sEl.textContent = 'おきがえ中…'; document.body.appendChild(sEl);
     try {
+      if (id === 'none') {
+        swapping = false;
+        await wearNoOutfit(c);
+        return;
+      }
       const buf = id === 'base' ? await baseBuf(c) : ((await idb.get('outfit:' + c.key + ':' + id)) || {}).buf;
       if (!buf) throw new Error('missing');
       $('closetModal').hidden = true;
