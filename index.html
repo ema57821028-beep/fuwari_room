@@ -1298,7 +1298,7 @@ body.zen .poseMoveBar{display:none !important}
   function applyOutfit(c){
     const o = OUTFITS.find(x => x.id === c.wearing) || OUTFITS[0];
     c.vrm.scene.traverse(ob => { if (!ob.isMesh) return; (Array.isArray(ob.material) ? ob.material : [ob.material]).forEach(m => {
-      const key = ['Tops','Bottoms','Tie','Body'].find(k => (m.name||'').includes(k)); if (!key) return;
+      const key = ['Tops','Bottoms','Tie','Body'].find(k => (m.name||'').includes(k)); if (!key) return; if (m.userData && m.userData.skinOverride) return;
       const cur = m.map || (m.uniforms && m.uniforms.map && m.uniforms.map.value); if (!cur || !cur.image) return;
       if (!c.origTex.has(m)) c.origTex.set(m, {map:cur, shade:m.shadeMultiplyTexture || null});
       const o0 = c.origTex.get(m); let tex = o0.map; const fn = o.id === 'default' ? null : recolorFn(key, o);
@@ -1783,7 +1783,7 @@ body.zen .poseMoveBar{display:none !important}
     const old = c.vrm; c.group.remove(old.scene); try { THREE_VRM.VRMUtils.deepDispose(old.scene); } catch(e){}
     c.group.add(v.scene); if (v.lookAt) v.lookAt.target = camera;
     c.vrm = v; c.nodes = nodes; c.tongueMeshes = findTongues(v); c.hipsRestY = nodes.hips.position.y;
-    c.origTex = new Map(); c.texCache = new Map(); c.garmentVisibility = new Map();
+    c.origTex = new Map(); c.texCache = new Map(); c.garmentVisibility = new Map(); c.skinTexs = []; c.skinTexByMat = new Map();
     try { analyzeClosetVRM(c); } catch(e) { console.warn('VRM analysis', e); }
     props.forEach(({r}) => { try { (r.target === 'world' ? c.group : (propTarget(c, r.target) || c.group)).add(r.obj); } catch(e){} });
     try { applyOutfit(c); } catch(e){}
@@ -1867,47 +1867,285 @@ body.zen .poseMoveBar{display:none !important}
   }
   const skinTextureList = c => store.get('skinTextures:' + c.key, []);
   const skinTextureNow = c => store.get('skinTextureNow:' + c.key, 'base');
-  async function applySkinTexture(c){
-    if (!c || !c.vrm) return;
-    const id = skinTextureNow(c);
-    if (c.skinTextureObj){ c.skinTextureObj.dispose(); c.skinTextureObj = null; }
-    if (id === 'base'){
-      try { applyOutfit(c); } catch(e){}
-      return;
-    }
-    const rec = await idb.get('skinTexture:' + c.key + ':' + id);
-    if (!rec || !rec.blob) { store.set('skinTextureNow:' + c.key, 'base'); try { applyOutfit(c); } catch(e){}; return; }
-    const url = URL.createObjectURL(rec.blob);
-    try {
-      const tex = await new Promise((resolve, reject) => new THREE.TextureLoader().load(url, resolve, undefined, reject));
-      URL.revokeObjectURL(url);
-      tex.flipY = false;
-      if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
-      tex.needsUpdate = true;
-      applySkinFitToTexture(tex, c);
-      let applied = 0;
-      c.vrm.scene.traverse(ob => {
-        if (!ob.isMesh) return;
-        (Array.isArray(ob.material) ? ob.material : [ob.material]).forEach(m => {
-          if (!/(Body|Skin)/i.test(m.name || '')) return;
-          if ('map' in m) { m.map = tex; m.needsUpdate = true; applied++; }
-          else if (m.uniforms && m.uniforms.map) { m.uniforms.map.value = tex; applied++; }
-        });
+  // ---------- skin texture auto-fit ----------
+  // The imported texture is registered against the VRM it is worn on:
+  //  - the UV layout of every Body / Skin material is rasterised into a mask,
+  //  - the material's original texture is used as a picture reference,
+  //  - for VRM imports, the source model's own UV layout is stored too.
+  // A search over offset / scale / rotation (the same transform three.js applies to the texture)
+  // maximises the match, separately for each skin material. Results are cached per VRM and per texture.
+  const FIT_N = 128, FIT_VER = 3;
+  const FIT_KEYS = ['offsetX','offsetY','scaleX','scaleY','rotation'];
+  const FIT_RANGE = {offsetX:[-1,1], offsetY:[-1,1], scaleX:[.1,4], scaleY:[.1,4], rotation:[-180,180]};
+  const defaultSkinFit = () => ({offsetX:0, offsetY:0, scaleX:1, scaleY:1, rotation:0});
+  const skinAnalysisKey = c => 'skinAnalysis:' + c.key;
+  const autoFitKey = (c, id) => 'skinAutoFit:' + c.key + ':' + (c.skinModelSignature || 'unscanned') + ':' + id;
+  const fitYield = () => new Promise(r => setTimeout(r, 16));
+  const matMap = m => m ? (m.map || (m.uniforms && m.uniforms.map && m.uniforms.map.value) || null) : null;
+  function setMatMap(m, tex){ if ('map' in m) m.map = tex; else if (m.uniforms && m.uniforms.map) m.uniforms.map.value = tex; m.needsUpdate = true; }
+  function imgSize(img){ return img ? [img.naturalWidth || img.videoWidth || img.width || 0, img.naturalHeight || img.videoHeight || img.height || 0] : [0, 0]; }
+  // skin materials of a VRM, each with the geometry (and material slot) that uses it
+  function skinTargets(c){
+    // three-vrm adds "(Outline)" copies of MToon materials: they share the texture, so they share the fit
+    const map = new Map();
+    c.vrm.scene.traverse(ob => {
+      if (!ob.isMesh || !ob.geometry || !ob.geometry.attributes || !ob.geometry.attributes.uv) return;
+      const multi = Array.isArray(ob.material), mats = multi ? ob.material : [ob.material];
+      mats.forEach((m, mi) => {
+        if (!m || !/(Body|Skin)/i.test(m.name || '')) return;
+        const key = (m.name || 'Skin').replace(/\s*\(Outline\)\s*/ig, '').trim() || 'Skin';
+        if (!map.has(key)) map.set(key, {key, mat:null, mats:[], parts:[], seen:new Set()});
+        const t = map.get(key);
+        if (!t.mats.includes(m)) t.mats.push(m);
+        if (!t.mat && !/Outline/i.test(m.name || '')) t.mat = m;
+        const gk = ob.geometry.uuid + ':' + (multi ? mi : -1);
+        if (!t.seen.has(gk)){ t.seen.add(gk); t.parts.push({geo:ob.geometry, mi: multi ? mi : -1}); }
       });
-      if (!applied) { tex.dispose(); throw new Error('肌のマテリアル（Body / Skin）が見つかりません'); }
-      c.skinTextureObj = tex;
-    } catch(e) {
-      URL.revokeObjectURL(url);
-      throw e;
-    }
+    });
+    return [...map.values()].map(t => { t.mat = t.mat || t.mats[0]; delete t.seen; return t; });
   }
-  async function selectSkinTexture(c, id){
+  // draw the UV triangles of the given geometry into an N x N canvas (white = used by the material)
+  function rasterUVCanvas(parts, N){
+    const cv = document.createElement('canvas'); cv.width = cv.height = N;
+    const g = cv.getContext('2d'); g.fillStyle = g.strokeStyle = '#fff'; g.lineWidth = 1; g.lineJoin = 'round';
+    g.beginPath();
+    parts.forEach(({geo, mi}) => {
+      const uv = geo.attributes.uv, idx = geo.index, total = idx ? idx.count : uv.count;
+      const ranges = (mi < 0 || !geo.groups || !geo.groups.length) ? [[0, total]]
+        : geo.groups.filter(gr => gr.materialIndex === mi).map(gr => [gr.start, Math.min(total, gr.start + gr.count)]);
+      ranges.forEach(([s, e]) => {
+        for (let i = s; i + 3 <= e; i += 3){
+          const a = idx ? idx.getX(i) : i; let b = idx ? idx.getX(i+1) : i+1, cc = idx ? idx.getX(i+2) : i+2;
+          const ax = uv.getX(a)*N, ay = uv.getY(a)*N; let bx = uv.getX(b)*N, by = uv.getY(b)*N, cx = uv.getX(cc)*N, cy = uv.getY(cc)*N;
+          // same winding for every triangle, so overlapping / mirrored islands don't cancel out
+          if ((bx-ax)*(cy-ay) - (by-ay)*(cx-ax) < 0){ [bx, cx] = [cx, bx]; [by, cy] = [cy, by]; }
+          g.moveTo(ax, ay); g.lineTo(bx, by); g.lineTo(cx, cy); g.closePath();
+        }
+      });
+    });
+    g.fill('nonzero'); g.stroke();
+    return cv;
+  }
+  function alphaOfCanvas(cv){
+    const N = cv.width, d = cv.getContext('2d').getImageData(0, 0, N, N).data, out = new Float32Array(N*N);
+    let sum = 0; for (let i = 0; i < N*N; i++){ out[i] = d[i*4+3]/255; sum += out[i]; }
+    return sum > 4 ? out : null;
+  }
+  function boxBlur(a, N){
+    const t = new Float32Array(N*N), o = new Float32Array(N*N);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++){ const i = y*N+x; t[i] = (a[i] + a[y*N+Math.max(0,x-1)] + a[y*N+Math.min(N-1,x+1)])/3; }
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++){ const i = y*N+x; o[i] = (t[i] + t[Math.max(0,y-1)*N+x] + t[Math.min(N-1,y+1)*N+x])/3; }
+    return o;
+  }
+  // brightness / alpha / edge maps of an image at N x N
+  function gridFromImage(img, N){
+    const cv = document.createElement('canvas'); cv.width = cv.height = N;
+    const g = cv.getContext('2d', {willReadFrequently:true}); g.imageSmoothingEnabled = true; try { g.imageSmoothingQuality = 'high'; } catch(e){}
+    g.drawImage(img, 0, 0, N, N);
+    const d = g.getImageData(0, 0, N, N).data, gray = new Float32Array(N*N), alpha = new Float32Array(N*N);
+    let aSum = 0;
+    for (let i = 0; i < N*N; i++){ const a = d[i*4+3]/255; alpha[i] = a; aSum += a; gray[i] = (0.299*d[i*4] + 0.587*d[i*4+1] + 0.114*d[i*4+2])/255*a; }
+    const bl = boxBlur(gray, N), grad = new Float32Array(N*N);
+    for (let y = 1; y < N-1; y++) for (let x = 1; x < N-1; x++){ const i = y*N+x; grad[i] = Math.hypot(bl[i+1]-bl[i-1], bl[i+N]-bl[i-N]); }
+    const aMean = aSum/(N*N);
+    return {N, gray, grad, alpha: (aMean > .03 && aMean < .97) ? alpha : null};
+  }
+  function samp(a, N, u, v){
+    let x = u*N - .5, y = v*N - .5;
+    x = x < 0 ? 0 : x > N-1 ? N-1 : x; y = y < 0 ? 0 : y > N-1 ? N-1 : y;
+    const x0 = x|0, y0 = y|0, x1 = x0 < N-1 ? x0+1 : x0, y1 = y0 < N-1 ? y0+1 : y0, fx = x-x0, fy = y-y0;
+    const r0 = a[y0*N+x0]*(1-fx) + a[y0*N+x1]*fx, r1 = a[y1*N+x0]*(1-fx) + a[y1*N+x1]*fx;
+    return r0*(1-fy) + r1*fy;
+  }
+  // identical to THREE.Matrix3.setUvTransform(offset, repeat, rotation, center=.5)
+  function uvMat(p){
+    const r = p.rotation*Math.PI/180, c = Math.cos(r), s = Math.sin(r), sx = p.scaleX, sy = p.scaleY, cx = .5, cy = .5;
+    return [sx*c, sx*s, -sx*(c*cx + s*cy) + cx + p.offsetX, -sy*s, sy*c, -sy*(-s*cx + c*cy) + cy + p.offsetY];
+  }
+  const ncc = (n, sx, sy, sxx, syy, sxy) => { if (n < 8) return 0; const cov = sxy - sx*sy/n, vx = sxx - sx*sx/n, vy = syy - sy*sy/n; return (vx > 1e-9 && vy > 1e-9) ? cov/Math.sqrt(vx*vy) : 0; };
+  function fitPoints(T, n){
+    const P = {u:new Float32Array(n*n), v:new Float32Array(n*n), m:new Float32Array(n*n), g:new Float32Array(n*n), d:new Float32Array(n*n)};
+    for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++){
+      const u = (x+.5)/n, v = (y+.5)/n; P.u[i] = u; P.v[i] = v;
+      P.m[i] = T.mask ? samp(T.mask, T.N, u, v) : 1;
+      if (T.gray){ P.g[i] = samp(T.gray, T.N, u, v); P.d[i] = samp(T.grad, T.N, u, v); }
+    }
+    return P;
+  }
+  function fitScore(p, P, S, W){
+    const [a, b, c0, d, e, f] = uvMat(p), n = P.u.length, N = S.N, useMask = W.mask, useImg = W.img;
+    let mn = 0, m1 = 0, m2 = 0, m11 = 0, m22 = 0, m12 = 0;
+    let gn = 0, g1 = 0, g2 = 0, g11 = 0, g22 = 0, g12 = 0, d1 = 0, d2 = 0, d11 = 0, d22 = 0, d12 = 0, inM = 0, out = 0;
+    for (let i = 0; i < n; i++){
+      const u = P.u[i], v = P.v[i], su = a*u + b*v + c0, sv = d*u + e*v + f, tm = P.m[i];
+      const inside = su >= 0 && su <= 1 && sv >= 0 && sv <= 1;
+      if (tm > .5){ inM++; if (!inside || (S.cover && samp(S.cover, N, su, sv) < .5)) out++; }
+      if (useMask){ const sm = inside ? samp(S.mask, N, su, sv) : 0; mn++; m1 += tm; m2 += sm; m11 += tm*tm; m22 += sm*sm; m12 += tm*sm; }
+      if (useImg && tm > .5){
+        const sg = samp(S.gray, N, su, sv), sd = samp(S.grad, N, su, sv), tg = P.g[i], td = P.d[i];
+        gn++; g1 += tg; g2 += sg; g11 += tg*tg; g22 += sg*sg; g12 += tg*sg; d1 += td; d2 += sd; d11 += td*td; d22 += sd*sd; d12 += td*sd;
+      }
+    }
+    const mk = useMask ? ncc(mn, m1, m2, m11, m22, m12) : 0;
+    const im = useImg ? .6*ncc(gn, g1, g2, g11, g22, g12) + .4*ncc(gn, d1, d2, d11, d22, d12) : 0;
+    const base = useMask && useImg ? .5*mk + .5*im : useMask ? mk : im;
+    return base - .5*(inM ? out/inM : 0);   // parts of the body that would sample outside the image are penalised
+  }
+  function clampFit(p){ FIT_KEYS.forEach(k => { const [lo, hi] = FIT_RANGE[k]; p[k] = Math.min(hi, Math.max(lo, p[k])); }); return p; }
+  function refineFit(p0, P, S, W){
+    let cur = clampFit(Object.assign({}, p0)), cs = fitScore(cur, P, S, W);
+    const st = {offsetX:.04, offsetY:.04, scaleX:.08, scaleY:.08, rotation:4};
+    for (let lvl = 0; lvl < 6; lvl++){
+      for (let guard = 0, improved = true; improved && guard < 30; guard++){
+        improved = false;
+        for (const k of FIT_KEYS) for (const dir of [-1, 1]){
+          const q = Object.assign({}, cur); q[k] = /^scale/.test(k) ? cur[k]*(1 + dir*st[k]) : cur[k] + dir*st[k]; clampFit(q);
+          const s = fitScore(q, P, S, W); if (s > cs + 1e-5){ cur = q; cs = s; improved = true; }
+        }
+      }
+      FIT_KEYS.forEach(k => st[k] /= 2);
+    }
+    return {p:cur, s:cs};
+  }
+  function searchFit(T, S, W){
+    const Pc = fitPoints(T, 32), Pf = fitPoints(T, 80), id = defaultSkinFit();
+    const idS = fitScore(id, Pf, S, W);
+    if (idS > .85) return {p:id, s:idS};                       // already lines up (same base model)
+    const cands = [{p:id, s:fitScore(id, Pc, S, W)}];
+    const push = (p, s) => { cands.push({p, s}); cands.sort((x, y) => y.s - x.s); if (cands.length > 5) cands.pop(); };
+    for (const rot of [0, 180, 90, -90]){
+      if (rot && cands[0].s > .5) break;                        // only try rotated layouts when upright clearly fails
+      for (let k = 0; k <= 8; k++){
+        const sc = Math.pow(2, (k-4)/4);
+        for (let tx = -.6; tx <= .601; tx += .075) for (let ty = -.6; ty <= .601; ty += .075){
+          const p = {offsetX:tx, offsetY:ty, scaleX:sc, scaleY:sc, rotation:rot};
+          push(p, fitScore(p, Pc, S, W) - (rot ? .08 : 0));
+        }
+      }
+    }
+    let best = {p:id, s:idS};
+    cands.forEach(cd => { const r = refineFit(cd.p, Pf, S, W); r.s -= (Math.abs(r.p.rotation) > 45 ? .08 : 0); if (r.s > best.s) best = r; });
+    if (best.s - idS < .015) best = {p:id, s:idS};             // don't drift for a negligible gain
+    const r90 = Math.round(best.p.rotation/90)*90; if (Math.abs(best.p.rotation - r90) < 1) best.p.rotation = r90;
+    FIT_KEYS.forEach(k => best.p[k] = +best.p[k].toFixed(k === 'rotation' ? 1 : 4));
+    return best;
+  }
+  function nameBonus(a, b){
+    const tok = s => ((s || '').match(/face|body|head/ig) || []).map(x => x.toLowerCase());
+    const A = tok(a), B = tok(b); if (!A.length || !B.length) return 0;
+    return A.some(x => B.includes(x)) ? .05 : -.05;
+  }
+  async function autoFitSkin(c, targets, parts){
+    const plan = {v:FIT_VER, at:Date.now(), mats:{}};
+    const S = parts.map(pt => { const G = gridFromImage(pt.img, FIT_N); return {N:FIT_N, gray:G.gray, grad:G.grad, mask: pt.mask || null, cover: pt.mask ? null : G.alpha, size: imgSize(pt.img)}; });
+    for (const t of targets){
+      await fitYield();
+      const orig = (t.mat.userData.skinOrig && t.mat.userData.skinOrig.map) || matMap(t.mat);
+      const T = {N:FIT_N, mask: alphaOfCanvas(rasterUVCanvas(t.parts, FIT_N)), gray:null, grad:null};
+      if (orig && orig.image && imgSize(orig.image)[0]){ try { const G = gridFromImage(orig.image, FIT_N); T.gray = G.gray; T.grad = G.grad; } catch(e){ console.warn('skin reference', e); } }
+      let best = null;
+      for (let si = 0; si < S.length; si++){
+        const W = {mask: !!(T.mask && S[si].mask), img: !!T.gray};
+        const r = (W.mask || W.img) ? searchFit(T, S[si], W) : {p:defaultSkinFit(), s:0};
+        r.s += nameBonus(parts[si].mat, t.key);
+        if (orig && orig.image){ const [ow, oh] = imgSize(orig.image), [sw, sh] = S[si].size; if (ow && ow === sw && oh === sh) r.s += .04; }   // same resolution as this part's own texture
+        if (!best || r.s > best.s) best = Object.assign(r, {part:si});
+        await fitYield();
+      }
+      plan.mats[t.key] = {p:best.p, score:+best.s.toFixed(3), part:best.part, use:true, auto:true};
+    }
+    // several skin materials (e.g. face + body): only dress the ones the texture actually fits
+    const keys = Object.keys(plan.mats);
+    if (keys.length > 1){
+      const top = Math.max(...keys.map(k => plan.mats[k].score));
+      keys.forEach(k => { const sc = plan.mats[k].score; plan.mats[k].use = sc === top || (sc >= .45 && sc >= top - .2); });
+    }
+    return plan;
+  }
+  function blobToImage(blob){
+    if (typeof createImageBitmap === 'function') return createImageBitmap(blob).catch(() => blobToImageEl(blob));
+    return blobToImageEl(blob);
+  }
+  function blobToImageEl(blob){
+    return new Promise((resolve, reject) => { const url = URL.createObjectURL(blob), im = new Image();
+      im.onload = () => { URL.revokeObjectURL(url); resolve(im); }; im.onerror = e => { URL.revokeObjectURL(url); reject(e); }; im.src = url; });
+  }
+  async function loadSkinParts(c, id, rec){
+    if (c.skinPartsCache && c.skinPartsCache.id === id) return c.skinPartsCache.parts;
+    const src = (rec.parts && rec.parts.length) ? rec.parts : [{mat:'', blob:rec.blob, mask:null}];
+    const parts = [];
+    for (const pt of src){
+      if (!pt.blob) continue;
+      const img = await blobToImage(pt.blob);
+      let mask = null;
+      if (pt.mask){ try { mask = gridFromImage(await blobToImage(pt.mask), FIT_N).alpha; } catch(e){} }
+      parts.push({mat:pt.mat || '', img, mask});
+    }
+    c.skinPartsCache = {id, parts};
+    return parts;
+  }
+  function rememberSkinOrig(c, m){
+    if (m.userData.skinOrig) return;
+    const o = c.origTex && c.origTex.get(m);
+    m.userData.skinOrig = {map: o ? o.map : matMap(m), shade: o ? o.shade : ('shadeMultiplyTexture' in m ? m.shadeMultiplyTexture : null)};
+  }
+  function clearSkinOverride(c, targets){
+    (c.skinTexs || []).forEach(t => t.dispose()); c.skinTexs = []; c.skinTexByMat = new Map();
+    targets.forEach(t => t.mats.forEach(m => { if (!m.userData.skinOverride) return;
+      setMatMap(m, m.userData.skinOrig.map); if ('shadeMultiplyTexture' in m) m.shadeMultiplyTexture = m.userData.skinOrig.shade; delete m.userData.skinOverride; }));
+  }
+  function setTexFit(tex, p){
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.center.set(.5, .5);
+    tex.offset.set(p.offsetX, p.offsetY); tex.repeat.set(p.scaleX, p.scaleY); tex.rotation = p.rotation*Math.PI/180;
+    tex.updateMatrix();
+  }
+  function applySkinPlan(c, targets, parts, plan){
+    let applied = 0;
+    targets.forEach(t => {
+      const r = plan.mats[t.key]; if (!r || !r.use) return;
+      const part = parts[r.part] || parts[0]; if (!part) return;
+      const tex = new THREE.Texture(part.img); tex.flipY = false;
+      if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+      setTexFit(tex, r.p); tex.needsUpdate = true;
+      t.mats.forEach(m => { setMatMap(m, tex);
+        if (m.userData.skinOrig.shade && 'shadeMultiplyTexture' in m) m.shadeMultiplyTexture = tex;   // keep the shadow tone in step with the new skin
+        m.userData.skinOverride = true; });
+      c.skinTexs.push(tex); c.skinTexByMat.set(t.key, tex); applied++;
+    });
+    return applied;
+  }
+  async function applySkinTexture(c, opts = {}){
+    if (!c || !c.vrm) return null;
+    const id = skinTextureNow(c), targets = skinTargets(c);
+    targets.forEach(t => t.mats.forEach(m => rememberSkinOrig(c, m)));
+    clearSkinOverride(c, targets);
+    if (id === 'base'){ try { applyOutfit(c); } catch(e){} return null; }
+    const rec = await idb.get('skinTexture:' + c.key + ':' + id);
+    if (!rec || (!rec.blob && !(rec.parts && rec.parts.length))){ store.set('skinTextureNow:' + c.key, 'base'); try { applyOutfit(c); } catch(e){} return null; }
+    if (!targets.length) throw new Error('肌のマテリアル（Body / Skin）が見つかりません');
+    const parts = await loadSkinParts(c, id, rec);
+    if (!parts.length) throw new Error('肌テクスチャを読み取れません');
+    if (!c.skinModelSignature) analyzeClosetVRM(c);
+    const key = autoFitKey(c, id);
+    let plan = store.get(key, null);
+    const valid = plan && plan.v === FIT_VER && plan.mats && targets.every(t => plan.mats[t.key]);
+    if (opts.refit || !valid){
+      const sEl = document.createElement('div'); sEl.className = 'status'; sEl.textContent = '肌テクスチャをこのVRMに自動調整しています…'; document.body.appendChild(sEl);
+      try { await fitYield(); plan = await autoFitSkin(c, targets, parts); store.set(key, plan); }
+      finally { sEl.remove(); }
+    }
+    if (!applySkinPlan(c, targets, parts, plan)) throw new Error('このVRMに合う肌マテリアルが見つかりませんでした');
+    return plan;
+  }
+  const fitPercent = plan => { if (!plan) return null; const v = Object.values(plan.mats).filter(m => m.use).map(m => m.score); return v.length ? Math.round(Math.max(0, Math.min(1, Math.max(...v)))*100) : 0; };
+  async function selectSkinTexture(c, id, opts = {}){
     if (!c || swapping) return;
     try {
       store.set('skinTextureNow:' + c.key, id);
-      await applySkinTexture(c);
+      const plan = await applySkinTexture(c, opts);
       renderCloset();
-      toast(id === 'base' ? '肌テクスチャを元に戻したよ' : '肌テクスチャを変更したよ');
+      const pc = fitPercent(plan);
+      toast(id === 'base' ? '肌テクスチャを元に戻したよ' : `肌テクスチャをこのVRMに自動調整して適用したよ（一致度 ${pc}%）`);
     } catch(e) {
       console.error(e);
       store.set('skinTextureNow:' + c.key, 'base');
@@ -1916,10 +2154,6 @@ body.zen .poseMoveBar{display:none !important}
       renderCloset();
     }
   }
-  const skinFitKey = c => 'skinFit:' + c.key + ':' + (c.skinModelSignature || 'unscanned');
-  const skinAnalysisKey = c => 'skinAnalysis:' + c.key;
-  const defaultSkinFit = () => ({offsetX:0, offsetY:0, scaleX:1, scaleY:1, rotation:0});
-  const getSkinFit = c => Object.assign(defaultSkinFit(), store.get(skinFitKey(c), {}));
   function analyzeClosetVRM(c){
     if (!c || !c.vrm) throw new Error('解析するVRMが見つかりません');
     const meshes = [], targets = [];
@@ -1943,43 +2177,62 @@ body.zen .poseMoveBar{display:none !important}
     store.set(skinAnalysisKey(c), report);
     return report;
   }
-  function applySkinFitToTexture(tex, c){
-    const f = getSkinFit(c);
-    tex.wrapS = THREE.ClampToEdgeWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.center.set(.5,.5);
-    tex.offset.set(f.offsetX, f.offsetY);
-    tex.repeat.set(f.scaleX, f.scaleY);
-    tex.rotation = f.rotation * Math.PI / 180;
-    tex.needsUpdate = true;
-  }
   function renderSkinFitPanel(c){
     const panel = $('skinFitPanel'); if (!panel || !c) return;
-    const report = store.get(skinAnalysisKey(c), null), fit = getSkinFit(c);
+    const report = store.get(skinAnalysisKey(c), null), id = skinTextureNow(c);
     panel.innerHTML = '';
-    const heading = document.createElement('div'); heading.style.cssText = 'font-weight:700;margin-bottom:6px'; heading.textContent = 'このVRMに合わせる'; panel.appendChild(heading);
-    const desc = document.createElement('div'); desc.style.cssText = 'font-size:12px;opacity:.8;line-height:1.5;margin-bottom:8px';
-    desc.textContent = report ? `解析済み：メッシュ ${report.meshCount}個／UVあり ${report.uvMeshCount}個／肌マテリアル ${report.targetCount}個` : '最初に現在のVRMを解析して、肌メッシュとUV情報を調べます。'; panel.appendChild(desc);
-    const scan = document.createElement('button'); scan.type='button'; scan.className='small'; scan.textContent='このVRMを解析'; scan.disabled=swapping;
-    scan.onclick=()=>{ try { const r=analyzeClosetVRM(c); renderSkinFitPanel(c); toast(r.targetCount ? `解析完了：肌マテリアル ${r.targetCount}個を確認` : '解析したけど、Body / Skinという名前の肌マテリアルが見つからなかったよ'); } catch(e){toast(e.message||'解析できませんでした');} };
-    panel.appendChild(scan);
-    if (report && report.targetCount){
-      const names=document.createElement('div'); names.style.cssText='font-size:11px;opacity:.75;margin:6px 0 8px';
-      names.textContent='対象：'+report.targets.slice(0,5).map(x=>x.mesh+' ['+x.materials.join(', ')+']').join(' / '); panel.appendChild(names);
-    } else if(report){
-      const warn=document.createElement('div'); warn.style.cssText='font-size:11px;color:#ffcf8a;margin:6px 0'; warn.textContent='肌マテリアルを特定できません。VRM内のマテリアル名が Body または Skin か確認してください。'; panel.appendChild(warn);
+    const el = (tag, css, text) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; };
+    panel.appendChild(el('div', 'font-weight:700;margin-bottom:6px', 'このVRMに自動で合わせる'));
+    panel.appendChild(el('div', 'font-size:12px;opacity:.8;line-height:1.5;margin-bottom:8px', report
+      ? `解析済み：メッシュ ${report.meshCount}個／UVあり ${report.uvMeshCount}個／肌マテリアル ${report.targetCount}個`
+      : '現在のVRMの肌メッシュとUV配置を調べます。'));
+    if (report && !report.targetCount) panel.appendChild(el('div', 'font-size:11px;color:#ffcf8a;margin:6px 0', '肌マテリアルを特定できません。VRM内のマテリアル名が Body または Skin か確認してください。'));
+    if (id === 'base'){
+      panel.appendChild(el('div', 'font-size:12px;opacity:.75;line-height:1.5', '肌テクスチャを選ぶと、このVRMのUV配置と元の肌テクスチャを解析して、位置・倍率・回転を部位ごとに自動で合わせます。'));
+      return;
     }
-    const controls=[['横位置','offsetX',-1,1,.01],['縦位置','offsetY',-1,1,.01],['横サイズ','scaleX',.1,2,.01],['縦サイズ','scaleY',.1,2,.01],['回転','rotation',-180,180,1]];
-    controls.forEach(([label,key,min,max,step])=>{
-      const row=document.createElement('label'); row.style.cssText='display:grid;grid-template-columns:72px 1fr 48px;gap:8px;align-items:center;margin:7px 0;font-size:12px';
-      const title=document.createElement('span'); title.textContent=label;
-      const input=document.createElement('input'); input.type='range'; input.min=min; input.max=max; input.step=step; input.value=fit[key]; input.style.width='100%';
-      const value=document.createElement('span'); value.textContent=key==='rotation'?Math.round(fit[key])+'°':Number(fit[key]).toFixed(2); value.style.textAlign='right';
-      input.oninput=()=>{ const next=getSkinFit(c); next[key]=Number(input.value); store.set(skinFitKey(c),next); value.textContent=key==='rotation'?Math.round(next[key])+'°':next[key].toFixed(2); if(c.skinTextureObj) applySkinFitToTexture(c.skinTextureObj,c); };
-      row.append(title,input,value); panel.appendChild(row);
-    });
-    const reset=document.createElement('button'); reset.type='button'; reset.className='small'; reset.textContent='調整をリセット'; reset.style.marginTop='4px';
-    reset.onclick=()=>{store.set(skinFitKey(c),defaultSkinFit());renderSkinFitPanel(c);if(c.skinTextureObj)applySkinFitToTexture(c.skinTextureObj,c);}; panel.appendChild(reset);
-    const note=document.createElement('div'); note.style.cssText='font-size:11px;opacity:.7;line-height:1.45;margin-top:8px'; note.textContent='調整値はVRMごとに保存されます。画像の部位を自動認識してUVを完全に描き替える機能ではなく、UV上の位置・倍率・回転を合わせるための調整です。'; panel.appendChild(note);
+    const plan = store.get(autoFitKey(c, id), null);
+    if (!plan || !plan.mats){ panel.appendChild(el('div', 'font-size:12px;opacity:.75', '自動調整の結果がまだありません。')); }
+    const keys = plan && plan.mats ? Object.keys(plan.mats) : [];
+    if (keys.length){
+      if (!keys.includes(c.skinFitSel)) c.skinFitSel = keys.find(k => plan.mats[k].use) || keys[0];
+      keys.forEach(k => {
+        const r = plan.mats[k], row = el('div', 'display:flex;align-items:center;gap:8px;font-size:12px;margin:4px 0');
+        const rb = document.createElement('input'); rb.type = 'radio'; rb.name = 'skinFitSel'; rb.checked = c.skinFitSel === k;
+        rb.onchange = () => { c.skinFitSel = k; renderSkinFitPanel(c); };
+        const nm = el('span', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer', k); nm.onclick = () => { c.skinFitSel = k; renderSkinFitPanel(c); };
+        const pc = Math.round(Math.max(0, Math.min(1, r.score))*100);
+        const badge = el('span', 'opacity:.8;' + (pc < 35 ? 'color:#ffcf8a' : ''), `一致度 ${pc}%${r.auto ? '' : '・手動'}`);
+        const use = el('label', 'display:flex;align-items:center;gap:3px'); const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!r.use;
+        cb.onclick = e => e.stopPropagation();
+        cb.onchange = async () => { const p = store.get(autoFitKey(c, id), plan); p.mats[k].use = cb.checked; store.set(autoFitKey(c, id), p);
+          try { await applySkinTexture(c); } catch(e){ toast(e.message || '適用できなかったよ'); } renderSkinFitPanel(c); };
+        use.append(cb, el('span', '', '適用'));
+        row.append(rb, nm, badge, use); panel.appendChild(row);
+      });
+      const r = plan.mats[c.skinFitSel];
+      const controls = [['横位置','offsetX',.005],['縦位置','offsetY',.005],['横サイズ','scaleX',.005],['縦サイズ','scaleY',.005],['回転','rotation',.5]];
+      controls.forEach(([label, key, step]) => {
+        const row = el('label', 'display:grid;grid-template-columns:72px 1fr 48px;gap:8px;align-items:center;margin:7px 0;font-size:12px');
+        const input = document.createElement('input'); input.type = 'range'; input.min = FIT_RANGE[key][0]; input.max = FIT_RANGE[key][1]; input.step = step; input.value = r.p[key]; input.style.width = '100%'; input.disabled = !r.use;
+        const fmt = v => key === 'rotation' ? Math.round(v) + '°' : Number(v).toFixed(2);
+        const value = el('span', 'text-align:right', fmt(r.p[key]));
+        input.oninput = () => {
+          const p = store.get(autoFitKey(c, id), plan), m = p.mats[c.skinFitSel]; m.p[key] = Number(input.value); m.auto = false; store.set(autoFitKey(c, id), p);
+          value.textContent = fmt(m.p[key]); const tex = c.skinTexByMat && c.skinTexByMat.get(c.skinFitSel); if (tex) setTexFit(tex, m.p);
+        };
+        row.append(el('span', '', label), input, value); panel.appendChild(row);
+      });
+    }
+    const btns = el('div', 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px');
+    const refit = document.createElement('button'); refit.type = 'button'; refit.className = 'small primary'; refit.textContent = '自動調整をやり直す'; refit.disabled = swapping;
+    refit.onclick = async () => { refit.disabled = true; try { analyzeClosetVRM(c); store.set(autoFitKey(c, id), null); await selectSkinTexture(c, id, {refit:true}); } finally { renderSkinFitPanel(c); } };
+    const plain = document.createElement('button'); plain.type = 'button'; plain.className = 'small'; plain.textContent = 'この部位を補正なしに'; plain.disabled = !keys.length;
+    plain.onclick = () => { const p = store.get(autoFitKey(c, id), plan); if (!p || !p.mats[c.skinFitSel]) return; const m = p.mats[c.skinFitSel]; m.p = defaultSkinFit(); m.auto = false; store.set(autoFitKey(c, id), p);
+      const tex = c.skinTexByMat && c.skinTexByMat.get(c.skinFitSel); if (tex) setTexFit(tex, m.p); renderSkinFitPanel(c); };
+    btns.append(refit, plain); panel.appendChild(btns);
+    panel.appendChild(el('div', 'font-size:11px;opacity:.7;line-height:1.45;margin-top:8px',
+      'VRMを読み込んだ／着替えたタイミングで、そのVRMのUV配置と元の肌に合わせて自動調整します（結果はVRMとテクスチャの組み合わせごとに保存）。一致度が低い部位は自動で適用を外します。UV配置そのものが大きく違うモデル同士では、位置・倍率・回転の補正だけでは完全には合わないことがあります。'));
   }
   function renderCloset(){
     const c = closetFor, box = $('closetList'); box.innerHTML = ''; if (!c) return;
@@ -1999,6 +2252,8 @@ body.zen .poseMoveBar{display:none !important}
         del.onclick = async () => {
           if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = '消す？'; setTimeout(() => { delete del.dataset.armed; del.textContent = '✕'; }, 3000); return; }
           await idb.del('skinTexture:' + c.key + ':' + id);
+          try { const pre = 'life:skinAutoFit:' + c.key + ':'; Object.keys(localStorage).filter(k => k.startsWith(pre) && k.endsWith(':' + id)).forEach(k => localStorage.removeItem(k)); } catch(e){}
+          if (c.skinPartsCache && c.skinPartsCache.id === id) c.skinPartsCache = null;
           store.set('skinTextures:' + c.key, skinTextureList(c).filter(x => x.id !== id));
           if (skinTextureNow(c) === id) await selectSkinTexture(c, 'base');
           renderCloset();
@@ -2064,35 +2319,36 @@ body.zen .poseMoveBar{display:none !important}
     if (f.size > 30*1024*1024){ toast('テクスチャが大きすぎるみたい…（30MBまで）'); return; }
     const sEl = document.createElement('div'); sEl.className = 'status'; sEl.textContent = '肌テクスチャを登録しています…'; document.body.appendChild(sEl);
     try {
-      let blob;
+      let blob; const parts = [];
       if (/\.(vrm|glb)$/i.test(f.name) || f.type === 'application/octet-stream') {
         const buf = await unpackVRM(await f.arrayBuffer());
         const v = await parseVRM(buf.slice(0));
-        let source = null;
-        v.scene.traverse(ob => {
-          if (!ob.isMesh || source) return;
-          (Array.isArray(ob.material) ? ob.material : [ob.material]).forEach(m => {
-            if (source || !/(Body|Skin)/i.test(m.name || '')) return;
-            source = m.map || (m.uniforms && m.uniforms.map && m.uniforms.map.value) || null;
-          });
-        });
-        if (!source || !source.image) throw new Error('VRM内にBody / Skinの肌テクスチャが見つかりません');
-        const img = source.image, w = img.naturalWidth || img.videoWidth || img.width, h = img.naturalHeight || img.videoHeight || img.height;
-        if (!w || !h) throw new Error('肌テクスチャを読み取れません');
-        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-        cv.getContext('2d').drawImage(img, 0, 0, w, h);
-        blob = await new Promise(resolve => cv.toBlob(resolve, 'image/png'));
+        // keep every skin texture of the source VRM together with its UV layout, so it can be auto-fitted later
+        const groups = new Map();
+        skinTargets({vrm:v}).forEach(t => { const tex = matMap(t.mat); if (!tex || !tex.image || !imgSize(tex.image)[0]) return;
+          if (!groups.has(tex)) groups.set(tex, {mat:t.key, parts:[]}); groups.get(tex).parts.push(...t.parts); });
+        if (!groups.size) throw new Error('VRM内にBody / Skinの肌テクスチャが見つかりません');
+        const toBlob = cv => new Promise(resolve => cv.toBlob(resolve, 'image/png'));
+        for (const [tex, gr] of groups){
+          const [w, h] = imgSize(tex.image);
+          const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').drawImage(tex.image, 0, 0, w, h);
+          const mcv = rasterUVCanvas(gr.parts, FIT_N), area = (alphaOfCanvas(mcv) || []).reduce((x, y) => x + y, 0);
+          const tb = await toBlob(cv), mb = await toBlob(mcv);
+          if (tb) parts.push({mat:gr.mat, blob:tb, mask:mb || null, area});
+        }
         try { THREE_VRM.VRMUtils.deepDispose(v.scene); } catch(e){}
-        if (!blob) throw new Error('肌テクスチャを書き出せません');
+        if (!parts.length) throw new Error('肌テクスチャを書き出せません');
+        parts.sort((x, y) => y.area - x.area); parts.forEach(x => delete x.area);
+        blob = parts[0].blob;
       } else if (/^image\//.test(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name)) {
         blob = f.slice(0, f.size, f.type || 'image/png');
       } else throw new Error('VRM、PNG、JPG、WebPを選んでね');
       const id = 's' + Date.now();
       const name = f.name.replace(/\.(vrm|glb|png|jpe?g|webp)$/i, '').slice(0, 24) || '肌テクスチャ';
-      await idb.put('skinTexture:' + c.key + ':' + id, {name, blob});
+      await idb.put('skinTexture:' + c.key + ':' + id, parts.length ? {name, blob, parts} : {name, blob});
       store.set('skinTextures:' + c.key, skinTextureList(c).concat([{id, name}]));
       await selectSkinTexture(c, id);
-      toast('「' + name + '」を肌テクスチャに登録したよ');
+      if (skinTextureNow(c) === id){ const pl = store.get(autoFitKey(c, id), null); toast('「' + name + '」を登録して、このVRMに自動調整したよ（一致度 ' + fitPercent(pl) + '%）'); }
     } catch(e) { console.error(e); toast(e.message || 'このファイルは読み込めなかったよ'); }
     finally { sEl.remove(); renderCloset(); }
   };
