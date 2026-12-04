@@ -79,6 +79,13 @@ button.primary{background:var(--accent);color:#fff}
 .sheetShow[hidden]{display:none}
 .sheet .tabs{display:flex;gap:4px;padding:6px 10px;border-bottom:1px solid var(--line);background:transparent}
 .sec{display:none}.sec.on{display:block}
+.sheet .partBar{flex:0 0 auto;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 10px;border-bottom:1px solid var(--line)}
+.sheet .partBar::-webkit-scrollbar{display:none}
+.sheet .partBar[hidden]{display:none}
+.sheet .partBar #partChips{display:flex;flex-wrap:nowrap;gap:6px;margin:0}
+.sheet .partBar #partChips button{white-space:nowrap;flex:none}
+.sheet .partBar #partChips button.viewChip{font-weight:700}
+.sheet.collapsed .partBar{display:none}
 .row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .row button{padding:8px 13px;font-size:14px}
 .row button.small{font-size:12px;padding:6px 11px}
@@ -125,7 +132,7 @@ body.posing #coins,body.posing #mood{display:none}
 .bar{left:50%;right:auto;bottom:calc(var(--safeB) + 12px);transform:translateX(-50%);flex-wrap:nowrap;gap:4px;padding:5px;
   max-width:calc(100vw - 20px);background:var(--glass);border:1px solid var(--edge);border-radius:999px;
   box-shadow:0 6px 24px #0000001f;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);pointer-events:auto}
-.bar button{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;padding:11px 15px;white-space:nowrap}
+.bar button{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;padding:11px 13px;white-space:nowrap}
 .bar button.primary{background:var(--accent);color:#fff}
 .bar button[aria-expanded="true"]{background:var(--chip-ink);color:var(--card)}
 body.posing .bar,body.posing .more{display:none}
@@ -287,18 +294,23 @@ body.zen .poseMoveBar{display:none !important}
 <div class="stick" id="stick"><i id="knob"></i></div>
 <button class="action" id="action" hidden>…</button>
 <div class="bar" id="bar">
-  <button id="ctrlBtn" class="primary">じぶんで操作</button>
+  <button id="ctrlBtn" class="primary">操作</button>
   <button id="poseBtn">ポーズ</button>
   <button id="motionBtn">モーション</button>
+  <button id="playBtn" type="button" aria-expanded="false" aria-controls="playMenu">遊ぶ</button>
   <button id="moreBtn" type="button" aria-expanded="false" aria-controls="moreMenu">その他</button>
+</div>
+<div class="more" id="playMenu" hidden>
+  <button id="cookBtn">🍳 料理する</button>
+  <button id="cheerBtn">📣 えいえいおー！</button>
+  <button id="hideBtn">🙈 かくれんぼ</button>
+  <button id="sitBtn">🛋 ソファにすわって</button>
+  <button id="windowBtn">🪟 窓の外を見て</button>
 </div>
 <div class="more" id="moreMenu" hidden>
   <button id="callBtn">よぶ</button>
-  <button id="sitBtn">ソファにすわって</button>
-  <button id="windowBtn">窓の外を見て</button>
   <button id="outfitBtn">着替え</button>
   <button id="voiceBtn">🔊 声の設定</button>
-  <button id="hideBtn">🙈 かくれんぼ</button>
   <button id="modelBtn">モデルを追加</button>
   <button id="modelRemove" hidden>このキャラを外す</button>
   <button id="poseRelease" hidden>📌 ポーズをとく</button>
@@ -321,12 +333,11 @@ body.zen .poseMoveBar{display:none !important}
   </div>
   <div class="poseWho" id="poseWho"></div>
   <div class="tabs">
-    <button data-tab="parts" aria-pressed="true">パーツ</button>
-    <button data-tab="poses" aria-pressed="false">ポーズ</button>
-    <button data-tab="face" aria-pressed="false">表情</button>
+    <button data-tab="parts" aria-pressed="true">ポーズ</button>
     <button data-tab="props" aria-pressed="false">小道具</button>
     <button data-tab="code" aria-pressed="false">コード</button>
   </div>
+  <div class="partBar" id="partBar"></div>
   <div class="body">
     <div class="motionNote" id="motionNote" hidden>
       <span>モーション再生中です。表情・口の形・舌はそのまま反映されます。体の向きや手足を変えるときは、モーションを止めてください。</span>
@@ -339,11 +350,11 @@ body.zen .poseMoveBar{display:none !important}
       <div class="row"><button class="small" id="resetPart">このパーツを戻す</button></div>
     </section>
     <section class="sec" id="sec-poses">
-      <p class="label">お手本</p><div class="row" id="presetChips"></div>
+      <div hidden><p class="label">お手本</p><div class="row" id="presetChips"></div>
       <p class="label" style="margin-top:14px">2人ポーズ・配置アシスト</p>
       <div class="row" id="pairPresetChips"></div>
-      <p class="hint">2人以上いると使えるよ。配置後はキャラを直接ドラッグして微調整してね。</p>
-      <button class="small" id="pairAlignBtn" type="button">2人の間隔と向きを整える</button>
+      <p class="hint">2人以上いると使えるよ（選んでいる子と、いちばん近い子）。配置後はキャラを直接ドラッグして微調整してね。</p>
+      <button class="small" id="pairAlignBtn" type="button">2人の間隔と向きを整える</button></div>
       <p class="label">保存したポーズ</p><div class="row" id="savedChips"></div>
       <div class="row"><button class="small" id="savePose">今のポーズを保存</button><button class="small" id="clearSaved">保存を全部消す</button><button class="small" id="resetAll">最初の姿勢に戻す</button></div>
     </section>
@@ -1373,10 +1384,10 @@ body.zen .poseMoveBar{display:none !important}
   let controlled = false;
   function updateBar(){
     const inRoom = place !== 'street', posing = document.body.classList.contains('posing');
-    ['outfitBtn','modelBtn','motionBtn'].forEach(id => { $(id).hidden = posing; });
+    ['outfitBtn','modelBtn','motionBtn','playBtn'].forEach(id => { $(id).hidden = posing; });
     refreshModelUI();
     if (posing){ ['ctrlBtn','callBtn','sitBtn','windowBtn'].forEach(id => { $(id).hidden = true; }); return; }
-    $('ctrlBtn').hidden = !inRoom; $('ctrlBtn').textContent = controlled ? 'おまかせにする' : 'じぶんで操作';
+    $('ctrlBtn').hidden = !inRoom; $('ctrlBtn').textContent = controlled ? 'おまかせ' : '操作';
     $('callBtn').hidden = !inRoom || controlled; $('sitBtn').hidden = !inRoom || controlled; $('windowBtn').hidden = !inRoom || controlled;
   }
   $('ctrlBtn').onclick = () => { if (sel && sel.place !== place) viewPlace(sel.place, [], null); controlled = !controlled; const c = sel; if (c && controlled && c.poseActive) releasePose(c); if (c){ if (c.mode === 'sit') standUp(c); leaveBed(c); endSocial(c); c.mode = 'idle'; c.target = null; c.path = null; } updateBar(); if (controlled && c) say('どこに行こうかな？', 1800); };
@@ -2202,6 +2213,7 @@ body.zen .poseMoveBar{display:none !important}
   const currentPose = () => poseStateFor(sel);
   let curPart = 'rArm';
   function setVal(part, k, v, ps=currentPose()){
+    if (/^[rl](Arm|Elbow|Hand)$/.test(part)){ const o = chars.find(x => x.poseData === ps); if (o && o.ik) delete o.ik[part[0] === 'r' ? 'right' : 'left']; }
     const p = partByKey[part]; if (!p) return; const s = p.s.find(x => x.k === k); if (!s) return;
     v = Math.max(s.min, Math.min(s.max, +v || 0)); ps.values[part+'.'+k] = v;
     if (s.special === 'drop'){ ps.hipsDrop = v; return; }
@@ -2324,7 +2336,7 @@ body.zen .poseMoveBar{display:none !important}
   }
   function renderSliders(){
     const ps = currentPose();
-    [...partChips.children].forEach(x => x.setAttribute('aria-pressed', x.dataset.part === curPart));
+    [...partChips.children].forEach(x => x.setAttribute('aria-pressed', x.dataset.view ? (typeof poseView !== 'undefined' && x.dataset.view === poseView) : ((typeof poseView === 'undefined' || poseView === 'body') && x.dataset.part === curPart)));
     const p = partByKey[curPart]; slidersEl.innerHTML = '';
     [...faceChips.children].forEach(x => x.setAttribute('aria-pressed', x.dataset.face === ps.face));
     fa.value = ps.faceAmount; document.getElementById('faceAmtVal').textContent = ps.faceAmount + '%';
@@ -2342,10 +2354,27 @@ body.zen .poseMoveBar{display:none !important}
     const p = partByKey[curPart]; p.s.forEach(s => setVal(p.key, s.k, BASE[p.key+'.'+s.k] || 0));
     if (p.hand) currentPose().hands[p.hand] = 'relax'; renderSliders();
   };
-  const tabs = [...sheet.querySelectorAll('.tabs button')];
+  // Layout: the ポーズ tab shows a fixed row (姿勢・保存 / 表情 / body parts) above whatever that chip opens.
+  const tabs = [...sheet.querySelectorAll('.tabs button')], partBar = $('partBar');
+  let poseView = 'body';
+  partBar.appendChild(partChips);
+  const viewChip = (label, view) => { const b = document.createElement('button'); b.textContent = label; b.dataset.view = view; b.className = 'viewChip'; return b; };
+  const chipFace = viewChip('表情', 'face'), chipPosture = viewChip('姿勢・保存', 'posture');
+  partChips.insertBefore(chipFace, partChips.firstChild); partChips.insertBefore(chipPosture, chipFace);
+  function showSec(id){ sheet.querySelectorAll('.sec').forEach(x => x.classList.toggle('on', x.id === id)); }
+  function showPoseView(v){
+    poseView = v || 'body';
+    tabs.forEach(x => x.setAttribute('aria-pressed', x.dataset.tab === 'parts'));
+    partBar.hidden = false;
+    showSec(poseView === 'face' ? 'sec-face' : poseView === 'posture' ? 'sec-poses' : 'sec-parts');
+    [...partChips.children].forEach(x => x.setAttribute('aria-pressed', x.dataset.view ? x.dataset.view === poseView : (poseView === 'body' && x.dataset.part === curPart)));
+    const on = partChips.querySelector('button[aria-pressed="true"]');
+    if (on) partBar.scrollTo({left: Math.max(0, on.offsetLeft - partBar.clientWidth/2 + on.offsetWidth/2), behavior: 'smooth'});
+  }
+  partChips.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; showPoseView(b.dataset.view || 'body'); });
   tabs.forEach(tb => tb.onclick = () => {
-    tabs.forEach(x => x.setAttribute('aria-pressed', x === tb));
-    sheet.querySelectorAll('.sec').forEach(s => s.classList.toggle('on', s.id === 'sec-' + tb.dataset.tab));
+    if (tb.dataset.tab === 'parts'){ showPoseView(poseView); return; }
+    tabs.forEach(x => x.setAttribute('aria-pressed', x === tb)); partBar.hidden = true; showSec('sec-' + tb.dataset.tab);
   });
   const presetChips = document.getElementById('presetChips');
   const stool = new THREE.Group();
@@ -2372,9 +2401,9 @@ body.zen .poseMoveBar{display:none !important}
   }
   const postureWrap = document.createElement('div'); postureWrap.className='posture-selector';
   postureWrap.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;padding:8px;border:1px solid rgba(255,255,255,.16);border-radius:12px;background:rgba(255,255,255,.06)';
-  const postureTitle=document.createElement('div'); postureTitle.textContent='基本姿勢（最初に選択）'; postureTitle.style.cssText='width:100%;font-size:12px;opacity:.8'; postureWrap.appendChild(postureTitle);
+  const postureTitle=document.createElement('div'); postureTitle.textContent='基本姿勢'; postureTitle.style.cssText='width:100%;font-size:12px;opacity:.8'; postureWrap.appendChild(postureTitle);
   [['standing','立位'],['sitting','座位'],['prone','うつ伏せ'],['supine','仰向け']].forEach(([key,label])=>{ const b=document.createElement('button'); b.type='button'; b.textContent=label; b.className='small'; b.onclick=()=>applyBasePosture(key); postureWrap.appendChild(b); });
-  presetChips.parentElement.insertBefore(postureWrap, presetChips);
+  { const sp = $('sec-poses'); sp.insertBefore(postureWrap, sp.firstChild); }
   PRESETS.forEach(pr => { const b = document.createElement('button'); b.textContent = pr.label;
     b.onclick = () => {
       restore({v:pr.v, hands:pr.hands, face:pr.face}); const c = sel;
@@ -2383,40 +2412,172 @@ body.zen .poseMoveBar{display:none !important}
     }; presetChips.appendChild(b); });
   // Two-character composition helpers: arrange both avatars, then leave fine posing to the user.
   const pairPresetChips = document.getElementById('pairPresetChips');
-  function pairMembers(){ if (!sel || chars.length < 2) return null; const other = chars.find(x => x !== sel); return other ? [sel, other] : null; }
+  // ---- arm IK: put a wrist on a world-space point (two-bone solve on the normalized humanoid bones) ----
+  const V3 = () => new THREE.Vector3();
+  const fwdOf = c => new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading));
+  const rightOf = c => new THREE.Vector3(-Math.cos(c.heading), 0, Math.sin(c.heading));
+  function armNodes(c, side){ const N = c.nodes; return {U: N[side+'UpperArm'], L: N[side+'LowerArm'], H: N[side+'Hand']}; }
+  function shoulderPos(c, side){ const {U} = armNodes(c, side); if (!U) return c.group.position.clone().setY(1.2); U.updateWorldMatrix(true, false); return U.getWorldPosition(V3()); }
+  function shoulderWidth(c){ return shoulderPos(c, 'left').distanceTo(shoulderPos(c, 'right')); }
+  function solveArm(c, side, ik){
+    const {U, L, H} = armNodes(c, side); if (!U || !L || !H) return;
+    const tgt = typeof ik.target === 'function' ? ik.target(c, side) : ik.target; if (!tgt) return;
+    const w = Math.max(0, Math.min(1, ik.w)); if (w < 0.001) return;
+    U.parent.updateWorldMatrix(true, false); U.updateWorldMatrix(false, true);
+    const scale = U.parent.getWorldScale(V3()).x || 1;
+    const la = L.position.length()*scale, lb = H.position.length()*scale;
+    const S = U.getWorldPosition(V3()), d = tgt.clone().sub(S); let dist = d.length(); if (dist < 1e-4) return;
+    const dir = d.divideScalar(dist); dist = Math.max(Math.abs(la - lb) + 0.01, Math.min(dist, (la + lb)*0.995));
+    const fwd = fwdOf(c), sgnSide = side === 'right' ? 1 : -1;
+    const pole = ik.pole ? ik.pole(c, side) : rightOf(c).multiplyScalar(0.7*sgnSide).add(new THREE.Vector3(0, -1, 0)).addScaledVector(fwd, -0.3);
+    pole.addScaledVector(dir, -pole.dot(dir)); if (pole.lengthSq() < 1e-6) pole.set(0, -1, 0).addScaledVector(dir, dir.y); pole.normalize();
+    const cosA = THREE.MathUtils.clamp((la*la + dist*dist - lb*lb)/(2*la*dist), -1, 1), sinA = Math.sqrt(1 - cosA*cosA);
+    const E = S.clone().addScaledVector(dir, la*cosA).addScaledVector(pole, la*sinA), Tc = S.clone().addScaledVector(dir, dist);
+    const u = E.clone().sub(S).normalize(), wv = Tc.clone().sub(E).normalize();
+    // the upper arm's rest frame: X along the bone, Y the elbow hinge in T-pose
+    const pQ = U.parent.getWorldQuaternion(new THREE.Quaternion());
+    const rX = L.position.clone().normalize(), rY = new THREE.Vector3(0, 1, 0).addScaledVector(rX, -rX.y).normalize(), rZ = V3().crossVectors(rX, rY);
+    const sgn = Math.sign(V3().crossVectors(rX.clone().applyQuaternion(pQ), fwd).dot(rY.clone().applyQuaternion(pQ))) || 1;
+    const n = V3().crossVectors(u, wv); if (n.lengthSq() < 1e-6) n.crossVectors(u, pole); n.normalize().multiplyScalar(sgn);
+    const Yw = n.addScaledVector(u, -n.dot(u)).normalize(), Zw = V3().crossVectors(u, Yw);
+    const Mw = new THREE.Matrix4().makeBasis(u, Yw, Zw), Ml = new THREE.Matrix4().makeBasis(rX, rY, rZ).transpose();
+    const qU = pQ.clone().invert().multiply(new THREE.Quaternion().setFromRotationMatrix(Mw.multiply(Ml)));
+    U.quaternion.slerp(qU, w); U.updateWorldMatrix(false, true);
+    const Ew = L.getWorldPosition(V3()), uQ = U.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const qL = new THREE.Quaternion().setFromUnitVectors(H.position.clone().normalize(), Tc.clone().sub(Ew).normalize().applyQuaternion(uQ));
+    L.quaternion.slerp(qL, w); L.updateWorldMatrix(false, true);
+  }
+  // a spot just above and behind the top of someone's shoulder
+  const onShoulder = (o, side) => shoulderPos(o, side).addScaledVector(fwdOf(o), -0.05).add(new THREE.Vector3(0, 0.06, 0));
+  const backPole = c => fwdOf(c).multiplyScalar(-1).add(new THREE.Vector3(0, 0.45, 0));
+
+  function pairMembers(){
+    if (!sel || chars.length < 2) return null;
+    const others = chars.filter(x => x !== sel && x.place === sel.place && !x.hiding && x.mode !== 'away');
+    if (!others.length) return null;
+    others.sort((p, q) => Math.hypot(p.pos.x - sel.pos.x, p.pos.z - sel.pos.z) - Math.hypot(q.pos.x - sel.pos.x, q.pos.z - sel.pos.z));
+    return [sel, others[0]];
+  }
   function faceHeading(from, to){ return Math.atan2(to.x-from.x, to.z-from.z); }
   function applyPairLayout(kind){
     const pair = pairMembers(); if (!pair){ say('もう1人呼んでね'); return; }
-    const [a,b] = pair, midX=(a.pos.x+b.pos.x)/2, midZ=(a.pos.z+b.pos.z)/2;
-    const heading = a.heading;
+    const [a,b] = pair, midX=(a.pos.x+b.pos.x)/2, midZ=(a.pos.z+b.pos.z)/2, heading = a.heading;
+    const f = {x: Math.sin(heading), z: Math.cos(heading)}, r = {x: -Math.cos(heading), z: Math.sin(heading)};   // facing, and the characters' right
+    [a, b].forEach(c => { stopAnim(c); c.ik = null; if (c.mode === 'sit') standUp(c); leaveBed(c); endSocial(c);
+      const ps = poseStateFor(c); if (!ps.initialized) resetPose(ps); c.poseActive = true; });
     if (kind === 'side' || kind === 'hug'){
-      const sx=Math.cos(heading), sz=-Math.sin(heading), gap=kind==='hug'?0.58:0.95;
-      a.pos.set(midX-sx*gap/2,0,midZ-sz*gap/2); b.pos.set(midX+sx*gap/2,0,midZ+sz*gap/2); a.heading=b.heading=heading;
-      if (kind==='hug'){
-        const pa=poseStateFor(a), pb=poseStateFor(b); resetPose(pa); resetPose(pb);
-        // Raise the adjacent arms into a gentle shoulder-linking starting pose.
-        setVal('rArm','up',-28,pa); setVal('rArm','front',28,pa); setVal('rElbow','bend',72,pa);
-        setVal('lArm','up',-28,pb); setVal('lArm','front',28,pb); setVal('lElbow','bend',72,pb);
-        a.poseActive=b.poseActive=true;
+      // a stands on the right, b on the left (as the two of them see it), both facing the same way
+      const gap = kind === 'hug' ? THREE.MathUtils.clamp(shoulderWidth(a)*1.2, 0.3, 0.48) : 0.95;
+      a.pos.set(midX + r.x*gap/2, 0, midZ + r.z*gap/2); b.pos.set(midX - r.x*gap/2, 0, midZ - r.z*gap/2); a.heading = b.heading = heading;
+      if (kind === 'hug'){
+        const pa = poseStateFor(a), pb = poseStateFor(b); resetPose(pa); resetPose(pb); pa.face = pb.face = 'happy';
+        // each puts the arm on the partner's side across the partner's back, hand on the far shoulder
+        a.ik = {left: {target: () => onShoulder(b, 'left'), pole: backPole, w: 0}};
+        b.ik = {right: {target: () => onShoulder(a, 'right'), pole: backPole, w: 0}};
       }
     } else if (kind === 'face'){
-      const gap=0.9; a.pos.set(midX-gap/2,0,midZ); b.pos.set(midX+gap/2,0,midZ);
-      a.heading=Math.PI/2; b.heading=-Math.PI/2;
+      const gap = 0.75; a.pos.set(midX - f.x*gap/2, 0, midZ - f.z*gap/2); b.pos.set(midX + f.x*gap/2, 0, midZ + f.z*gap/2);
+      a.heading = heading; b.heading = heading + Math.PI;
     } else if (kind === 'back'){
-      const gap=0.62; a.pos.set(midX-gap/2,0,midZ); b.pos.set(midX+gap/2,0,midZ);
-      a.heading=heading; b.heading=heading+Math.PI;
+      // backs together: each one stands a little in front of the middle, facing away from it
+      const gap = 0.3; a.pos.set(midX + f.x*gap/2, 0, midZ + f.z*gap/2); b.pos.set(midX - f.x*gap/2, 0, midZ - f.z*gap/2);
+      a.heading = heading; b.heading = heading + Math.PI;
     }
-    a.target=b.target=null; a.after=b.after=null; a.mode=b.mode='idle'; snapCam=false;
+    a.target=b.target=null; a.after=b.after=null; a.path=b.path=null; a.mode=b.mode='idle'; snapCam=false;
+    if (typeof renderSliders === 'function') renderSliders(); refreshPoseRelease();
+  }
+
+  // ---- みんなで えいえいおー！: circle up, hands in, "えいえい", everyone "おー！" ----
+  let cheer = null;
+  const CHEER = {ei: 'えいえい', oh: 'おー！'};
+  const cheerWait = ms => new Promise(r => setTimeout(r, ms));
+  function cheerPlan(list){
+    const n = list.length, r = n <= 2 ? 0.36 : n === 3 ? 0.38 : 0.34 + n*0.035;
+    const cx0 = list.reduce((s, c) => s + c.pos.x, 0)/n, cz0 = list.reduce((s, c) => s + c.pos.z, 0)/n;
+    const tryAt = (cx, cz) => {
+      // keep everyone's order around the middle so nobody walks through the circle
+      const order = list.slice().sort((p, q) => Math.atan2(p.pos.x - cx, p.pos.z - cz) - Math.atan2(q.pos.x - cx, q.pos.z - cz));
+      const base = Math.atan2(order[0].pos.x - cx, order[0].pos.z - cz), spots = new Map();
+      for (let i = 0; i < n; i++){ const ang = base + i*2*Math.PI/n, x = cx + Math.sin(ang)*r, z = cz + Math.cos(ang)*r;
+        if (!inBounds(x, z) || inObstacle(x, z)) return null; spots.set(order[i], {x, z, heading: Math.atan2(cx - x, cz - z)}); }
+      return {cx, cz, spots};
+    };
+    for (const [dx, dz] of [[0,0],[.3,0],[-.3,0],[0,.3],[0,-.3],[.6,0],[-.6,0],[0,.6],[0,-.6],[.5,.5],[-.5,-.5],[.5,-.5],[-.5,.5],[.9,0],[-.9,0],[0,.9],[0,-.9]]){
+      const pl = tryAt(cx0 + dx, cz0 + dz); if (pl) return pl; }
+    return null;
+  }
+  function cheerSlide(list, plan, dur){ return new Promise(res => {
+    const from = new Map(list.map(c => [c, {x: c.pos.x, z: c.pos.z, h: c.heading}])), t0 = performance.now();
+    const step = () => { const k = Math.min(1, (performance.now() - t0)/dur), e = k < .5 ? 2*k*k : 1 - Math.pow(-2*k + 2, 2)/2;
+      list.forEach(c => { const s = plan.spots.get(c), fr = from.get(c); c.pos.x = fr.x + (s.x - fr.x)*e; c.pos.z = fr.z + (s.z - fr.z)*e; c.heading = fr.h + wrap(s.heading - fr.h)*e; });
+      if (k < 1) requestAnimationFrame(step); else res(); };
+    step(); }); }
+  // make the shouts ahead of time so everyone's "おー！" lands together
+  async function cheerPrepare(list, leader){
+    if (typeof engineOf !== 'function') return;
+    for (const c of list){ if (engineOf(c) !== 'el') continue;
+      for (const t0 of (c === leader ? [CHEER.ei, CHEER.oh] : [CHEER.oh])){
+        const t = lineFor(c, t0), id = gemIdOf(c, t);
+        if (await gemCached(id)) continue;
+        try { await gemStore(id, await elFetch(c, t)); } catch(e){ console.warn('cheer voice', e); } } }
+  }
+  async function startCheer(){
+    if (cheer) return;
+    const list = chars.filter(c => c.place === place && !c.hiding && c.mode !== 'away' && !c.leaving);
+    if (list.length < 2){ say('みんなを呼んでからやろうね！', 2200); return; }
+    const plan = cheerPlan(list); if (!plan){ say('ここだとせまいみたい…広いところでやろう！', 2400); return; }
+    const leader = list.includes(sel) ? sel : list[0];
+    cheer = {list};
+    try {
+      let prepDone = false; const prep = cheerPrepare(list, leader).finally(() => { prepDone = true; });
+      list.forEach(c => { stopAnim(c); if (c.propUse){ c.propUse = null; c.poseFloorOffset = 0; } if (c.mode === 'sit') standUp(c); leaveBed(c); endSocial(c);
+        const ps = poseStateFor(c);
+        c.cheerSave = {pose: snapshot(ps), active: c.poseActive, init: ps.initialized};
+        c.target = null; c.path = null; c.after = null; c.mode = 'idle'; c.faceCamera = false; c.faceTo = null; c.ik = null;
+        resetPose(ps); ps.face = 'happy'; setVal('body', 'bend', 10, ps); setVal('head', 'nod', 12, ps); ps.hands.right = 'open';
+        c.poseActive = true; });
+      await cheerSlide(list, plan, 750);
+      // hands in: wrists just short of the middle, stacked a little higher each
+      const ys = list.map(c => shoulderPos(c, 'right').y), hy = ys.reduce((s, y) => s + y, 0)/ys.length - 0.2;
+      list.forEach((c, i) => { const sp = plan.spots.get(c), away = new THREE.Vector3(sp.x - plan.cx, 0, sp.z - plan.cz).normalize();
+        const base = new THREE.Vector3(plan.cx, hy + i*0.035, plan.cz).addScaledVector(away, 0.06);
+        c.ik = {right: {target: base.clone(), base, w: 0}}; });
+      await cheerWait(900);
+      if (!prepDone){ toast('声を準備中…'); await Promise.race([prep, cheerWait(6000)]); }
+      // "えいえい": two small dips of the stacked hands
+      say(CHEER.ei, 1700, leader);
+      const dip = async () => { list.forEach(c => { const k = c.ik && c.ik.right; if (k) k.target = k.base.clone().add(new THREE.Vector3(0, -0.06, 0)); });
+        await cheerWait(170); list.forEach(c => { const k = c.ik && c.ik.right; if (k) k.target = k.base.clone(); }); };
+      await cheerWait(80); await dip(); await cheerWait(260); await dip();
+      // wait for the leader to finish the call (bounded)
+      const t0 = performance.now(); while (performance.now() - t0 < 2200 && (leader.talking || performance.now() - t0 < 500)) await cheerWait(40);
+      // "おー！": everyone throws a fist up and hops
+      list.forEach(c => { const ps = poseStateFor(c);
+        setVal('rArm', 'up', 150, ps); setVal('rArm', 'front', 12, ps); setVal('rElbow', 'bend', 12, ps); ps.hands.right = 'fist';
+        setVal('body', 'bend', -5, ps); setVal('head', 'nod', -12, ps); ps.face = 'happy';
+        c.hop = 0; c.hopV = 2.6; c.happyUntil = clock.elapsedTime + 3; say(CHEER.oh, 1800, c); });
+      await cheerWait(1900);
+    } finally {
+      list.forEach(c => { c.ik = null; const sv = c.cheerSave; c.cheerSave = null; if (!sv) return;
+        const ps = poseStateFor(c), q = quietSay, keep = sel && {pa: sel.poseActive, t: sel.target, a: sel.after, m: sel.mode};
+        quietSay = true; try { restore(sv.pose, ps); } finally { quietSay = q; if (keep && sel){ sel.poseActive = keep.pa; sel.target = keep.t; sel.after = keep.a; sel.mode = keep.m; } }
+        ps.initialized = sv.init;
+        if (sv.active) c.poseActive = true; else releasePose(c);
+        c.faceCamera = true; c.modeUntil = clock.elapsedTime + 3; });
+      cheer = null; refreshPoseRelease();
+    }
   }
   [['肩を組む','hug'],['隣に並ぶ','side'],['向かい合う','face'],['背中合わせ','back']].forEach(([label,key])=>{
     const btn=document.createElement('button'); btn.className='small'; btn.textContent=label; btn.onclick=()=>applyPairLayout(key); pairPresetChips.appendChild(btn);
   });
+  { const btn=document.createElement('button'); btn.className='small'; btn.textContent='📣 みんなで えいえいおー！'; btn.onclick=()=>startCheer(); pairPresetChips.appendChild(btn); }
   document.getElementById('pairAlignBtn').onclick=()=>{
     const pair=pairMembers(); if(!pair){say('もう1人呼んでね');return;}
     const [a,b]=pair, mx=(a.pos.x+b.pos.x)/2, mz=(a.pos.z+b.pos.z)/2, h=a.heading;
     const dx=Math.cos(h)*0.72, dz=-Math.sin(h)*0.72;
     a.pos.set(mx-dx,0,mz-dz); b.pos.set(mx+dx,0,mz+dz); b.heading=a.heading; snapCam=false;
   };
+  $('cheerBtn').onclick = () => startCheer();
   const KEY = 'life:saved-poses';
   const readSaved = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch(e){ return []; } };
   const writeSaved = l => { try { localStorage.setItem(KEY, JSON.stringify(l)); } catch(e){} };
@@ -2554,10 +2715,10 @@ body.zen .poseMoveBar{display:none !important}
     if (c.place !== place) viewPlace(c.place, [], null);
     if (c.anim){   // keep the motion running; only the face layer can be edited
       setPoseMode(true); setCollapsed(false);
-      const ft = sheet.querySelector('.tabs button[data-tab="face"]'); if (ft) ft.click();
+      showPoseView('face');
       syncMotionNote(); return;
     }
-    if (c.poseActive){ setPoseMode(true); setCollapsed(false); renderSliders(); return; }
+    if (c.poseActive){ setPoseMode(true); setCollapsed(false); renderSliders(); showPoseView(poseView); return; }
     c.target = null; c.after = null; c.path = null; endSocial(c);
     const bedB = ['bath','brush','away'].includes(c.mode) ? null : bedUnder(c);
     if (bedB) holdOnBed(c, bedB);
@@ -2566,6 +2727,7 @@ body.zen .poseMoveBar{display:none !important}
     if (c.mode === 'sit') restore({v:PRESETS[1].v}); else if (c.mode === 'onbed') restore({v:PRESETS[2].v});
     else if (usingProp(c)) { renderSliders(); }   // on a prop: keep its pose and edit it (face, tongue, angles)
     else { c.mode = 'idle'; restore({v:{}}); }
+    showPoseView(poseView);
   }
   poseBtn.onclick = () => { if (!poseMode) startPose(); else { setPoseMode(false); const n = chars.filter(c => c.poseActive && c.place === place).length; if (n) toast(n > 1 ? n + '人ともポーズをキープしたよ（その他 → ポーズをとく で解除）' : 'ポーズをキープしたよ（その他 → ポーズをとく で解除）'); } };
   // Character switcher inside the pose panel
@@ -2581,7 +2743,7 @@ body.zen .poseMoveBar{display:none !important}
   }
   // Releasing poses that were kept after pose mode ended
   function releasePose(c){
-    c.poseActive = false; c.poseFloorOffset = 0;
+    c.poseActive = false; c.poseFloorOffset = 0; c.ik = null;
     if (c.mode === 'onbed' && !c.anim && c.onBed) sitOnBedFree(c, c.onBed);
     c.nextIdea = clock.elapsedTime + 1 + Math.random()*2; refreshPoseRelease();
   }
@@ -3043,13 +3205,21 @@ body.zen .poseMoveBar{display:none !important}
     const c = sel; if (!c) return; stopAnim(c);
     const ps = poseStateFor(c); if (!ps.initialized) resetPose(ps); c.poseActive = true;
     renderSliders(); syncMotionNote();
-    const pt = sheet.querySelector('.tabs button[data-tab="parts"]'); if (pt) pt.click();
+    showPoseView('body');
   };
   $('poseDone').onclick = () => poseBtn.click();
   // "その他" menu
   const moreBtn = $('moreBtn'), moreMenu = $('moreMenu');
-  function setMore(open){ moreMenu.hidden = !open; moreBtn.setAttribute('aria-expanded', String(open)); }
+  const playBtn = $('playBtn'), playMenu = $('playMenu');
+  function setPlay(open){ playMenu.hidden = !open; playBtn.setAttribute('aria-expanded', String(open)); if (open) setMore(false); }
+  function setMore(open){ moreMenu.hidden = !open; moreBtn.setAttribute('aria-expanded', String(open)); if (open && playMenu) setPlay(false); }
   moreBtn.onclick = () => setMore(moreMenu.hidden);
+  playBtn.onclick = () => setPlay(playMenu.hidden);
+  playMenu.addEventListener('click', e => { if (e.target.closest('button')) setTimeout(() => setPlay(false), 0); });
+  document.addEventListener('pointerdown', e => { if (!playMenu.hidden && !playMenu.contains(e.target) && !playBtn.contains(e.target)) setPlay(false); }, true);
+  $('cookBtn').onclick = () => { const c = sel; if (!c) return; if (c.place !== place) viewPlace(c.place, [], null);
+    if (place === 'street' || !PLACES[place].stove){ say('ここにはキッチンがないみたい。リビングで作ろう！', 2200, c); return; }
+    if (c.poseActive) releasePose(c); stopAnim(c); if (!goCook(c)) say('いまキッチン使ってるみたい', 1800, c); else say('なに作ろうかな〜', 1800, c); };
   moreMenu.addEventListener('click', e => { if (e.target.closest('button')) setTimeout(() => setMore(false), 0); });
   $('modelFile').addEventListener('change', () => setMore(false));
   document.addEventListener('pointerdown', e => { if (!moreMenu.hidden && !moreMenu.contains(e.target) && !moreBtn.contains(e.target)) setMore(false); }, true);
@@ -3947,6 +4117,10 @@ body.zen .poseMoveBar{display:none !important}
     const drop = (posing || c.mode === 'sit' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'hide') ? legDropOf(N) : c.mode === 'lie' ? 0 : -(T._bob || 0);
     const postureDrop = posing ? (ps.postureDrop || 0) : 0;
     N.hips.position.y += (c.hipsRestY - drop - postureDrop - N.hips.position.y)*k;
+    if (c.ik) for (const side of ['right','left']){ const ik = c.ik[side]; if (!ik) continue;
+      ik.w += ((ik.on === false ? 0 : 1) - ik.w) * Math.min(1, dt*7);
+      if (ik.on === false && ik.w < 0.01){ delete c.ik[side]; continue; }
+      try { solveArm(c, side, ik); } catch(e){ console.warn('IK', e); delete c.ik[side]; } }
     const em = c.vrm.expressionManager;
     if (em){
       if (posing){ for (const f in c.faceW){ c.faceW[f] += ((ps.face === f ? ps.faceAmount/100 : 0) - c.faceW[f])*0.15; em.setValue(f, c.faceW[f]); } }
