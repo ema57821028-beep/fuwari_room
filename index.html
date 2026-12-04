@@ -415,9 +415,11 @@ body.zen .poseMoveBar{display:none !important}
     <div class="vrow"><span>声</span><select id="elVoiceSel" aria-label="ElevenLabsの声"></select></div>
     <div class="vrow"><span>声のID</span><input id="elVoice" placeholder="使わない（声のIDを貼り付け）" autocomplete="off" spellcheck="false"></div>
     <div class="vrow"><span>モデル</span><select id="elModel" aria-label="モデル">
-      <option value="eleven_multilingual_v2">ふつう（おすすめ）</option>
+      <option value="eleven_v4">最新 v4（ボイスデザインと同じ・おすすめ）</option>
+      <option value="eleven_multilingual_v2">ふつう（v2）</option>
       <option value="eleven_flash_v2_5">節約（クレジット半分・少し軽い声）</option>
       <option value="eleven_v3">感情ゆたか（v3）</option></select></div>
+    <div class="vrow"><span>速さ</span><input type="range" id="clipSpeed" min="70" max="140" step="5" aria-label="話す速さ"><b id="clipSpeedV"></b></div>
     <div class="row"><button class="primary" id="elTest" type="button">ElevenLabsで話す</button></div>
     <h3 class="vwho" id="gemWho">Geminiの声</h3>
     <p class="vnote" style="display:block">GeminiのAPIキーを入れると、セリフをGeminiの声で読み上げます。キーはこのスマホの中だけに保存されます。</p>
@@ -2678,6 +2680,8 @@ body.zen .poseMoveBar{display:none !important}
   function playClip(c, url){
     const old = clipPlaying.get(c.key); if (old){ try { old.pause(); } catch(_){} }
     const au = new Audio(url); au.volume = Math.max(0, Math.min(1, (voiceVol/100) * (c.sleeping ? 0.4 : 1)));
+    const sp = +store.get('speed:' + c.key, 1) || 1; try { au.preservesPitch = true; au.webkitPreservesPitch = true; } catch(_){}
+    au.playbackRate = Math.max(0.5, Math.min(2, sp * (c.sleeping ? 0.9 : 1)));
     au.onplaying = () => { c.talking = true; };
     au.onended = au.onerror = au.onpause = () => { c.talking = false; if (clipPlaying.get(c.key) === au) clipPlaying.delete(c.key); };
     clipPlaying.set(c.key, au); au.play().catch(() => { c.talking = false; });
@@ -2729,7 +2733,7 @@ body.zen .poseMoveBar{display:none !important}
   // background so they are in Gemini's voice next time.
   // ---- ElevenLabs: same flow as Gemini (cache, queue, background), chosen first when a character has an ElevenLabs voice
   const EL_API = 'https://api.elevenlabs.io/v1/';
-  let elKey = store.get('elKey', ''), elModel = store.get('elModel', 'eleven_multilingual_v2'), elPauseUntil = 0;
+  let elKey = store.get('elKey', ''), elModel = store.get('elModel', 'eleven_v4'), elPauseUntil = 0;
   const elOf = c => Object.assign({voice: ''}, store.get('el:' + c.key, {}));
   const engineOf = c => !c ? null : (elKey && elOf(c).voice) ? 'el' : (gemKey && gemOf(c).voice) ? 'gem' : null;
   const engName = c => engineOf(c) === 'el' ? 'ElevenLabs' : 'Gemini';
@@ -2740,14 +2744,16 @@ body.zen .poseMoveBar{display:none !important}
     const m = (code + ' ' + msg).toLowerCase();
     if (/quota|credits|character_limit/.test(m)) return '今月の無料クレジットを使い切ったみたい。';
     if (/library|free.?users|payment|subscription|upgrade|not.?allowed|permission.*voice/.test(m) || status === 402) return 'この声は無料プランではAPIから使えないみたい。「ボイスを作成」で作った声を使ってね。';
+    if (/model/.test(m) && (status === 400 || status === 404 || status === 422)) return 'このモデルはAPIで使えないみたい。別のモデルを選んでね。';
     if (/voice.?not.?found|voice_id/.test(m) || status === 404) return 'その声のIDが見つからないよ。「声のIDをコピー」で貼り直してね。';
     if (/missing_permissions|permission/.test(m)) return 'キーの権限が足りないみたい。キーを作るとき「テキスト読み上げ」と「ボイス」をONにしてね。';
     if (status === 401) return 'APIキーが正しくないみたい。コピーし直してね。';
     if (status === 429) return '混み合っているみたい。少し待ってね。';
     return 'うまく作れなかったよ';
   }
+  const elText = t => gemText(t).replace(/[〜～~]+/g, 'ー').replace(/ー{2,}/g, 'ー');
   async function elFetch(c, text){
-    const t = gemText(text); if (!t) throw Object.assign(new Error('empty'), {status: 0});
+    const t = elText(text); if (!t) throw Object.assign(new Error('empty'), {status: 0});
     const r = await fetch(EL_API + 'text-to-speech/' + encodeURIComponent(elOf(c).voice) + '?output_format=mp3_22050_32', {
       method: 'POST', headers: {'xi-api-key': elKey, 'Content-Type': 'application/json', 'Accept': 'audio/mpeg'},
       body: JSON.stringify({text: t, model_id: elModel})});
@@ -2764,6 +2770,9 @@ body.zen .poseMoveBar{display:none !important}
       if (!r.ok){ const d = j.detail || {}; elStatus((r.status === 401 && /permission/i.test(JSON.stringify(d))) ? 'キーはつながったよ。ただ「ボイス」の読み取り権限がないので、声の一覧は出せないよ。声のIDを貼り付けて使ってね。' : elErrText(r.status, d.status || '', d.message || '') + '（' + r.status + '）'); return; }
       const vs = (j.voices || []).map(v => ({id: v.voice_id, name: v.name, cat: v.category}));
       store.set('elVoices', vs); fillElVoices();
+      try { const mr = await fetch(EL_API + 'models', {headers: {'xi-api-key': elKey}}); if (mr.ok){ const ms = await mr.json(), sl = $('elModel');
+        (ms || []).filter(m => m.can_do_text_to_speech !== false && !sl.querySelector('option[value="' + m.model_id + '"]')).forEach(m => { const o = document.createElement('option'); o.value = m.model_id; o.textContent = m.name || m.model_id; sl.appendChild(o); });
+        store.set('elModels', (ms || []).map(m => ({id: m.model_id, name: m.name}))); sl.value = elModel; } } catch(_){}
       let quota = '';
       try { const q = await fetch(EL_API + 'user/subscription', {headers: {'xi-api-key': elKey}}); if (q.ok){ const u = await q.json(); quota = '\n今月：' + (u.character_count ?? '?') + ' / ' + (u.character_limit ?? '?') + ' クレジット使用'; } } catch(_){}
       elStatus('つながったよ！ 自分の音声が' + vs.length + '個あるよ。上の「声」から選んでね。' + quota);
@@ -2781,7 +2790,7 @@ body.zen .poseMoveBar{display:none !important}
   function saveEl(){ const c = sel; if (!c) return; store.set('el:' + c.key, {voice: $('elVoice').value.trim()}); }
   let gemGap = store.get('gemGap', 6000), gemLastReq = 0, gemInflight = false, gemPumpT = 0;
   const gemBg = []; let gemFallback = store.get('gemFallback', false);
-  const gemIdOf = (c, text) => { if (engineOf(c) === 'el') return 'eltts:' + elModel + '|' + elOf(c).voice + '|' + gemText(text);
+  const gemIdOf = (c, text) => { if (engineOf(c) === 'el') return 'eltts2:' + elModel + '|' + elOf(c).voice + '|' + elText(text);
     const g = gemOf(c); return 'gtts:' + gemModel + '|' + g.voice + '|' + g.style + '|' + gemText(text); };
   function gemNote429(e){
     if (e.engine === 'el'){ if (e.status === 429) elPauseUntil = Date.now() + 5000; if (/quota|credits/i.test((e.code || '') + e.message)) elPauseUntil = Date.now() + 60*60000; return; }
@@ -2889,7 +2898,8 @@ body.zen .poseMoveBar{display:none !important}
     if (gemStat && gemStat.c === c) gemProgress(); else $('gemBulkNote').textContent = '';
     $('elWho').textContent = c ? 'ElevenLabsの声（' + c.name + '）' : 'ElevenLabsの声';
     $('elKey').value = elKey; $('elModel').value = elModel; $('elVoice').value = c ? elOf(c).voice : ''; fillElVoices();
-    ['elVoiceSel','elVoice','elTest'].forEach(id => { $(id).disabled = !c; });
+    const spd = c ? (+store.get('speed:' + c.key, 1) || 1) : 1; $('clipSpeed').value = Math.round(spd * 100); $('clipSpeedV').textContent = spd.toFixed(2) + '倍';
+    ['elVoiceSel','elVoice','elTest','clipSpeed'].forEach(id => { $(id).disabled = !c; });
     $('gemWho').textContent = c ? 'Geminiの声（' + c.name + '）' : 'Geminiの声';
     $('gemKey').value = gemKey; $('gemVoice').value = g.voice; $('gemStyle').value = g.style;
     fillGemVoices();
@@ -2998,6 +3008,8 @@ body.zen .poseMoveBar{display:none !important}
   $('gemCheck').onclick = gemCheck;
   $('elKey').onchange = () => { elKey = $('elKey').value.trim(); store.set('elKey', elKey); };
   $('elCheck').onclick = elCheck;
+  $('clipSpeed').oninput = () => { const c = sel; if (!c) return; const v = +$('clipSpeed').value / 100; store.set('speed:' + c.key, v); $('clipSpeedV').textContent = v.toFixed(2) + '倍'; };
+  $('clipSpeed').onchange = () => { const c = sel; if (!c) return; if (VS){ VS.cancel(); speakQ = 0; } speak(c, 'やっほー！わたしの声、どうかな？', true); };
   $('elVoiceSel').onchange = () => { $('elVoice').value = $('elVoiceSel').value; saveEl(); };
   $('elVoice').onchange = $('elVoice').oninput = () => { saveEl(); };
   $('elModel').onchange = () => { elModel = $('elModel').value; store.set('elModel', elModel); };
