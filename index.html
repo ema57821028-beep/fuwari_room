@@ -407,6 +407,18 @@ body.zen .poseMoveBar{display:none !important}
     <div class="vrow"><span>高さ</span><input type="range" id="voicePitch" min="50" max="200" aria-label="声の高さ"><b id="voicePitchV"></b></div>
     <div class="vrow"><span>はやさ</span><input type="range" id="voiceRate" min="60" max="150" aria-label="話すはやさ"><b id="voiceRateV"></b></div>
     <div class="row"><button class="primary" id="voiceTest" type="button">ためしに話す</button><button id="voiceReset" type="button">この子の声を元に戻す</button></div>
+    <h3 class="vwho" id="elWho">ElevenLabsの声</h3>
+    <p class="vnote" style="display:block">ElevenLabsのAPIキーと声を設定すると、セリフをその声で読み上げます（Geminiより優先）。キーはこのスマホの中だけに保存されます。声：ElevenLabs</p>
+    <div class="vrow"><span>キー</span><input type="password" id="elKey" placeholder="APIキーを貼り付け" autocomplete="off" spellcheck="false"></div>
+    <div class="row"><button id="elCheck" type="button">接続を確認</button></div>
+    <p class="vnote" id="elStatus" style="white-space:pre-line"></p>
+    <div class="vrow"><span>声</span><select id="elVoiceSel" aria-label="ElevenLabsの声"></select></div>
+    <div class="vrow"><span>声のID</span><input id="elVoice" placeholder="使わない（声のIDを貼り付け）" autocomplete="off" spellcheck="false"></div>
+    <div class="vrow"><span>モデル</span><select id="elModel" aria-label="モデル">
+      <option value="eleven_multilingual_v2">ふつう（おすすめ）</option>
+      <option value="eleven_flash_v2_5">節約（クレジット半分・少し軽い声）</option>
+      <option value="eleven_v3">感情ゆたか（v3）</option></select></div>
+    <div class="row"><button class="primary" id="elTest" type="button">ElevenLabsで話す</button></div>
     <h3 class="vwho" id="gemWho">Geminiの声</h3>
     <p class="vnote" style="display:block">GeminiのAPIキーを入れると、セリフをGeminiの声で読み上げます。キーはこのスマホの中だけに保存されます。</p>
     <div class="vrow"><span>キー</span><input type="password" id="gemKey" placeholder="APIキーを貼り付け" autocomplete="off" spellcheck="false"></div>
@@ -2715,24 +2727,86 @@ body.zen .poseMoveBar{display:none !important}
   // "too many" and shrinks again after successes). Only the selected character, or a test, waits for a fresh voice;
   // other lines use a saved voice if there is one, otherwise the phone's voice now, and get made quietly in the
   // background so they are in Gemini's voice next time.
+  // ---- ElevenLabs: same flow as Gemini (cache, queue, background), chosen first when a character has an ElevenLabs voice
+  const EL_API = 'https://api.elevenlabs.io/v1/';
+  let elKey = store.get('elKey', ''), elModel = store.get('elModel', 'eleven_multilingual_v2'), elPauseUntil = 0;
+  const elOf = c => Object.assign({voice: ''}, store.get('el:' + c.key, {}));
+  const engineOf = c => !c ? null : (elKey && elOf(c).voice) ? 'el' : (gemKey && gemOf(c).voice) ? 'gem' : null;
+  const engName = c => engineOf(c) === 'el' ? 'ElevenLabs' : 'Gemini';
+  const gapFor = c => engineOf(c) === 'el' ? 1200 : gemGap;
+  const pauseFor = c => engineOf(c) === 'el' ? elPauseUntil : gemPauseUntil;
+  function elStatus(t){ const el = $('elStatus'); if (el) el.textContent = t; }
+  function elErrText(status, code, msg){
+    const m = (code + ' ' + msg).toLowerCase();
+    if (/quota|credits|character_limit/.test(m)) return '今月の無料クレジットを使い切ったみたい。';
+    if (/library|free.?users|payment|subscription|upgrade|not.?allowed|permission.*voice/.test(m) || status === 402) return 'この声は無料プランではAPIから使えないみたい。「ボイスを作成」で作った声を使ってね。';
+    if (/voice.?not.?found|voice_id/.test(m) || status === 404) return 'その声のIDが見つからないよ。「声のIDをコピー」で貼り直してね。';
+    if (/missing_permissions|permission/.test(m)) return 'キーの権限が足りないみたい。キーを作るとき「テキスト読み上げ」と「ボイス」をONにしてね。';
+    if (status === 401) return 'APIキーが正しくないみたい。コピーし直してね。';
+    if (status === 429) return '混み合っているみたい。少し待ってね。';
+    return 'うまく作れなかったよ';
+  }
+  async function elFetch(c, text){
+    const t = gemText(text); if (!t) throw Object.assign(new Error('empty'), {status: 0});
+    const r = await fetch(EL_API + 'text-to-speech/' + encodeURIComponent(elOf(c).voice) + '?output_format=mp3_22050_32', {
+      method: 'POST', headers: {'xi-api-key': elKey, 'Content-Type': 'application/json', 'Accept': 'audio/mpeg'},
+      body: JSON.stringify({text: t, model_id: elModel})});
+    if (!r.ok){ const j = await r.json().catch(() => ({})), d = j.detail || {}; const code = typeof d === 'object' ? (d.status || d.code || '') : '', msg = typeof d === 'string' ? d : (d.message || JSON.stringify(d).slice(0, 200));
+      throw Object.assign(new Error(msg), {status: r.status, code, engine: 'el'}); }
+    return await r.blob();
+  }
+  async function elCheck(){
+    elKey = $('elKey').value.trim(); store.set('elKey', elKey);
+    if (!elKey){ elStatus('APIキーを入れてね'); return; }
+    elStatus('確認中…');
+    try {
+      const r = await fetch(EL_API + 'voices', {headers: {'xi-api-key': elKey}}), j = await r.json().catch(() => ({}));
+      if (!r.ok){ const d = j.detail || {}; elStatus((r.status === 401 && /permission/i.test(JSON.stringify(d))) ? 'キーはつながったよ。ただ「ボイス」の読み取り権限がないので、声の一覧は出せないよ。声のIDを貼り付けて使ってね。' : elErrText(r.status, d.status || '', d.message || '') + '（' + r.status + '）'); return; }
+      const vs = (j.voices || []).map(v => ({id: v.voice_id, name: v.name, cat: v.category}));
+      store.set('elVoices', vs); fillElVoices();
+      let quota = '';
+      try { const q = await fetch(EL_API + 'user/subscription', {headers: {'xi-api-key': elKey}}); if (q.ok){ const u = await q.json(); quota = '\n今月：' + (u.character_count ?? '?') + ' / ' + (u.character_limit ?? '?') + ' クレジット使用'; } } catch(_){}
+      elStatus('つながったよ！ 自分の音声が' + vs.length + '個あるよ。上の「声」から選んでね。' + quota);
+    } catch(e){ elStatus('つながらなかったよ。電波を確認してね。'); }
+  }
+  function fillElVoices(){
+    const sl = $('elVoiceSel'); if (!sl) return; const c = sel, cur = c ? elOf(c).voice : '';
+    const vs = store.get('elVoices', []); sl.innerHTML = '';
+    const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sl.appendChild(o); };
+    add('', vs.length ? '使わない' : '（「接続を確認」で一覧が出るよ）');
+    vs.forEach(v => add(v.id, v.name + (v.cat === 'premade' ? '' : ' ★')));
+    if (cur && !vs.some(v => v.id === cur)) add(cur, 'ID：' + cur.slice(0, 10) + '…');
+    sl.value = cur;
+  }
+  function saveEl(){ const c = sel; if (!c) return; store.set('el:' + c.key, {voice: $('elVoice').value.trim()}); }
   let gemGap = store.get('gemGap', 6000), gemLastReq = 0, gemInflight = false, gemPumpT = 0;
   const gemBg = []; let gemFallback = store.get('gemFallback', false);
-  const gemIdOf = (c, text) => { const g = gemOf(c); return 'gtts:' + gemModel + '|' + g.voice + '|' + g.style + '|' + gemText(text); };
+  const gemIdOf = (c, text) => { if (engineOf(c) === 'el') return 'eltts:' + elModel + '|' + elOf(c).voice + '|' + gemText(text);
+    const g = gemOf(c); return 'gtts:' + gemModel + '|' + g.voice + '|' + g.style + '|' + gemText(text); };
   function gemNote429(e){
+    if (e.engine === 'el'){ if (e.status === 429) elPauseUntil = Date.now() + 5000; if (/quota|credits/i.test((e.code || '') + e.message)) elPauseUntil = Date.now() + 60*60000; return; }
     if (e.status !== 429) return;
     gemPauseUntil = Date.now() + (/per ?day|daily|PerDay/i.test(e.message || '') ? 30*60000 : 60000);
     gemGap = Math.min(30000, gemGap * 2); store.set('gemGap', gemGap);
   }
   async function gemRequest(c, text){
     gemInflight = true;
-    try { const b = await gemFetch(c, text); gemGap = Math.max(4000, Math.round(gemGap * 0.9)); store.set('gemGap', gemGap); return b; }
+    try { if (engineOf(c) === 'el') return await elFetch(c, text);
+      const b = await gemFetch(c, text); gemGap = Math.max(4000, Math.round(gemGap * 0.9)); store.set('gemGap', gemGap); return b; }
     catch(e){ gemNote429(e); throw e; }
-    finally { gemInflight = false; gemLastReq = Date.now(); clearTimeout(gemPumpT); gemPumpT = setTimeout(gemPump, gemGap * 1.5); }
+    finally { gemInflight = false; gemLastReq = Date.now(); clearTimeout(gemPumpT); gemPumpT = setTimeout(gemPump, gapFor(c) * 1.5); }
   }
   // one open database connection for the many small voice lookups (opening it per lookup is slow)
   let gemDbP = null;
   const gemDb = () => gemDbP || (gemDbP = idb.open().catch(e => { gemDbP = null; throw e; }));
   async function gemGet(k){ try { const db = await gemDb(); return await new Promise(res => { const q = db.transaction('m').objectStore('m').get(k); q.onsuccess = () => res(q.result ?? null); q.onerror = () => res(null); }); } catch(e){ return idb.get(k); } }
+  // which of these voices are already saved — one database pass instead of one per line
+  async function gemHave(ids){
+    const out = new Set(ids.filter(id => gemMem.has(id))), rest = ids.filter(id => !out.has(id)); if (!rest.length) return out;
+    try { const db = await gemDb(); return await new Promise(res => { const tx = db.transaction('m'), st = tx.objectStore('m');
+      rest.forEach(id => { const q = st.getKey(id); q.onsuccess = () => { if (q.result !== undefined) out.add(id); }; });
+      tx.oncomplete = tx.onerror = tx.onabort = () => res(out); }); } catch(e){ return out; }
+  }
   async function gemCached(id){
     if (gemMem.has(id)) return gemMem.get(id);
     const hit = await gemGet(id); if (!hit || !hit.buf) return null;
@@ -2742,16 +2816,16 @@ body.zen .poseMoveBar{display:none !important}
   function gemQueue(c, text, id){
     if (gemBg.some(j => j.id === id) || gemBusy.has(id)) return;
     gemBg.push({c, text, id}); if (gemBg.length > 400) gemBg.shift();
-    clearTimeout(gemPumpT); gemPumpT = setTimeout(gemPump, Math.max(1000, gemLastReq + gemGap * 1.5 - Date.now()));
+    clearTimeout(gemPumpT); gemPumpT = setTimeout(gemPump, Math.max(300, gemLastReq + gapFor(c) * 1.5 - Date.now()));
   }
   async function gemPump(){
-    if (!gemBg.length || gemInflight || !gemKey) return;
-    const wait = Math.max(gemPauseUntil - Date.now(), gemLastReq + gemGap * 1.5 - Date.now());
+    if (!gemBg.length || gemInflight) return;
+    const jc = gemBg[0].c, wait = Math.max(pauseFor(jc) - Date.now(), gemLastReq + gapFor(jc) * 1.5 - Date.now());
     if (wait > 0){ clearTimeout(gemPumpT); gemPumpT = setTimeout(gemPump, wait + 200); return; }
     const j = gemBg.shift();
-    if (!gemOf(j.c).voice || gemIdOf(j.c, j.text) !== j.id || await gemCached(j.id)){ gemPump(); return; }
+    if (!engineOf(j.c) || gemIdOf(j.c, j.text) !== j.id || await gemCached(j.id)){ gemPump(); return; }
     try { gemBusy.set(j.id, gemRequest(j.c, j.text)); await gemStore(j.id, await gemBusy.get(j.id)); if (gemStat && gemStat.c === j.c) gemStat.done++; gemProgress(); }
-    catch(e){ console.warn('Gemini TTS (background)', e); if (e.status === 429){ gemBg.unshift(j); gemProgress(gemErrText(429, e.message || '')); } }
+    catch(e){ console.warn('TTS (background)', e); if (e.status === 429){ gemBg.unshift(j); gemProgress(e.engine === 'el' ? elErrText(429, e.code || '', e.message || '') : gemErrText(429, e.message || '')); } }
     finally { gemBusy.delete(j.id); }
   }
   function gemLinesOf(c){ const all = VOICE_LINES.concat(store.get('heard:' + c.key, [])).map(t => lineFor(c, t));
@@ -2761,33 +2835,37 @@ body.zen .poseMoveBar{display:none !important}
     const st = gemStat, el = $('gemBulkNote'); if (!st || !el || sel !== st.c) return;
     const left = gemBg.filter(j => j.c === st.c).length;
     el.textContent = st.done >= st.total ? st.c.name + 'のセリフ ' + st.total + '個、全部できたよ！'
-      : st.c.name + 'のセリフ ' + st.done + '/' + st.total + ' 個できたよ。' + (left ? 'このページを開いたまま待ってね（あと' + Math.ceil(left * gemGap * 1.5 / 60000) + '分くらい）。' : '') + (extra ? '\n' + extra : '');
+      : st.c.name + 'のセリフ ' + st.done + '/' + st.total + ' 個できたよ。' + (left ? 'このページを開いたまま待ってね（あと' + Math.ceil(left * gapFor(st.c) * 1.5 / 60000) + '分くらい）。' : '') + (extra ? '\n' + extra : '');
   }
   async function gemBulk(){
     const c = sel; if (!c) return;
-    if (!gemKey || !gemOf(c).voice){ $('gemBulkNote').textContent = '先にキーと声を設定してね'; return; }
+    if (!engineOf(c)){ $('gemBulkNote').textContent = '先にキーと声を設定してね'; return; }
     $('gemBulkNote').textContent = '準備中…';
     const lines = gemLinesOf(c); let done = 0;
-    for (const t of lines){ const id = gemIdOf(c, t); if (await gemCached(id)) done++; else if (!gemBg.some(j => j.id === id)) gemBg.push({c, text: t, id}); }
+    const have = await gemHave(lines.map(t => gemIdOf(c, t)));
+    for (const t of lines){ const id = gemIdOf(c, t); if (have.has(id)) done++; else if (!gemBg.some(j => j.id === id)) gemBg.push({c, text: t, id}); }
     gemStat = {c, total: lines.length, done}; gemProgress();
     clearTimeout(gemPumpT); gemPumpT = setTimeout(gemPump, 300);
   }
   async function gemSpeak(c, text, force){
     const g = gemOf(c), id = gemIdOf(c, text), started = Date.now();
-    const ready = await gemCached(id); if (ready){ playClip(c, ready); if (force) gemStatus('Geminiの声で話したよ（' + g.voice + '）'); return; }
-    const live = force || (c === sel && !gemInflight && Date.now() - gemLastReq >= gemGap && Date.now() > gemPauseUntil);
+    const ready = await gemCached(id); if (ready){ playClip(c, ready); if (force) (engineOf(c) === 'el' ? elStatus : gemStatus)(engName(c) + 'の声で話したよ'); return; }
+    const live = force || (c === sel && !gemInflight && Date.now() - gemLastReq >= gapFor(c) && Date.now() > pauseFor(c));
     if (!live){ if (gemFallback) ttsSpeak(c, text, force); gemQueue(c, text, id); return; }
     try {
       if (!gemBusy.has(id)) gemBusy.set(id, gemRequest(c, text).finally(() => gemBusy.delete(id)));
       const url = await gemStore(id, await gemBusy.get(id));
       if (force || Date.now() - started < 8000) playClip(c, url);       // too late = the moment has passed
-      if (force) gemStatus('Geminiの声で話したよ（' + g.voice + '）');
+      if (force) (engineOf(c) === 'el' ? elStatus : gemStatus)(engName(c) + 'の声で話したよ');
     } catch(e){
       console.warn('Gemini TTS', e);
+      if (e.engine === 'el'){ gemNote429(e); const em = elErrText(e.status, e.code || '', e.message || ''); elStatus(em + (e.status ? '（' + e.status + (e.code ? ' ' + e.code : '') + ': ' + String(e.message).slice(0, 160) + '）' : ''));
+        if (force || Date.now() - gemLastErr > 60000){ gemLastErr = Date.now(); toast(force ? 'ElevenLabsの声を作れなかったよ：' + em : em); }
+        if (e.status === 429) gemQueue(c, text, id); if (gemFallback && Date.now() - started < 8000) ttsSpeak(c, text, force); return; }
       const msg = gemErrText(e.status, e.message || ''); gemStatus(msg + (e.message && e.status && !/voice name/i.test(e.message) ? '（' + e.status + ': ' + String(e.message).slice(0, 160) + '）' : '') + (gemAllowed && /voice name/i.test(e.message || '') ? '\n使える声：' + gemAllowed.join(', ') : ''));
-      if (force || Date.now() - gemLastErr > 60000){ gemLastErr = Date.now(); toast(msg); }
+      if (force || Date.now() - gemLastErr > 60000){ gemLastErr = Date.now(); toast(force ? 'Geminiの声を作れなかったよ：' + msg : msg); }
       if (e.status === 429) gemQueue(c, text, id);
-      if ((gemFallback || force) && Date.now() - started < 8000) ttsSpeak(c, text, force);   // fall back to the phone's own voice
+      if (gemFallback && Date.now() - started < 8000) ttsSpeak(c, text, force);   // fall back to the phone's own voice
     }
   }
   async function gemCheck(){
@@ -2809,6 +2887,9 @@ body.zen .poseMoveBar{display:none !important}
     const c = sel, g = c ? gemOf(c) : {voice: '', style: ''};
     $('gemFallback').checked = gemFallback; ['gemBulk'].forEach(id => { $(id).disabled = !c; });
     if (gemStat && gemStat.c === c) gemProgress(); else $('gemBulkNote').textContent = '';
+    $('elWho').textContent = c ? 'ElevenLabsの声（' + c.name + '）' : 'ElevenLabsの声';
+    $('elKey').value = elKey; $('elModel').value = elModel; $('elVoice').value = c ? elOf(c).voice : ''; fillElVoices();
+    ['elVoiceSel','elVoice','elTest'].forEach(id => { $(id).disabled = !c; });
     $('gemWho').textContent = c ? 'Geminiの声（' + c.name + '）' : 'Geminiの声';
     $('gemKey').value = gemKey; $('gemVoice').value = g.voice; $('gemStyle').value = g.style;
     fillGemVoices();
@@ -2823,7 +2904,7 @@ body.zen .poseMoveBar{display:none !important}
     if (!clipCache.has(c.key)){ loadClips(c).then(() => speak(c, text, force)); return; }
     if (!(!voiceOn && !force) && (force || c.place === place)){
       const url = clipCache.get(c.key).get(clipNorm(text)); if (url){ playClip(c, url); return; }
-      if (gemKey && gemOf(c).voice){ gemSpeak(c, String(text), force); return; }
+      if (engineOf(c)){ gemSpeak(c, String(text), force); return; }
     }
     ttsSpeak(c, text, force);
   }
@@ -2872,15 +2953,18 @@ body.zen .poseMoveBar{display:none !important}
     $('lineHead').textContent = c ? 'セリフ（' + c.name + 'の言い方）' : 'セリフ';
     if (!c){ $('clipCount').textContent = ''; return; }
     const m = await loadClips(c); if (sel !== c) return;
+    const gemReady = new Set();
+    if (engineOf(c)){ const all = VOICE_LINES.concat(store.get('heard:' + c.key, [])).map(t => lineFor(c, t));
+      const have = await gemHave(all.map(t => gemIdOf(c, t))); all.forEach(t => { if (have.has(gemIdOf(c, t))) gemReady.add(t); }); if (sel !== c) return; }
     const lm = lineMap(c), nChanged = Object.keys(lm).length;
-    $('clipCount').textContent = [nChanged ? nChanged + '個 変更ずみ' : '', m.size ? m.size + '個 音声あり' : ''].filter(Boolean).join('・');
+    $('clipCount').textContent = [engineOf(c) ? '✨' + engName(c) + 'の声 ' + gemReady.size + '個' : '', nChanged ? nChanged + '個 変更ずみ' : '', m.size ? m.size + '個 音声ファイル' : ''].filter(Boolean).join('・');
     const heard = store.get('heard:' + c.key, []).filter(t => !VOICE_LINES.includes(t));
     const row = (t) => {
       const cur = lineFor(c, t), has = m.has(clipNorm(cur)), r = document.createElement('div');
       const btn = (label, fn, aria) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (aria) b.setAttribute('aria-label', aria); b.onclick = fn; r.appendChild(b); };
       const show = () => {
         r.className = 'clipRow' + (has ? ' has' : ''); r.innerHTML = '';
-        const tx = document.createElement('span'); tx.className = 't'; tx.textContent = cur;
+        const tx = document.createElement('span'); tx.className = 't'; tx.textContent = (gemReady.has(cur) ? '✨ ' : '') + cur;
         if (cur !== t){ const o = document.createElement('span'); o.className = 'o'; o.textContent = '元：' + t; tx.appendChild(o); }
         r.appendChild(tx);
         btn('▶', () => { if (VS){ VS.cancel(); speakQ = 0; } speak(c, cur, true); }, 'いまの声で聞く');
@@ -2912,6 +2996,14 @@ body.zen .poseMoveBar{display:none !important}
     toast(ok + '/' + fs.length + ' 個を割り当てたよ' + (ok < fs.length ? '（ファイル名がセリフと同じものだけ）' : '')); renderClipUI(); };
   $('gemKey').onchange = () => { gemKey = $('gemKey').value.trim(); store.set('gemKey', gemKey); };
   $('gemCheck').onclick = gemCheck;
+  $('elKey').onchange = () => { elKey = $('elKey').value.trim(); store.set('elKey', elKey); };
+  $('elCheck').onclick = elCheck;
+  $('elVoiceSel').onchange = () => { $('elVoice').value = $('elVoiceSel').value; saveEl(); };
+  $('elVoice').onchange = $('elVoice').oninput = () => { saveEl(); };
+  $('elModel').onchange = () => { elModel = $('elModel').value; store.set('elModel', elModel); };
+  $('elTest').onclick = () => { const c = sel; if (!c) return; saveEl(); elKey = $('elKey').value.trim(); store.set('elKey', elKey);
+    if (!elKey){ elStatus('先にAPIキーを入れてね'); return; } if (!elOf(c).voice){ elStatus('声を選ぶか、声のIDを貼り付けてね'); return; }
+    elStatus('ElevenLabsが声を作っています…'); elPauseUntil = 0; gemSpeak(c, 'やっほー！わたしの声、どうかな？', true); };
   $('gemBulk').onclick = gemBulk;
   $('gemFallback').onchange = () => { gemFallback = $('gemFallback').checked; store.set('gemFallback', gemFallback); };
   $('gemVoice').onchange = $('gemVoice').oninput = saveGem; $('gemStyle').onchange = $('gemStyle').oninput = saveGem;
