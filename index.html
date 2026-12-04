@@ -249,6 +249,9 @@ body.posing .placeMenu{display:none}
 #voiceModal .clipRow .t{flex:1;min-width:0;font-size:14px;line-height:1.35}
 #voiceModal .clipRow button{flex:none;padding:6px 9px;font-size:13px;min-height:0}
 #voiceModal .clipRow.has .t::before{content:'🎵 ';}
+#voiceModal .clipRow .o{display:block;font-size:11px;color:var(--soft);margin-top:2px}
+#voiceModal .clipRow.edit{flex-wrap:wrap}
+#voiceModal .clipRow.edit input{flex:1 1 100%;min-width:0;padding:8px;border-radius:10px;border:1px solid var(--edge);background:var(--card);color:var(--chip-ink);font:inherit}
 .hhide{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 8px;font-size:13px;font-weight:800;color:var(--chip-ink)}
 @media (prefers-reduced-motion:reduce){ .toast,button{transition:none} }
 .propMotion{position:fixed;right:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 74px + 62px);display:flex;gap:6px;z-index:22;flex-wrap:wrap;justify-content:flex-end;max-width:92vw}
@@ -404,7 +407,7 @@ body.zen .poseMoveBar{display:none !important}
     <div class="vrow"><span>高さ</span><input type="range" id="voicePitch" min="50" max="200" aria-label="声の高さ"><b id="voicePitchV"></b></div>
     <div class="vrow"><span>はやさ</span><input type="range" id="voiceRate" min="60" max="150" aria-label="話すはやさ"><b id="voiceRateV"></b></div>
     <div class="row"><button class="primary" id="voiceTest" type="button">ためしに話す</button><button id="voiceReset" type="button">この子の声を元に戻す</button></div>
-    <h3 class="vwho">Geminiの声</h3>
+    <h3 class="vwho" id="gemWho">Geminiの声</h3>
     <p class="vnote" style="display:block">GeminiのAPIキーを入れると、セリフをGeminiの声で読み上げます。キーはこのスマホの中だけに保存されます。</p>
     <div class="vrow"><span>キー</span><input type="password" id="gemKey" placeholder="APIキーを貼り付け" autocomplete="off" spellcheck="false"></div>
     <div class="row"><button id="gemCheck" type="button">接続を確認</button></div>
@@ -412,9 +415,11 @@ body.zen .poseMoveBar{display:none !important}
     <div class="vrow"><span>声</span><input id="gemVoice" list="gemVoices" placeholder="使わない（例：leda）" autocomplete="off" spellcheck="false"></div>
     <datalist id="gemVoices"></datalist>
     <div class="vrow"><span>話し方</span><input id="gemStyle" placeholder="例：明るくかわいらしく言って" autocomplete="off"></div>
-    <div class="row"><button class="primary" id="gemTest" type="button">Geminiで話す</button></div>
-    <h3 class="vwho">作った声を使う（CoeFontなど）</h3>
-    <p class="vnote" style="display:block">CoeFontなどで作った音声ファイルをセリフに割り当てると、そのセリフは機械の読み上げのかわりにその声で話します。「コピー」でセリフを写して音声を作り、「🎵」でファイルを選んでね。</p>
+    <div class="row"><button class="primary" id="gemTest" type="button">Geminiで話す</button><button id="gemBulk" type="button">この子のセリフをまとめて作る</button></div>
+    <p class="vnote" id="gemBulkNote" style="white-space:pre-line"></p>
+    <label class="vrow vcheck"><input type="checkbox" id="gemFallback"> 声ができていないセリフはスマホの声で話す</label>
+    <h3 class="vwho" id="lineHead">セリフ</h3>
+    <p class="vnote" style="display:block">「✎」でこの子だけの言い方に変えられます。「▶」でいまの声で聞けます。「🎵」は音声ファイル（CoeFontなど）を割り当てるとき用です。</p>
     <div class="row"><button id="clipBulk" type="button">まとめて読み込む</button><span class="vnote" id="clipCount" style="display:block;align-self:center"></span></div>
     <input type="file" id="clipFile" accept="audio/*,.mp3,.wav,.m4a,.ogg" hidden>
     <input type="file" id="clipFiles" accept="audio/*,.mp3,.wav,.m4a,.ogg" multiple hidden>
@@ -1202,7 +1207,7 @@ body.zen .poseMoveBar{display:none !important}
 
   // ---------- talk & stats ----------
   let quietSay = false;
-  function say(text, ms, c){ c = c || sel; if (!c || quietSay) return; if (typeof speak === 'function') speak(c, text); const b = c.bubble; b.textContent = text; b.classList.add('show'); clearTimeout(c.bubbleT); c.bubbleT = setTimeout(() => b.classList.remove('show'), ms || 2600); }
+  function say(text, ms, c){ c = c || sel; if (!c || quietSay) return; if (typeof lineFor === 'function'){ rememberLine(c, String(text)); text = lineFor(c, text); } if (typeof speak === 'function') speak(c, text); const b = c.bubble; b.textContent = text; b.classList.add('show'); clearTimeout(c.bubbleT); c.bubbleT = setTimeout(() => b.classList.remove('show'), ms || 2600); }
   let affection = store.get('affection', 0), coinCount = store.get('coins', 200);
   const showStats = () => { $('mood').textContent = '♡ ' + affection; $('coins').textContent = '🪙 ' + coinCount; };
   showStats();
@@ -2677,6 +2682,7 @@ body.zen .poseMoveBar{display:none !important}
     if (status === 400 && /key/i.test(msg)) return 'APIキーが正しくないみたい。コピーし直してね。';
     if (status === 401 || status === 403) return 'このキーでは使えないみたい（有料の設定が必要かも）。';
     if (status === 404) return '音声モデルが見つからないよ。「接続を確認」を押してね。';
+    if (status === 429 && /per ?day|daily|PerDay/i.test(msg)) return '今日の無料枠を使い切ったみたい。明日になればまた話せるよ（それまではスマホの声で話すね）。';
     if (status === 429) return '使いすぎで少し休憩中（無料枠の上限）。1分ほどしたらまた話せるよ。';
     if (status === 400 && /voice/i.test(msg)) return 'その声の名前は使えないみたい。「声」の欄をタップすると、使える声が出るよ。';
     return 'うまく作れなかったよ';
@@ -2705,26 +2711,83 @@ body.zen .poseMoveBar{display:none !important}
     const mime = d.mimeType || '', rate = +((mime.match(/rate=(\d+)/) || [])[1] || 24000);
     return /L16|pcm/i.test(mime) || !mime ? pcmToWav(bytes, rate) : new Blob([bytes], {type: mime});
   }
+  // Free Gemini keys allow only a few requests a minute. So: one request at a time, spaced out (the gap grows after
+  // "too many" and shrinks again after successes). Only the selected character, or a test, waits for a fresh voice;
+  // other lines use a saved voice if there is one, otherwise the phone's voice now, and get made quietly in the
+  // background so they are in Gemini's voice next time.
+  let gemGap = store.get('gemGap', 6000), gemLastReq = 0, gemInflight = false, gemPumpT = 0;
+  const gemBg = []; let gemFallback = store.get('gemFallback', false);
+  const gemIdOf = (c, text) => { const g = gemOf(c); return 'gtts:' + gemModel + '|' + g.voice + '|' + g.style + '|' + gemText(text); };
+  function gemNote429(e){
+    if (e.status !== 429) return;
+    gemPauseUntil = Date.now() + (/per ?day|daily|PerDay/i.test(e.message || '') ? 30*60000 : 60000);
+    gemGap = Math.min(30000, gemGap * 2); store.set('gemGap', gemGap);
+  }
+  async function gemRequest(c, text){
+    gemInflight = true;
+    try { const b = await gemFetch(c, text); gemGap = Math.max(4000, Math.round(gemGap * 0.9)); store.set('gemGap', gemGap); return b; }
+    catch(e){ gemNote429(e); throw e; }
+    finally { gemInflight = false; gemLastReq = Date.now(); clearTimeout(gemPumpT); gemPumpT = setTimeout(gemPump, gemGap * 1.5); }
+  }
+  // one open database connection for the many small voice lookups (opening it per lookup is slow)
+  let gemDbP = null;
+  const gemDb = () => gemDbP || (gemDbP = idb.open().catch(e => { gemDbP = null; throw e; }));
+  async function gemGet(k){ try { const db = await gemDb(); return await new Promise(res => { const q = db.transaction('m').objectStore('m').get(k); q.onsuccess = () => res(q.result ?? null); q.onerror = () => res(null); }); } catch(e){ return idb.get(k); } }
+  async function gemCached(id){
+    if (gemMem.has(id)) return gemMem.get(id);
+    const hit = await gemGet(id); if (!hit || !hit.buf) return null;
+    const url = URL.createObjectURL(new Blob([hit.buf], {type: hit.type})); gemMem.set(id, url); return url;
+  }
+  async function gemStore(id, blob){ await idb.put(id, {buf: await blob.arrayBuffer(), type: blob.type}); const url = URL.createObjectURL(blob); gemMem.set(id, url); return url; }
+  function gemQueue(c, text, id){
+    if (gemBg.some(j => j.id === id) || gemBusy.has(id)) return;
+    gemBg.push({c, text, id}); if (gemBg.length > 400) gemBg.shift();
+    clearTimeout(gemPumpT); gemPumpT = setTimeout(gemPump, Math.max(1000, gemLastReq + gemGap * 1.5 - Date.now()));
+  }
+  async function gemPump(){
+    if (!gemBg.length || gemInflight || !gemKey) return;
+    const wait = Math.max(gemPauseUntil - Date.now(), gemLastReq + gemGap * 1.5 - Date.now());
+    if (wait > 0){ clearTimeout(gemPumpT); gemPumpT = setTimeout(gemPump, wait + 200); return; }
+    const j = gemBg.shift();
+    if (!gemOf(j.c).voice || gemIdOf(j.c, j.text) !== j.id || await gemCached(j.id)){ gemPump(); return; }
+    try { gemBusy.set(j.id, gemRequest(j.c, j.text)); await gemStore(j.id, await gemBusy.get(j.id)); if (gemStat && gemStat.c === j.c) gemStat.done++; gemProgress(); }
+    catch(e){ console.warn('Gemini TTS (background)', e); if (e.status === 429){ gemBg.unshift(j); gemProgress(gemErrText(429, e.message || '')); } }
+    finally { gemBusy.delete(j.id); }
+  }
+  function gemLinesOf(c){ const all = VOICE_LINES.concat(store.get('heard:' + c.key, [])).map(t => lineFor(c, t));
+    return all.filter((t, i) => gemText(t) && all.indexOf(t) === i); }
+  let gemStat = null;   // {c, total, done} for "make them all"
+  function gemProgress(extra){
+    const st = gemStat, el = $('gemBulkNote'); if (!st || !el || sel !== st.c) return;
+    const left = gemBg.filter(j => j.c === st.c).length;
+    el.textContent = st.done >= st.total ? st.c.name + 'のセリフ ' + st.total + '個、全部できたよ！'
+      : st.c.name + 'のセリフ ' + st.done + '/' + st.total + ' 個できたよ。' + (left ? 'このページを開いたまま待ってね（あと' + Math.ceil(left * gemGap * 1.5 / 60000) + '分くらい）。' : '') + (extra ? '\n' + extra : '');
+  }
+  async function gemBulk(){
+    const c = sel; if (!c) return;
+    if (!gemKey || !gemOf(c).voice){ $('gemBulkNote').textContent = '先にキーと声を設定してね'; return; }
+    $('gemBulkNote').textContent = '準備中…';
+    const lines = gemLinesOf(c); let done = 0;
+    for (const t of lines){ const id = gemIdOf(c, t); if (await gemCached(id)) done++; else if (!gemBg.some(j => j.id === id)) gemBg.push({c, text: t, id}); }
+    gemStat = {c, total: lines.length, done}; gemProgress();
+    clearTimeout(gemPumpT); gemPumpT = setTimeout(gemPump, 300);
+  }
   async function gemSpeak(c, text, force){
-    const g = gemOf(c), id = 'gtts:' + gemModel + '|' + g.voice + '|' + g.style + '|' + gemText(text);
-    if (gemMem.has(id)){ playClip(c, gemMem.get(id)); return; }
-    const started = Date.now();
+    const g = gemOf(c), id = gemIdOf(c, text), started = Date.now();
+    const ready = await gemCached(id); if (ready){ playClip(c, ready); if (force) gemStatus('Geminiの声で話したよ（' + g.voice + '）'); return; }
+    const live = force || (c === sel && !gemInflight && Date.now() - gemLastReq >= gemGap && Date.now() > gemPauseUntil);
+    if (!live){ if (gemFallback) ttsSpeak(c, text, force); gemQueue(c, text, id); return; }
     try {
-      let blob = null; const hit = await idb.get(id); if (hit && hit.buf) blob = new Blob([hit.buf], {type: hit.type});
-      if (!blob){
-        if (!gemBusy.has(id)) gemBusy.set(id, gemFetch(c, text).finally(() => gemBusy.delete(id)));
-        blob = await gemBusy.get(id);
-        idb.put(id, {buf: await blob.arrayBuffer(), type: blob.type});
-      }
-      const url = URL.createObjectURL(blob); gemMem.set(id, url);
+      if (!gemBusy.has(id)) gemBusy.set(id, gemRequest(c, text).finally(() => gemBusy.delete(id)));
+      const url = await gemStore(id, await gemBusy.get(id));
       if (force || Date.now() - started < 8000) playClip(c, url);       // too late = the moment has passed
       if (force) gemStatus('Geminiの声で話したよ（' + g.voice + '）');
     } catch(e){
       console.warn('Gemini TTS', e);
-      if (e.status === 429) gemPauseUntil = Date.now() + 60000;
       const msg = gemErrText(e.status, e.message || ''); gemStatus(msg + (e.message && e.status && !/voice name/i.test(e.message) ? '（' + e.status + ': ' + String(e.message).slice(0, 160) + '）' : '') + (gemAllowed && /voice name/i.test(e.message || '') ? '\n使える声：' + gemAllowed.join(', ') : ''));
       if (force || Date.now() - gemLastErr > 60000){ gemLastErr = Date.now(); toast(msg); }
-      if (Date.now() - started < 8000) ttsSpeak(c, text, force);          // fall back to the phone's own voice
+      if (e.status === 429) gemQueue(c, text, id);
+      if ((gemFallback || force) && Date.now() - started < 8000) ttsSpeak(c, text, force);   // fall back to the phone's own voice
     }
   }
   async function gemCheck(){
@@ -2744,6 +2807,9 @@ body.zen .poseMoveBar{display:none !important}
   }
   function renderGemUI(){
     const c = sel, g = c ? gemOf(c) : {voice: '', style: ''};
+    $('gemFallback').checked = gemFallback; ['gemBulk'].forEach(id => { $(id).disabled = !c; });
+    if (gemStat && gemStat.c === c) gemProgress(); else $('gemBulkNote').textContent = '';
+    $('gemWho').textContent = c ? 'Geminiの声（' + c.name + '）' : 'Geminiの声';
     $('gemKey').value = gemKey; $('gemVoice').value = g.voice; $('gemStyle').value = g.style;
     fillGemVoices();
     ['gemVoice','gemStyle','gemTest'].forEach(id => { $(id).disabled = !c; });
@@ -2756,9 +2822,8 @@ body.zen .poseMoveBar{display:none !important}
     if (!c) return;
     if (!clipCache.has(c.key)){ loadClips(c).then(() => speak(c, text, force)); return; }
     if (!(!voiceOn && !force) && (force || c.place === place)){
-      rememberLine(c, String(text));
       const url = clipCache.get(c.key).get(clipNorm(text)); if (url){ playClip(c, url); return; }
-      if (gemKey && gemOf(c).voice && Date.now() > gemPauseUntil){ gemSpeak(c, String(text), force); return; }
+      if (gemKey && gemOf(c).voice){ gemSpeak(c, String(text), force); return; }
     }
     ttsSpeak(c, text, force);
   }
@@ -2797,20 +2862,43 @@ body.zen .poseMoveBar{display:none !important}
     ['voiceSel','voicePitch','voiceRate','voiceTest','voiceReset'].forEach(id => { $(id).disabled = !c || !VS; });
   }
   let clipTarget = null;
+  // ---- per-character wording: {original line: this character's line}
+  const lineMap = c => store.get('lines:' + c.key, {});
+  function lineFor(c, t){ const v = lineMap(c)[String(t)]; return (typeof v === 'string' && v.trim()) ? v : t; }
+  function setLine(c, orig, val){ const m = lineMap(c), v = String(val || '').trim();
+    if (v && v !== orig) m[orig] = v; else delete m[orig]; store.set('lines:' + c.key, m); }
   async function renderClipUI(){
     const box = $('clipList'), c = sel; box.innerHTML = ''; $('clipBulk').disabled = !c;
+    $('lineHead').textContent = c ? 'セリフ（' + c.name + 'の言い方）' : 'セリフ';
     if (!c){ $('clipCount').textContent = ''; return; }
     const m = await loadClips(c); if (sel !== c) return;
-    $('clipCount').textContent = m.size ? m.size + 'セリフ 設定ずみ' : '';
-    const heard = store.get('heard:' + c.key, []).filter(t => !VOICE_LINES.some(x => clipNorm(x) === clipNorm(t)));
-    const section = (title, list) => { if (!list.length) return; const h = document.createElement('div'); h.className = 'clipSec'; h.textContent = title; box.appendChild(h);
-      list.forEach(t => { const has = m.has(clipNorm(t)), r = document.createElement('div'); r.className = 'clipRow' + (has ? ' has' : '');
-        const tx = document.createElement('span'); tx.className = 't'; tx.textContent = t; r.appendChild(tx);
-        const btn = (label, fn, aria) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (aria) b.setAttribute('aria-label', aria); b.onclick = fn; r.appendChild(b); };
-        btn('コピー', async () => { try { await navigator.clipboard.writeText(t); toast('セリフをコピーしたよ'); } catch(_){ toast('コピーできなかったよ'); } });
-        if (has){ btn('▶', () => playClip(c, m.get(clipNorm(t))), '再生'); btn('✕', async () => { await removeClip(c, t); renderClipUI(); }, '割り当てを外す'); }
-        else btn('🎵', () => { clipTarget = {c, t}; $('clipFile').value = ''; $('clipFile').click(); }, '音声ファイルを選ぶ');
-        box.appendChild(r); }); };
+    const lm = lineMap(c), nChanged = Object.keys(lm).length;
+    $('clipCount').textContent = [nChanged ? nChanged + '個 変更ずみ' : '', m.size ? m.size + '個 音声あり' : ''].filter(Boolean).join('・');
+    const heard = store.get('heard:' + c.key, []).filter(t => !VOICE_LINES.includes(t));
+    const row = (t) => {
+      const cur = lineFor(c, t), has = m.has(clipNorm(cur)), r = document.createElement('div');
+      const btn = (label, fn, aria) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (aria) b.setAttribute('aria-label', aria); b.onclick = fn; r.appendChild(b); };
+      const show = () => {
+        r.className = 'clipRow' + (has ? ' has' : ''); r.innerHTML = '';
+        const tx = document.createElement('span'); tx.className = 't'; tx.textContent = cur;
+        if (cur !== t){ const o = document.createElement('span'); o.className = 'o'; o.textContent = '元：' + t; tx.appendChild(o); }
+        r.appendChild(tx);
+        btn('▶', () => { if (VS){ VS.cancel(); speakQ = 0; } speak(c, cur, true); }, 'いまの声で聞く');
+        btn('✎', edit, '言い方を変える');
+        if (has) btn('✕', async () => { await removeClip(c, cur); renderClipUI(); }, '音声ファイルを外す');
+        else btn('🎵', () => { clipTarget = {c, t: cur}; $('clipFile').value = ''; $('clipFile').click(); }, '音声ファイルを選ぶ');
+      };
+      const edit = () => {
+        r.className = 'clipRow edit'; r.innerHTML = '';
+        const inp = document.createElement('input'); inp.value = cur; inp.setAttribute('aria-label', 'セリフ'); r.appendChild(inp);
+        const save = () => { setLine(c, t, inp.value); renderClipUI(); toast(inp.value.trim() && inp.value.trim() !== t ? 'セリフを変えたよ' : '元のセリフに戻したよ'); };
+        inp.onkeydown = e => { if (e.key === 'Enter') save(); };
+        btn('保存', save); if (cur !== t) btn('元に戻す', () => { inp.value = t; save(); }); btn('やめる', show);
+        setTimeout(() => { inp.focus(); inp.select(); }, 30);
+      };
+      show(); return r;
+    };
+    const section = (title, list) => { if (!list.length) return; const h = document.createElement('div'); h.className = 'clipSec'; h.textContent = title; box.appendChild(h); list.forEach(t => box.appendChild(row(t))); };
     section('最近話したセリフ', heard.slice(0, 12));
     section('セリフ一覧', VOICE_LINES);
   }
@@ -2819,12 +2907,14 @@ body.zen .poseMoveBar{display:none !important}
   // bulk: a file whose name is the line itself (e.g. "えへへ、なあに？.mp3") goes to that line
   $('clipBulk').onclick = () => { $('clipFiles').value = ''; $('clipFiles').click(); };
   $('clipFiles').onchange = async () => { const c = sel; if (!c) return; const fs = [...$('clipFiles').files];
-    const pool = VOICE_LINES.concat(store.get('heard:' + c.key, [])); let ok = 0;
+    const pool = VOICE_LINES.concat(store.get('heard:' + c.key, [])).map(x => lineFor(c, x)); let ok = 0;
     for (const f of fs){ const n = clipNorm(f.name.replace(/\.[^.]+$/, '')); const t = pool.find(x => clipNorm(x) === n); if (t){ await saveClip(c, t, f); ok++; } }
     toast(ok + '/' + fs.length + ' 個を割り当てたよ' + (ok < fs.length ? '（ファイル名がセリフと同じものだけ）' : '')); renderClipUI(); };
   $('gemKey').onchange = () => { gemKey = $('gemKey').value.trim(); store.set('gemKey', gemKey); };
   $('gemCheck').onclick = gemCheck;
-  $('gemVoice').onchange = saveGem; $('gemStyle').onchange = saveGem;
+  $('gemBulk').onclick = gemBulk;
+  $('gemFallback').onchange = () => { gemFallback = $('gemFallback').checked; store.set('gemFallback', gemFallback); };
+  $('gemVoice').onchange = $('gemVoice').oninput = saveGem; $('gemStyle').onchange = $('gemStyle').oninput = saveGem;
   $('gemTest').onclick = () => { const c = sel; if (!c) return; saveGem(); gemKey = $('gemKey').value.trim(); store.set('gemKey', gemKey);
     if (!gemKey){ gemStatus('先にAPIキーを入れてね'); return; } if (!gemOf(c).voice){ gemStatus('声の名前を選んでね（例：leda）'); return; }
     gemStatus('Geminiが声を作っています…'); gemPauseUntil = 0; gemSpeak(c, 'やっほー！わたしの声、どうかな？', true); };
