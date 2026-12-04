@@ -408,8 +408,8 @@ body.zen .poseMoveBar{display:none !important}
     <p class="vnote" style="display:block">GeminiのAPIキーを入れると、セリフをGeminiの声で読み上げます。キーはこのスマホの中だけに保存されます。</p>
     <div class="vrow"><span>キー</span><input type="password" id="gemKey" placeholder="APIキーを貼り付け" autocomplete="off" spellcheck="false"></div>
     <div class="row"><button id="gemCheck" type="button">接続を確認</button></div>
-    <p class="vnote" id="gemStatus"></p>
-    <div class="vrow"><span>声</span><input id="gemVoice" list="gemVoices" placeholder="使わない（例：Fola）" autocomplete="off" spellcheck="false"></div>
+    <p class="vnote" id="gemStatus" style="white-space:pre-line"></p>
+    <div class="vrow"><span>声</span><input id="gemVoice" list="gemVoices" placeholder="使わない（例：leda）" autocomplete="off" spellcheck="false"></div>
     <datalist id="gemVoices"></datalist>
     <div class="vrow"><span>話し方</span><input id="gemStyle" placeholder="例：明るくかわいらしく言って" autocomplete="off"></div>
     <div class="row"><button class="primary" id="gemTest" type="button">Geminiで話す</button></div>
@@ -2666,8 +2666,9 @@ body.zen .poseMoveBar{display:none !important}
     clipPlaying.set(c.key, au); au.play().catch(() => { c.talking = false; });
   }
   // ---- Gemini voices: the page asks Gemini to read each line, keeps the audio in IndexedDB and plays it.
-  const GEM_VOICES = ['Fola','Zephyr','Puck','Charon','Kore','Fenrir','Leda','Orus','Aoede','Callirrhoe','Autonoe','Enceladus','Iapetus','Umbriel','Algieba','Despina','Erinome','Algenib','Rasalgethi','Laomedeia','Achernar','Alnilam','Schedar','Gacrux','Pulcherrima','Achird','Zubenelgenubi','Vindemiatrix','Sadachbia','Sadaltager','Sulafat'];
+  const GEM_VOICES = ['Zephyr','Puck','Charon','Kore','Fenrir','Leda','Orus','Aoede','Callirrhoe','Autonoe','Enceladus','Iapetus','Umbriel','Algieba','Despina','Erinome','Algenib','Rasalgethi','Laomedeia','Achernar','Alnilam','Schedar','Gacrux','Pulcherrima','Achird','Zubenelgenubi','Vindemiatrix','Sadachbia','Sadaltager','Sulafat'];
   const GEM_API = 'https://generativelanguage.googleapis.com/v1beta/';
+  let gemAllowed = store.get('gemAllowed', null);
   let gemKey = store.get('gemKey', ''), gemModel = store.get('gemModel', 'gemini-2.5-flash-preview-tts'), gemPauseUntil = 0, gemLastErr = 0;
   const gemOf = c => Object.assign({voice: '', style: ''}, store.get('gem:' + c.key, {}));
   const gemMem = new Map(), gemBusy = new Map();
@@ -2677,7 +2678,7 @@ body.zen .poseMoveBar{display:none !important}
     if (status === 401 || status === 403) return 'このキーでは使えないみたい（有料の設定が必要かも）。';
     if (status === 404) return '音声モデルが見つからないよ。「接続を確認」を押してね。';
     if (status === 429) return '使いすぎで少し休憩中（無料枠の上限）。1分ほどしたらまた話せるよ。';
-    if (status === 400 && /voice/i.test(msg)) return 'その声の名前は使えないみたい。別の声を選んでね。';
+    if (status === 400 && /voice/i.test(msg)) return 'その声の名前は使えないみたい。「声」の欄をタップすると、使える声が出るよ。';
     return 'うまく作れなかったよ';
   }
   function gemStatus(t){ const el = $('gemStatus'); if (el) el.textContent = t; }
@@ -2692,9 +2693,12 @@ body.zen .poseMoveBar{display:none !important}
     const prompt = g.style ? g.style.replace(/[：:]\s*$/, '') + '：' + t : t;
     const r = await fetch(GEM_API + 'models/' + encodeURIComponent(gemModel) + ':generateContent?key=' + encodeURIComponent(gemKey), {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({contents: [{parts: [{text: prompt}]}], generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: g.voice}}}}})});
+      body: JSON.stringify({contents: [{parts: [{text: prompt}]}], generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: g.voice.toLowerCase()}}}}})});
     const j = await r.json().catch(() => ({}));
-    if (!r.ok){ const m = (j.error && j.error.message) || ''; throw Object.assign(new Error(m), {status: r.status}); }
+    if (!r.ok){ const m = (j.error && j.error.message) || '';
+      const al = m.match(/Allowed voice names are:\s*([^.]+)/i);
+      if (al){ gemAllowed = al[1].split(/[,\s]+/).filter(Boolean); store.set('gemAllowed', gemAllowed); fillGemVoices(); }
+      throw Object.assign(new Error(m), {status: r.status}); }
     const part = (((j.candidates || [])[0] || {}).content || {}).parts || [], d = (part.find(x => x.inlineData) || {}).inlineData;
     if (!d || !d.data) throw Object.assign(new Error('音声が返ってこなかった'), {status: 0});
     const bin = atob(d.data), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -2718,7 +2722,7 @@ body.zen .poseMoveBar{display:none !important}
     } catch(e){
       console.warn('Gemini TTS', e);
       if (e.status === 429) gemPauseUntil = Date.now() + 60000;
-      const msg = gemErrText(e.status, e.message || ''); gemStatus(msg + (e.message && e.status ? '（' + e.status + ': ' + String(e.message).slice(0, 120) + '）' : ''));
+      const msg = gemErrText(e.status, e.message || ''); gemStatus(msg + (e.message && e.status && !/voice name/i.test(e.message) ? '（' + e.status + ': ' + String(e.message).slice(0, 160) + '）' : '') + (gemAllowed && /voice name/i.test(e.message || '') ? '\n使える声：' + gemAllowed.join(', ') : ''));
       if (force || Date.now() - gemLastErr > 60000){ gemLastErr = Date.now(); toast(msg); }
       if (Date.now() - started < 8000) ttsSpeak(c, text, force);          // fall back to the phone's own voice
     }
@@ -2741,9 +2745,11 @@ body.zen .poseMoveBar{display:none !important}
   function renderGemUI(){
     const c = sel, g = c ? gemOf(c) : {voice: '', style: ''};
     $('gemKey').value = gemKey; $('gemVoice').value = g.voice; $('gemStyle').value = g.style;
-    const dl = $('gemVoices'); if (!dl.children.length) GEM_VOICES.forEach(n => { const o = document.createElement('option'); o.value = n; dl.appendChild(o); });
+    fillGemVoices();
     ['gemVoice','gemStyle','gemTest'].forEach(id => { $(id).disabled = !c; });
   }
+  function fillGemVoices(){ const dl = $('gemVoices'); if (!dl) return; dl.innerHTML = '';
+    (gemAllowed || GEM_VOICES.map(n => n.toLowerCase())).forEach(n => { const o = document.createElement('option'); o.value = n; dl.appendChild(o); }); }
   function saveGem(){ const c = sel; if (!c) return; store.set('gem:' + c.key, {voice: $('gemVoice').value.trim(), style: $('gemStyle').value.trim()}); }
   function rememberLine(c, text){ const k = 'heard:' + c.key, h = store.get(k, []).filter(x => x !== text); h.unshift(text); store.set(k, h.slice(0, 30)); }
   function speak(c, text, force){
@@ -2820,7 +2826,7 @@ body.zen .poseMoveBar{display:none !important}
   $('gemCheck').onclick = gemCheck;
   $('gemVoice').onchange = saveGem; $('gemStyle').onchange = saveGem;
   $('gemTest').onclick = () => { const c = sel; if (!c) return; saveGem(); gemKey = $('gemKey').value.trim(); store.set('gemKey', gemKey);
-    if (!gemKey){ gemStatus('先にAPIキーを入れてね'); return; } if (!gemOf(c).voice){ gemStatus('声の名前を選んでね（例：Fola）'); return; }
+    if (!gemKey){ gemStatus('先にAPIキーを入れてね'); return; } if (!gemOf(c).voice){ gemStatus('声の名前を選んでね（例：leda）'); return; }
     gemStatus('Geminiが声を作っています…'); gemPauseUntil = 0; gemSpeak(c, 'やっほー！わたしの声、どうかな？', true); };
   function saveVoice(patch){ const c = sel; if (!c) return; store.set('voice:' + c.key, Object.assign(store.get('voice:' + c.key, {}), patch)); renderVoiceUI(); }
   $('voiceBtn').onclick = () => { loadVoices(); renderVoiceUI(); renderGemUI(); renderClipUI(); $('voiceModal').hidden = false; };
