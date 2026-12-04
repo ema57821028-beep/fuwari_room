@@ -301,12 +301,11 @@ body.zen .poseMoveBar{display:none !important}
   <button id="moreBtn" type="button" aria-expanded="false" aria-controls="moreMenu">その他</button>
 </div>
 <div class="more" id="playMenu" hidden>
-  <button id="cookBtn">🍳 料理する</button>
+  <button id="cookBtn">🍳 みんなで料理</button>
   <button id="cheerBtn">📣 えいえいおー！</button>
   <button id="hideBtn">🙈 かくれんぼ</button>
-  <button id="sitBtn">🛋 ソファにすわって</button>
-  <button id="windowBtn">🪟 窓の外を見て</button>
 </div>
+<div hidden><button id="sitBtn">ソファにすわって</button><button id="windowBtn">窓の外を見て</button></div>
 <div class="more" id="moreMenu" hidden>
   <button id="callBtn">よぶ</button>
   <button id="outfitBtn">着替え</button>
@@ -1785,7 +1784,7 @@ body.zen .poseMoveBar{display:none !important}
   const SOFA_LINES = [['ねえねえ、聞いて！','なになに？'],['このソファ、ふかふかだね','ずっと座ってたい〜'],['今度いっしょにお出かけしよ','いいね、どこ行く？'],
     ['最近ハマってることある？','えっとね…ひみつ！'],['ふふっ、なんか眠くなってきた','わたしも〜'],['その髪型、似合ってるね','ほんと？うれしい']];
   const HUG_LINES = [['ぎゅ〜っ！','えへへ、あったかい'],['会いたかった〜！','わたしも！'],['ぎゅってしていい？','もちろん！']];
-  const STATIC_MODES = new Set(['propuse','sit','bedsit','lie','hug','cook','bedmove','bath','brush','away','hide','onbed']);
+  const STATIC_MODES = new Set(['propuse','dine','sit','bedsit','lie','hug','cook','bedmove','bath','brush','away','hide','onbed']);
 
   // ---------- navigation: grid A* around furniture ----------
   const NAV = {};
@@ -2521,8 +2520,128 @@ body.zen .poseMoveBar{display:none !important}
         if (await gemCached(id)) continue;
         try { await gemStore(id, await elFetch(c, t)); } catch(e){ console.warn('cheer voice', e); } } }
   }
+  // ---- みんなで料理: cook, helper, plates, shopper; then everyone eats together ----
+  let groupCook = null;
+  const DINE = {x: 2.2, z: 0.75, top: 0.75};
+  const CHAIRS = [[-0.33, -1], [0.33, -1], [-0.33, 1], [0.33, 1]].map(([dx, side]) => ({x: DINE.x + dx, z: DINE.z + side*0.62, side}));
+  const KITCHEN = {stove: {x: 2.4, z: -1.85}, sink: {x: 1.15, z: -1.85}, shelf: {x: 1.8, z: -1.85}, fridge: {x: 3.5, z: -1.95}, door: {x: -0.4, z: -2.3}, tableN: {x: 2.2, z: -0.6}, tableE: {x: 3.45, z: 0.75}};
+  const COOKL = {
+    start: 'みんなでごはん作ろう！', cook: ['とんとんとん♪', 'いいにおいしてきた！', 'もうちょっとでできるよ〜'],
+    help: '手伝うよ！', helpL: ['野菜切るね', 'お鍋見とくね', '洗いものしとくね'],
+    plate: 'お皿出すね', plateDone: 'お皿ならべたよ！', shopGo: '足りないもの、買ってくるね！', shopBack: 'ただいま〜！いろいろ買ってきたよ', shopPut: '冷蔵庫に入れとくね',
+    wipe: 'テーブル拭いとくね', done: 'できた〜！みんな、ごはんだよ〜！', itadaki: 'いただきます！', eat: ['おいしい〜！', 'これ、すっごくおいしいね', 'しあわせ〜'], gochi: 'ごちそうさまでした！'
+  };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  function walkAndWait(c, x, z, ms = 9000){ return new Promise(res => { let done = false; const fin = () => { if (!done){ done = true; res(); } };
+    walkTo(c, x, z, () => { c.mode = 'idle'; fin(); });
+    setTimeout(() => { if (!done){ c.target = null; c.path = null; c.after = null; c.pos.set(x, 0, z); c.mode = 'idle'; fin(); } }, ms); }); }
+  function faceTo(c, h){ c.heading = h; c.faceCamera = false; c.faceTo = null; }
+  function busyCook(c, x, z, h){ c.mode = 'cook'; c.pos.set(x, 0, z); faceTo(c, h); c.modeUntil = clock.elapsedTime + 999; }
+  function makeBag(){ const g = new THREE.Group(), m = lam(0xffe7a3);
+    const bag = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 0.1), m); bag.position.y = -0.17; g.add(bag);
+    const leek = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.22, 6), lam(0x9bd38a)); leek.position.set(0.04, -0.02, 0); g.add(leek);
+    const h = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.01, 6, 14, Math.PI), m); h.position.y = -0.06; g.add(h); return g; }
+  function addPlate(i, n, food){
+    const spots = CHAIRS.map(ch => [ch.x, DINE.z + ch.side*0.22]).concat([[DINE.x - 0.5, DINE.z], [DINE.x + 0.5, DINE.z]]);
+    const [x, z] = spots[i % spots.length], g = new THREE.Group(); g.position.set(x, DINE.top, z);
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.015, 20), lam(0xffffff)); g.add(plate);
+    LIV.group.add(g); groupCook.objs.push(g); groupCook.plates[i] = g; if (food) addFood(g); return g; }
+  function addFood(g){ if (g.userData.food) return; const f = new THREE.Group();
+    const rice = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), lam(0xfffaf0)); rice.scale.y = 0.7; rice.position.set(-0.03, 0.03, 0); f.add(rice);
+    const omelet = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), lam(0xffd36e)); omelet.scale.set(1.2, 0.5, 0.8); omelet.position.set(0.03, 0.025, 0.01); f.add(omelet);
+    const tom = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), lam(0xff6f7d)); tom.position.set(0.0, 0.03, -0.05); f.add(tom);
+    g.add(f); g.userData.food = f; }
+  async function prepareLines(list, lines){
+    if (typeof engineOf !== 'function') return;
+    for (const c of list){ if (engineOf(c) !== 'el') continue;
+      for (const t0 of lines){ const t = lineFor(c, t0), id = gemIdOf(c, t); if (await gemCached(id)) continue;
+        try { await gemStore(id, await elFetch(c, t)); } catch(e){ console.warn('cook voice', e); } } }
+  }
+  function queueLines(c, lines){ if (typeof engineOf !== 'function' || !engineOf(c)) return; lines.forEach(t0 => { const t = lineFor(c, t0); gemQueue(c, t, gemIdOf(c, t)); }); }
+  async function startGroupCook(){
+    if (groupCook || cheer) return;
+    const home = chars.filter(c => c.place !== 'street' && !c.hiding && c.mode !== 'away' && !c.leaving);
+    if (!sel || !home.includes(sel)){ say('おうちでやろうね！', 2000); return; }
+    if (home.length < 2){ say('みんなを呼んでからやろう！', 2000, sel); return; }
+    if (place !== 'living') viewPlace('living', [], null);
+    controlled = false; updateBar();
+    const others = home.filter(c => c !== sel);
+    // anyone in another room comes in through the door
+    others.forEach((c, i) => { if (c.place !== 'living'){ c.place = 'living'; c.pos.set(KITCHEN.door.x + (i%2 ? 0.4 : -0.4), 0, KITCHEN.door.z + 0.3); c.heading = 0; } });
+    others.sort((a, b) => Math.hypot(a.pos.x - KITCHEN.stove.x, a.pos.z - KITCHEN.stove.z) - Math.hypot(b.pos.x - KITCHEN.stove.x, b.pos.z - KITCHEN.stove.z));
+    const team = [sel, ...others], cook = sel, helper = others[0], plater = others[1] || null, shopper = others[2] || null, extras = others.slice(3);
+    groupCook = {team, objs: [], plates: []};
+    team.forEach(c => { stopAnim(c); if (c.poseActive) releasePose(c); if (c.propUse){ c.propUse = null; c.poseFloorOffset = 0; }
+      if (c.mode === 'sit') standUp(c); leaveBed(c); endSocial(c); c.busy = true; c.nextIdea = Infinity; c.target = null; c.path = null; c.after = null; c.mode = 'idle'; });
+    // voices: the shared lines first (blocking later), the rest quietly in the background
+    const prepShared = prepareLines(team, [COOKL.itadaki, COOKL.gochi]);
+    queueLines(cook, [COOKL.start, ...COOKL.cook, COOKL.done]); queueLines(helper, [COOKL.help, ...COOKL.helpL, ...COOKL.eat]);
+    if (plater) queueLines(plater, [COOKL.plate, COOKL.plateDone, ...COOKL.eat]); if (shopper) queueLines(shopper, [COOKL.shopGo, COOKL.shopBack, COOKL.shopPut]);
+    extras.forEach(c => queueLines(c, [COOKL.wipe]));
+    const pick = a => a[Math.floor(Math.random()*a.length)];
+    try {
+      say(COOKL.start, 2200, cook);
+      let cooking = true;
+      const jobs = [];
+      // the cook
+      jobs.push((async () => { await walkAndWait(cook, KITCHEN.stove.x, KITCHEN.stove.z);
+        busyCook(cook, KITCHEN.stove.x, KITCHEN.stove.z, Math.PI); LIV.stove.by = cook;
+        let k = 0; while (cooking){ await sleep(4200); if (cooking) say(COOKL.cook[k++ % COOKL.cook.length], 2000, cook); } })());
+      // the helper
+      jobs.push((async () => { await sleep(700); say(COOKL.help, 1600, helper); await walkAndWait(helper, KITCHEN.sink.x, KITCHEN.sink.z);
+        busyCook(helper, KITCHEN.sink.x, KITCHEN.sink.z, Math.PI); await sleep(1500);
+        let k = 0; while (cooking){ say(COOKL.helpL[k++ % COOKL.helpL.length], 1900, helper); await sleep(5200); } })());
+      // plates
+      const platesDone = plater ? (async () => { await sleep(1400); await walkAndWait(plater, KITCHEN.shelf.x, KITCHEN.shelf.z); faceTo(plater, Math.PI);
+        say(COOKL.plate, 1600, plater); await sleep(1600);
+        await walkAndWait(plater, KITCHEN.tableN.x, KITCHEN.tableN.z); faceTo(plater, 0);
+        for (let i = 0; i < team.length; i++){ addPlate(i, team.length, false); await sleep(450); }
+        say(COOKL.plateDone, 1800, plater); })() : Promise.resolve();
+      // shopping
+      const shopDone = shopper ? (async () => { await sleep(900); say(COOKL.shopGo, 2000, shopper); await walkAndWait(shopper, KITCHEN.door.x, KITCHEN.door.z);
+        shopper.offstage = true; await sleep(6500);
+        shopper.pos.set(KITCHEN.door.x, 0, KITCHEN.door.z + 0.15); faceTo(shopper, 0); shopper.offstage = false;
+        const hand = shopper.nodes.rightHand || shopper.group, bag = makeBag(); hand.add(bag); groupCook.objs.push(bag);
+        say(COOKL.shopBack, 2400, shopper); await sleep(900);
+        await walkAndWait(shopper, KITCHEN.fridge.x, KITCHEN.fridge.z); faceTo(shopper, Math.PI); await sleep(500);
+        say(COOKL.shopPut, 1800, shopper); await sleep(1300); bag.parent && bag.parent.remove(bag); })() : Promise.resolve();
+      extras.forEach((c, i) => jobs.push((async () => { await sleep(1200 + i*500); say(COOKL.wipe, 1800, c);
+        await walkAndWait(c, KITCHEN.tableE.x, KITCHEN.tableE.z + (i - (extras.length - 1)/2)*0.6); faceTo(c, -Math.PI/2); })()));
+      // cooking time: at least ~15s, and until plates and shopping are done (bounded)
+      const t0 = performance.now();
+      await Promise.race([Promise.all([platesDone, shopDone, sleep(15000)]), sleep(32000)]);
+      cooking = false; await sleep(300);
+      say(COOKL.done, 2400, cook); cook.happyUntil = clock.elapsedTime + 3;
+      LIV.stove.by = null;
+      for (let i = 0; i < team.length; i++){ const g = groupCook.plates[i] || addPlate(i, team.length, false); addFood(g); }
+      await sleep(1200);
+      // to the table: four chairs, anyone extra stands at the ends
+      const seats = team.map((c, i) => i < CHAIRS.length ? {chair: CHAIRS[i]} : {stand: {x: DINE.x + (i % 2 ? 1.15 : -1.15), z: DINE.z}});
+      await Promise.all(team.map(async (c, i) => { const s = seats[i];
+        if (c.mode === 'cook'){ c.mode = 'idle'; c.pos.z += 0.3; }   // step back from the counter first
+        await sleep(i*250);
+        if (s.chair){ const ch = s.chair; await walkAndWait(c, ch.x, ch.side < 0 ? ch.z - 0.55 : ch.z + 0.55, 7000);
+          c.mode = 'dine'; c.pos.set(ch.x, 0, ch.z + ch.side*0.05); faceTo(c, ch.side < 0 ? 0 : Math.PI); }
+        else { await walkAndWait(c, s.stand.x, s.stand.z, 7000); faceTo(c, s.stand.x > DINE.x ? -Math.PI/2 : Math.PI/2); } }));
+      await Promise.race([prepShared, sleep(6000)]);
+      await sleep(500);
+      team.forEach(c => { say(COOKL.itadaki, 1800, c); c.happyUntil = clock.elapsedTime + 2; });
+      await sleep(2200);
+      for (const c of team.slice().sort(() => Math.random() - 0.5)){ say(pick(COOKL.eat), 1900, c); c.happyUntil = clock.elapsedTime + 2.5; await sleep(1500); }
+      await sleep(800);
+      team.forEach(c => say(COOKL.gochi, 1800, c));
+      await sleep(2000);
+    } finally {
+      (groupCook ? groupCook.objs : []).forEach(o => o.parent && o.parent.remove(o));
+      team.forEach(c => { c.busy = false; c.offstage = false; if (c.mode === 'dine' || c.mode === 'cook'){ c.mode = 'idle'; }
+        const out = c.pos.z < DINE.z ? -0.55 : 0.55; if (Math.abs(c.pos.x - DINE.x) < 1 && Math.abs(c.pos.z - DINE.z) < 1.2) c.pos.z = DINE.z + (c.pos.z < DINE.z ? -1.25 : 1.25);
+        c.nextIdea = clock.elapsedTime + 2 + Math.random()*3; c.faceCamera = true; c.modeUntil = clock.elapsedTime + 2; });
+      if (LIV.stove.by && team.includes(LIV.stove.by)) LIV.stove.by = null;
+      groupCook = null;
+    }
+  }
   async function startCheer(){
-    if (cheer) return;
+    if (cheer || groupCook) return;
     const list = chars.filter(c => c.place === place && !c.hiding && c.mode !== 'away' && !c.leaving);
     if (list.length < 2){ say('みんなを呼んでからやろうね！', 2200); return; }
     const plan = cheerPlan(list); if (!plan){ say('ここだとせまいみたい…広いところでやろう！', 2400); return; }
@@ -3217,9 +3336,7 @@ body.zen .poseMoveBar{display:none !important}
   playBtn.onclick = () => setPlay(playMenu.hidden);
   playMenu.addEventListener('click', e => { if (e.target.closest('button')) setTimeout(() => setPlay(false), 0); });
   document.addEventListener('pointerdown', e => { if (!playMenu.hidden && !playMenu.contains(e.target) && !playBtn.contains(e.target)) setPlay(false); }, true);
-  $('cookBtn').onclick = () => { const c = sel; if (!c) return; if (c.place !== place) viewPlace(c.place, [], null);
-    if (place === 'street' || !PLACES[place].stove){ say('ここにはキッチンがないみたい。リビングで作ろう！', 2200, c); return; }
-    if (c.poseActive) releasePose(c); stopAnim(c); if (!goCook(c)) say('いまキッチン使ってるみたい', 1800, c); else say('なに作ろうかな〜', 1800, c); };
+  $('cookBtn').onclick = () => startGroupCook();
   moreMenu.addEventListener('click', e => { if (e.target.closest('button')) setTimeout(() => setMore(false), 0); });
   $('modelFile').addEventListener('change', () => setMore(false));
   document.addEventListener('pointerdown', e => { if (!moreMenu.hidden && !moreMenu.contains(e.target) && !moreBtn.contains(e.target)) setMore(false); }, true);
@@ -3990,8 +4107,8 @@ body.zen .poseMoveBar{display:none !important}
     if (c.mode === 'bedmove' && t > (c.modeUntil || 0)){ leaveBed(c); c.nextIdea = t + 1 + Math.random()*2; return false; }
     if (c.mode === 'onbed'){ if (c.onBed) sitOnBedFree(c, c.onBed); else c.mode = 'idle'; return false; }
     if (c.transit && c.mode === 'idle' && t > c.nextIdea){ const to = c.transit; c.transit = null; if (goLeave(c, to)) return false; }
-    if (lookForFriend(c, t)) return false;
-    if (t > c.nextIdea && (c.mode === 'idle' || ((c.mode === 'sit' || c.mode === 'window') && t > c.modeUntil))){
+    if (!c.busy && lookForFriend(c, t)) return false;
+    if (!c.busy && t > c.nextIdea && (c.mode === 'idle' || ((c.mode === 'sit' || c.mode === 'window') && t > c.modeUntil))){
       const r = Math.random();
       if (c.mode === 'sit' || c.mode === 'window'){ if (c.mode === 'sit') standUp(c); const [x,z] = freeSpot(); walkTo(c, x, z, () => { c.mode = 'idle'; }); }
       else if (t < c.modeUntil){}
@@ -4100,7 +4217,7 @@ body.zen .poseMoveBar{display:none !important}
     const N = c.nodes, posing = editing || onProp;
     const ps = poseStateFor(c);
     if (onProp && c.propUse.motion) propMotionTick(c, t, ps);
-    let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'hide' ? crouchTargets(t) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : (c.mode === 'sit' || c.mode === 'bedsit') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
+    let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'hide' ? crouchTargets(t) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : (c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
     if (!posing && c.mode === 'brush'){ const w = Math.sin(t*14);
       Object.assign(T, {rightUpperArm:[0,62,58], rightLowerArm:[0,135 + w*6,0], leftUpperArm:[0,-30,-60], leftLowerArm:[0,-70,0], head:[-4,0,0]}); }
     if (!posing && c.mode === 'cook'){ const w = Math.sin(t*7);
@@ -4114,7 +4231,7 @@ body.zen .poseMoveBar{display:none !important}
     const k = (onProp && c.propUse.motion) ? 1 : 1 - Math.pow(0.002, dt);   // prop motions are already smooth; follow them exactly so the rings stay put
     for (const n in N){ const b = N[n], q = T[n] || [0,0,0];
       b.rotation.x += (-q[0]*D - b.rotation.x)*k; b.rotation.y += (q[1]*D - b.rotation.y)*k; b.rotation.z += (-q[2]*D - b.rotation.z)*k; }
-    const drop = (posing || c.mode === 'sit' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'hide') ? legDropOf(N) : c.mode === 'lie' ? 0 : -(T._bob || 0);
+    const drop = (posing || c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'hide') ? legDropOf(N) : c.mode === 'lie' ? 0 : -(T._bob || 0);
     const postureDrop = posing ? (ps.postureDrop || 0) : 0;
     N.hips.position.y += (c.hipsRestY - drop - postureDrop - N.hips.position.y)*k;
     if (c.ik) for (const side of ['right','left']){ const ik = c.ik[side]; if (!ik) continue;
@@ -4218,7 +4335,7 @@ body.zen .poseMoveBar{display:none !important}
     const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
     chars.forEach(c => {
       if (c.place !== place){ c.group.visible = false; offTick(c, t); return; }
-      c.group.visible = c.mode !== 'away' && !c.leaving;
+      c.group.visible = c.mode !== 'away' && !c.leaving && !c.offstage;
       let moving = false, running = false;
       if (c.mode === 'away' && t > c.modeUntil) exitToilet(c);
       if (c.mode === 'brush' && c === sel && canMove() && t > c.modeUntil) endBrush(c);
