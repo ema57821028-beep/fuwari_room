@@ -1423,6 +1423,7 @@ body.zen .poseMoveBar{display:none !important}
       const dest = PLACES[where], ad = dest.doors[d && d.toDoor ? d.toDoor : dest.entry];
       viewPlace(where, movers, ad);
       setTimeout(() => fade.classList.remove('on'), 80);
+      if (sel && movers.includes(sel) && ENTER_LINES[where]){ const who = sel; setTimeout(() => { if (who.place === where && place === where) say(pickLine(ENTER_LINES[where]), 2400, who); }, 700); }
       if (where === 'street' && sel) say(sky(hour()).name === 'night' ? '夜の商店街ってわくわくするね' : 'お出かけだ〜！', 2200);
     }, 360);
   }
@@ -4056,7 +4057,7 @@ body.zen .poseMoveBar{display:none !important}
     return out;
   }
   // ---- voices made elsewhere (CoeFont etc.): audio files assigned to lines, per character, kept in IndexedDB
-  const VOICE_LINES = ["やっほー！わたしの声、どうかな？", "おはよう！今日もいい日になるといいね", "こんにちは！来てくれてうれしいな", "おかえり！今日もおつかれさま", "まだ起きてるの？無理しないでね", "やっぱりいつもの服が落ち着くね", "着替えたよ！", "コインが足りないみたい…街で集めてこよう", "これかわいい！買っちゃった♪", "夜の商店街ってわくわくするね", "お出かけだ〜！", "どこに行こうかな？", "ソファがいっぱいだ〜", "星がきれい…", "夕焼け、きれいだね", "朝の光って気持ちいいね", "いい天気〜", "ごろーん", "ふかふか〜", "いいお湯〜♪", "ぽかぽか〜", "アヒルさんかわいい", "あったまる〜", "いま入ってるみたい", "さっぱりした！", "ぽっかぽか〜", "じゅんばんこね", "しゃかしゃか♪", "ピカピカ！", "いま使ってるみたい", "おまたせ〜", "ふぅ", "ただいま〜", "なにしてるの？", "あ、いたいた！", "かくれんぼはおうちでやろうよ！", "かくれんぼしよ！10かぞえてね", "みつかっちゃった〜！", "え〜、もう見つかった！", "あはは、バレた〜", "くすくす…", "ふふっ", "（しーっ…）", "この服は商店街のようふく屋さんで買えるよ", "いま着てるよ〜", "クローゼットの前まで来てね", "なに作ろうかな〜", "とんとんとん♪", "いいにおいしてきた！", "できた〜！", "おいしくできたよ", "味見してみる？", "きたよ！", "ちょっと休憩〜", "ここには窓がないみたい", "やっほー！", "今日なにしてた？", "その服かわいいね", "えへへ、ありがと", "おなかすいたね", "パン屋さん行く？", "ねえねえ、聞いて！", "なになに？", "このソファ、ふかふかだね", "ずっと座ってたい〜", "今度いっしょにお出かけしよ", "いいね、どこ行く？", "ぎゅ〜っ！", "えへへ、あったかい", "会いたかった〜！", "わたしも！", "ぎゅってしていい？", "もちろん！", "ちょっと横になろうかな", "ベッドふかふか〜", "すやすや…", "となりおいでよ〜", "いっしょに座ろ？", "うん！", "えへへ、なあに？", "呼んだ？", "今日はなにしてたの？", "このおへや、気に入ってるんだ", "いっしょにいると楽しいな", "次はどこに行く？", "わたしの番？", "もう1人呼んでね", "考え中…", "うーん、こうかな…？", "こんな感じ？", "ちょっと待ってからもう一回お願い！", "うまくわからなかった…言い方を変えてみて", "これ以上はおへやに入りきらないよ", "はじめまして！これからよろしくね", "おじゃましまーす！はじめまして！", "またいつでも呼んでね", "ふわぁ…よく寝た", "よいしょっと", "いらっしゃいませ〜って感じ？", "コインみっけ！"];
+  const VOICE_LINES = ["やっほー！わたしの声、どうかな？", "おはよう！今日もいい日になるといいね", "こんにちは！来てくれてうれしいな", "おかえり！今日もおつかれさま", "まだ起きてるの？無理しないでね", "やっぱりいつもの服が落ち着くね", "着替えたよ！", "コインが足りないみたい…街で集めてこよう", "これかわいい！買っちゃった♪", "夜の商店街ってわくわくするね", "お出かけだ〜！", "どこに行こうかな？", "ソファがいっぱいだ〜", "星がきれい…", "夕焼け、きれいだね", "朝の光って気持ちいいね", "いい天気〜", "ごろーん", "ふかふか〜", "いいお湯〜♪", "ぽかぽか〜", "アヒルさんかわいい", "あったまる〜", "いま入ってるみたい", "さっぱりした！", "ぽっかぽか〜", "じゅんばんこね", "しゃかしゃか♪", "ピカピカ！", "いま使ってるみたい", "おまたせ〜", "ふぅ", "ただいま〜", "なにしてるの？", "あ、いたいた！", "かくれんぼはおうちでやろうよ！", "かくれんぼしよ！10かぞえてね", "みつかっちゃった〜！", "え〜、もう見つかった！", "あはは、バレた〜", "くすくす…", "ふふっ", "（しーっ…）", "この服は商店街のようふく屋さんで買えるよ", "いま着てるよ〜", "クローゼットの前まで来てね", "なに作ろうかな〜", "とんとんとん♪", "いいにおいしてきた！", "できた〜！", "おいしくできたよ", "味見してみる？", "きたよ！", "ちょっと休憩〜", "ここには窓がないみたい", "やっほー！", "今日なにしてた？", "その服かわいいね", "えへへ、ありがと", "おなかすいたね", "パン屋さん行く？", "ねえねえ、聞いて！", "なになに？", "このソファ、ふかふかだね", "ずっと座ってたい〜", "今度いっしょにお出かけしよ", "いいね、どこ行く？", "ぎゅ〜っ！", "えへへ、あったかい", "会いたかった〜！", "わたしも！", "ぎゅってしていい？", "もちろん！", "ちょっと横になろうかな", "ベッドふかふか〜", "すやすや…", "となりおいでよ〜", "いっしょに座ろ？", "うん！", "えへへ、なあに？", "呼んだ？", "今日はなにしてたの？", "このおへや、気に入ってるんだ", "いっしょにいると楽しいな", "次はどこに行く？", "わたしの番？", "もう1人呼んでね", "考え中…", "うーん、こうかな…？", "こんな感じ？", "ちょっと待ってからもう一回お願い！", "うまくわからなかった…言い方を変えてみて", "これ以上はおへやに入りきらないよ", "はじめまして！これからよろしくね", "おじゃましまーす！はじめまして！", "またいつでも呼んでね", "ふわぁ…よく寝た", "よいしょっと", "いらっしゃいませ〜って感じ？", "コインみっけ！", "ただいま、わたしのおへや〜", "やっぱり自分のおへやが落ち着くね", "ちょっとごろごろしようかな", "しんしつ、しずかで落ち着くね…", "そろそろおやすみの時間かな", "ベッド、ふかふかで気持ちよさそう", "特別室だ…ちょっとドキドキするね", "ここ、なんだか特別な感じがする", "なにして遊ぼうかな", "おふろ、わかそっか", "さっぱりしたいな〜", "はみがきもしなきゃね"];
   const clipNorm = t => String(t).normalize('NFKC').replace(/[\s♪♡☆★！!？?。．.、,…〜~ーｰ\-（）()「」『』]|\+\d+/g, '');
   const clipCache = new Map();          // charKey -> Map(norm -> objectURL)
   const clipLoading = new Map();
@@ -4382,17 +4383,22 @@ body.zen .poseMoveBar{display:none !important}
       $('voiceRate').value = Math.round(v.rate*100); $('voiceRateV').textContent = v.rate.toFixed(2) + '倍'; }
     ['voiceSel','voicePitch','voiceRate','voiceTest','voiceReset'].forEach(id => { $(id).disabled = !c || !VS; });
   }
-  let clipTarget = null;
+  // line genres for the voice-settings list (lines not listed here fall into そのほか)
+  const LINE_GENRES = [["greet","あいさつ",["やっほー！わたしの声、どうかな？", "おはよう！今日もいい日になるといいね", "こんにちは！来てくれてうれしいな", "おかえり！今日もおつかれさま", "まだ起きてるの？無理しないでね", "はじめまして！これからよろしくね", "おじゃましまーす！はじめまして！", "またいつでも呼んでね", "ただいま〜", "きたよ！", "おまたせ〜", "あ、いたいた！", "なにしてるの？"]],["room","じぶんのへや",["ただいま、わたしのおへや〜", "やっぱり自分のおへやが落ち着くね", "ちょっとごろごろしようかな"]],["bed","寝室・ベッド",["しんしつ、しずかで落ち着くね…", "そろそろおやすみの時間かな", "ベッド、ふかふかで気持ちよさそう", "ごろーん", "ふかふか〜", "ちょっと横になろうかな", "ベッドふかふか〜", "すやすや…", "となりおいでよ〜", "ふわぁ…よく寝た"]],["special","特別室",["特別室だ…ちょっとドキドキするね", "ここ、なんだか特別な感じがする", "なにして遊ぼうかな"]],["bath","おふろ・洗面所",["おふろ、わかそっか", "さっぱりしたいな〜", "はみがきもしなきゃね", "いいお湯〜♪", "ぽかぽか〜", "アヒルさんかわいい", "あったまる〜", "いま入ってるみたい", "さっぱりした！", "ぽっかぽか〜", "じゅんばんこね", "しゃかしゃか♪", "ピカピカ！", "いま使ってるみたい"]],["living","リビング・おしゃべり",["ソファがいっぱいだ〜", "ねえねえ、聞いて！", "なになに？", "このソファ、ふかふかだね", "ずっと座ってたい〜", "今度いっしょにお出かけしよ", "いいね、どこ行く？", "いっしょに座ろ？", "うん！", "えへへ、なあに？", "呼んだ？", "今日はなにしてたの？", "このおへや、気に入ってるんだ", "いっしょにいると楽しいな", "次はどこに行く？", "やっほー！", "今日なにしてた？", "その服かわいいね", "えへへ、ありがと", "おなかすいたね", "ぎゅ〜っ！", "えへへ、あったかい", "会いたかった〜！", "わたしも！", "ぎゅってしていい？", "もちろん！"]],["cook","料理",["なに作ろうかな〜", "とんとんとん♪", "いいにおいしてきた！", "できた〜！", "おいしくできたよ", "味見してみる？"]],["view","窓・景色",["星がきれい…", "夕焼け、きれいだね", "朝の光って気持ちいいね", "いい天気〜", "ここには窓がないみたい"]],["dress","着替え・お買い物",["やっぱりいつもの服が落ち着くね", "着替えたよ！", "コインが足りないみたい…街で集めてこよう", "これかわいい！買っちゃった♪", "この服は商店街のようふく屋さんで買えるよ", "いま着てるよ〜", "クローゼットの前まで来てね", "いらっしゃいませ〜って感じ？"]],["town","おでかけ",["夜の商店街ってわくわくするね", "お出かけだ〜！", "どこに行こうかな？", "パン屋さん行く？", "コインみっけ！"]],["play","あそび",["かくれんぼはおうちでやろうよ！", "かくれんぼしよ！10かぞえてね", "みつかっちゃった〜！", "え〜、もう見つかった！", "あはは、バレた〜", "くすくす…", "ふふっ", "（しーっ…）", "わたしの番？", "もう1人呼んでね"]],["misc","そのほか",["考え中…", "うーん、こうかな…？", "こんな感じ？", "ちょっと待ってからもう一回お願い！", "うまくわからなかった…言い方を変えてみて", "これ以上はおへやに入りきらないよ", "よいしょっと", "ちょっと休憩〜", "ふぅ"]]];
+  const PLACE_GENRES = {room:['room','bed','dress','view'], master:['bed'], special:['special'], bath:['bath'], living:['living','cook','view'], street:['town','dress'], hall:['greet','play'], genkan:['greet','town']};
+  const ENTER_LINES = {"room": ["ただいま、わたしのおへや〜", "やっぱり自分のおへやが落ち着くね", "ちょっとごろごろしようかな"], "master": ["しんしつ、しずかで落ち着くね…", "そろそろおやすみの時間かな", "ベッド、ふかふかで気持ちよさそう"], "special": ["特別室だ…ちょっとドキドキするね", "ここ、なんだか特別な感じがする", "なにして遊ぼうかな"], "bath": ["おふろ、わかそっか", "さっぱりしたいな〜", "はみがきもしなきゃね"]};
+  let clipTarget = null; let clipFilter = 'here', clipQuery = '';
   // ---- per-character wording: {original line: this character's line}
   const lineMap = c => store.get('lines:' + c.key, {});
   function lineFor(c, t){ const v = lineMap(c)[String(t)]; return (typeof v === 'string' && v.trim()) ? v : t; }
   function setLine(c, orig, val){ const m = lineMap(c), v = String(val || '').trim();
     if (v && v !== orig) m[orig] = v; else delete m[orig]; store.set('lines:' + c.key, m); }
   async function renderClipUI(){
-    const box = $('clipList'), c = sel; box.innerHTML = ''; $('clipBulk').disabled = !c;
+    const box = $('clipList'), c = sel; $('clipBulk').disabled = !c;
     $('lineHead').textContent = c ? 'セリフ（' + c.name + 'の言い方）' : 'セリフ';
-    if (!c){ $('clipCount').textContent = ''; return; }
+    if (!c){ box.innerHTML = ''; $('clipCount').textContent = ''; return; }
     const m = await loadClips(c); if (sel !== c) return;
+    box.innerHTML = '';
     const gemReady = new Set();
     if (engineOf(c)){ const all = VOICE_LINES.concat(store.get('heard:' + c.key, [])).map(t => lineFor(c, t));
       const have = await gemHave(all.map(t => gemIdOf(c, t))); all.forEach(t => { if (have.has(gemIdOf(c, t))) gemReady.add(t); }); if (sel !== c) return; }
@@ -4425,8 +4431,30 @@ body.zen .poseMoveBar{display:none !important}
       show(); return r;
     };
     const section = (title, list) => { if (!list.length) return; const h = document.createElement('div'); h.className = 'clipSec'; h.textContent = title; box.appendChild(h); list.forEach(t => box.appendChild(row(t))); };
-    section('最近話したセリフ', heard.slice(0, 12));
-    section('セリフ一覧', VOICE_LINES);
+    // filter chips: the room you are in / everything / one genre, plus a search box
+    const here = PLACE_GENRES[place] || [];
+    const bar = document.createElement('div'); bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:8px 0';
+    const chip = (key, label) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = label; b.setAttribute('aria-pressed', String(clipFilter === key));
+      if (clipFilter === key) b.classList.add('primary'); b.onclick = () => { clipFilter = key; renderClipUI(); }; bar.appendChild(b); };
+    chip('here', '📍いまの部屋（' + placeName(place) + '）'); chip('all', 'すべて');
+    LINE_GENRES.forEach(([k, n]) => chip(k, n));
+    box.appendChild(bar);
+    const q = document.createElement('input'); q.type = 'search'; q.placeholder = 'セリフをさがす'; q.value = clipQuery; q.setAttribute('aria-label', 'セリフをさがす');
+    q.style.cssText = 'width:100%;box-sizing:border-box;font:inherit;font-size:14px;padding:8px 12px;border-radius:999px;border:1px solid var(--line);margin-bottom:6px';
+    const listBox = document.createElement('div');
+    box.appendChild(q); box.appendChild(listBox);
+    const drawList = () => {
+      listBox.innerHTML = '';
+      const qq = clipQuery.trim(), hit = t => !qq || t.includes(qq) || lineFor(c, t).includes(qq);
+      const sec = (title, list) => { list = list.filter(hit); if (!list.length) return; const h = document.createElement('div'); h.className = 'clipSec'; h.textContent = title + '（' + list.length + '）'; listBox.appendChild(h); list.forEach(t => listBox.appendChild(row(t))); };
+      const known = new Set(LINE_GENRES.flatMap(g => g[2])), rest = VOICE_LINES.filter(t => !known.has(t));
+      const genres = qq ? LINE_GENRES.map(g => g[0]) : clipFilter === 'all' ? LINE_GENRES.map(g => g[0]) : clipFilter === 'here' ? (here.length ? here : LINE_GENRES.map(g => g[0])) : [clipFilter];
+      if (!qq && (clipFilter === 'here' || clipFilter === 'all')) sec('最近話したセリフ', heard.slice(0, 12));
+      genres.forEach(k => { const g = LINE_GENRES.find(x => x[0] === k); if (g) sec(g[1], g[2].concat(k === 'misc' ? rest : [])); });
+      if (!listBox.children.length){ const e = document.createElement('p'); e.className = 'vnote'; e.style.display = 'block'; e.textContent = 'みつからなかったよ'; listBox.appendChild(e); }
+    };
+    q.oninput = () => { clipQuery = q.value; drawList(); };
+    drawList();
   }
   $('clipFile').onchange = async () => { const f = $('clipFile').files[0], g = clipTarget; clipTarget = null; if (!f || !g) return;
     await saveClip(g.c, g.t, f); toast('声を割り当てたよ'); renderClipUI(); playClip(g.c, clipCache.get(g.c.key).get(clipNorm(g.t))); };
@@ -4455,7 +4483,7 @@ body.zen .poseMoveBar{display:none !important}
     if (!gemKey){ gemStatus('先にAPIキーを入れてね'); return; } if (!gemOf(c).voice){ gemStatus('声の名前を選んでね（例：leda）'); return; }
     gemStatus('Geminiが声を作っています…'); gemPauseUntil = 0; gemSpeak(c, 'やっほー！わたしの声、どうかな？', true); };
   function saveVoice(patch){ const c = sel; if (!c) return; store.set('voice:' + c.key, Object.assign(store.get('voice:' + c.key, {}), patch)); renderVoiceUI(); }
-  $('voiceBtn').onclick = () => { loadVoices(); renderVoiceUI(); renderGemUI(); renderClipUI(); $('voiceModal').hidden = false; };
+  $('voiceBtn').onclick = () => { clipFilter = 'here'; clipQuery = ''; loadVoices(); renderVoiceUI(); renderGemUI(); renderClipUI(); $('voiceModal').hidden = false; };
   $('voiceOn').onchange = () => { voiceOn = $('voiceOn').checked; store.set('voiceOn', voiceOn); if (!voiceOn && VS){ VS.cancel(); speakQ = 0; chars.forEach(x => { x.talking = false; }); } };
   $('voiceVol').oninput = () => { voiceVol = +$('voiceVol').value; store.set('voiceVol', voiceVol); $('voiceVolV').textContent = voiceVol + '%'; };
   $('voiceSel').onchange = () => saveVoice({name: $('voiceSel').value});
