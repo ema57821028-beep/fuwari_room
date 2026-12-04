@@ -302,6 +302,7 @@ body.zen .poseMoveBar{display:none !important}
 </div>
 <div class="more" id="playMenu" hidden>
   <button id="cookBtn">🍳 みんなで料理</button>
+  <button id="ballBtn">⚽ ボール遊び</button>
   <button id="cheerBtn">📣 えいえいおー！</button>
   <button id="hideBtn">🙈 かくれんぼ</button>
 </div>
@@ -2520,6 +2521,120 @@ body.zen .poseMoveBar{display:none !important}
         if (await gemCached(id)) continue;
         try { await gemStore(id, await elFetch(c, t)); } catch(e){ console.warn('cheer voice', e); } } }
   }
+  // ---- ボール遊び: a ball that rolls and bounces; everyone in the room passes it around ----
+  let ball = null;
+  const BALL_R = 0.11, BALL_DECEL = 1.5;
+  const BALLL = {start: 'ボール遊びしよ！', kick: ['えいっ！', 'パス！', 'いくよー！', 'それっ！'], recv: ['はーい！', 'とった！', 'ナイスパス！'], stuck: 'あれ、はまっちゃった', end: 'たのしかった〜！'};
+  function ballTexture(){ const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const x = cv.getContext('2d');
+    const cols = ['#ff8fab', '#ffffff', '#8fd3ff', '#ffffff', '#ffe08a', '#ffffff'];
+    cols.forEach((c, i) => { x.fillStyle = c; x.fillRect(i*256/cols.length, 0, 256/cols.length + 1, 128); });
+    x.fillStyle = '#ffffff'; x.beginPath(); x.arc(128, 10, 14, 0, Math.PI*2); x.fill(); x.beginPath(); x.arc(128, 118, 14, 0, Math.PI*2); x.fill();
+    const tex = new THREE.CanvasTexture(cv); return tex; }
+  function ballPlayers(){ return chars.filter(c => c.place === place && !c.hiding && !c.offstage && c.mode !== 'away' && !c.leaving && !c.poseActive && !c.anim && !(c.busy && !c.ballRole) && !(c === sel && canMove())); }
+  function ballSay(c, lines, chance){ if (!ball || Math.random() > chance || clock.elapsedTime < ball.quietUntil) return;
+    ball.quietUntil = clock.elapsedTime + 2.4; say(Array.isArray(lines) ? lines[Math.floor(Math.random()*lines.length)] : lines, 1500, c); }
+  function startBall(){
+    if (groupCook || cheer) return;
+    if (!sel){ return; } if (sel.place !== place) viewPlace(sel.place, [], null);
+    if (place === 'street'){ say('ボールはおうちで遊ぼうね', 2000); return; }
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 24, 16), new THREE.MeshLambertMaterial({map: ballTexture()}));
+    mesh.castShadow = true; scene.add(mesh);
+    // drop it a little in front of the selected character (or the room middle if that spot is blocked)
+    let x = sel.pos.x + Math.sin(sel.heading)*0.9, z = sel.pos.z + Math.cos(sel.heading)*0.9;
+    if (!inBounds(x, z) || inObstacle(x, z)){ const b = bounds(); x = (b.x0 + b.x1)/2; z = (b.z0 + b.z1)/2; for (let i = 0; i < 20 && inObstacle(x, z); i++){ x += (Math.random() - 0.5)*0.8; z += (Math.random() - 0.5)*0.8; } }
+    ball = {mesh, pos: new THREE.Vector3(x, 0.9, z), vel: new THREE.Vector3(), place, chaser: null, next: null, pending: null, quietUntil: 0, stuckT: 0, lastD: 9, coolUntil: new Map()};
+    mesh.position.copy(ball.pos);
+    ballPlayers().forEach(c => joinBall(c));
+    toast('ボールを置いたよ！'); say(BALLL.start, 1800, sel);
+    $('ballBtn').textContent = '⚽ ボールをしまう';
+  }
+  function joinBall(c){ c.ballRole = 'wait'; c.busy = true; c.target = null; c.path = null; c.after = null; if (c.mode === 'sit') standUp(c); if (c.mode !== 'cook') c.mode = 'idle'; c.faceCamera = false; c.faceTo = null; c.ballGoal = null; }
+  function leaveBall(c){ c.ballRole = null; c.busy = false; c.ballGoal = null; c.ballRun = false; c.nextIdea = clock.elapsedTime + 1 + Math.random()*3; }
+  function stopBall(talk){
+    if (!ball) return; scene.remove(ball.mesh); ball.mesh.geometry.dispose();
+    const ps = chars.filter(c => c.ballRole); ps.forEach(leaveBall);
+    if (talk && ps.length) say(BALLL.end, 1800, ps.includes(sel) ? sel : ps[0]);
+    ball = null; $('ballBtn').textContent = '⚽ ボール遊び';
+  }
+  function ballMove(c, t, dt){
+    const g = c.ballGoal;
+    if (!g){ const want = Math.atan2(ball.pos.x - c.pos.x, ball.pos.z - c.pos.z); c.heading += wrap(want - c.heading)*Math.min(1, dt*5); c.ballRun = false; return false; }
+    const dx = g.x - c.pos.x, dz = g.z - c.pos.z, d = Math.hypot(dx, dz);
+    if (d < 0.07){ c.ballGoal = null; c.ballRun = false; return false; }
+    c.ballRun = !!g.run && d > 0.9;
+    if (!inBounds(c.pos.x, c.pos.z) || inObstacle(c.pos.x, c.pos.z)){ c.heading = Math.atan2(dx, dz); c.pos.x += dx/d*0.9*dt; c.pos.z += dz/d*0.9*dt; c.walkPhase += 0.9*dt*Math.PI*2; return true; }
+    return moveToward(c, dx/d, dz/d, c.ballRun ? 0.9 : Math.min(0.8, 0.3 + d), dt, true);
+  }
+  function kickBall(c, dir, speed, t){
+    c.kickAt = t; c.heading = Math.atan2(dir.x, dir.z);
+    ball.pending = {at: t + 0.2, vx: dir.x*speed, vz: dir.z*speed, vy: speed > 2.5 ? 1.4 : 0.6};
+    ball.coolUntil.set(c, t + 1.0);
+  }
+  function ballTick(t, dt){
+    if (ball.place !== place){ stopBall(false); return; }
+    const B = ball, P = B.pos, V = B.vel;
+    if (B.pending && t >= B.pending.at){ V.set(B.pending.vx, B.pending.vy, B.pending.vz); B.pending = null; }
+    // -- physics: gravity and bounce, rolling friction, walls and furniture
+    V.y -= 9.8*dt; P.y += V.y*dt;
+    if (P.y < BALL_R){ P.y = BALL_R; V.y = V.y < -0.7 ? -V.y*0.5 : 0; }
+    const sp = Math.hypot(V.x, V.z);
+    if (P.y <= BALL_R + 0.001 && sp > 0){ const ns = Math.max(0, sp - BALL_DECEL*dt); V.x *= ns/sp; V.z *= ns/sp; }
+    const nx = P.x + V.x*dt, nz = P.z + V.z*dt, ok = (x, z) => inBounds(x, z) && !inObstacle(x, z);
+    if (ok(nx, nz)){ P.x = nx; P.z = nz; }
+    else { if (!ok(nx, P.z)) V.x = -V.x*0.6; else P.x = nx; if (!ok(P.x, nz)) V.z = -V.z*0.6; else P.z = nz; }
+    // bump off people
+    chars.forEach(c => { if (c.place !== place || c.offstage || !c.group.visible) return; if (c === B.chaser && sp < 1.0) return; const dx = P.x - c.pos.x, dz = P.z - c.pos.z, d = Math.hypot(dx, dz);
+      if (d > 0.001 && d < 0.26 && P.y < 0.6){ const nX = dx/d, nZ = dz/d, vn = V.x*nX + V.z*nZ;
+        if (ok(c.pos.x + nX*0.26, c.pos.z + nZ*0.26)){ P.x = c.pos.x + nX*0.26; P.z = c.pos.z + nZ*0.26; }
+        if (vn < 0){ V.x -= 1.5*vn*nX; V.z -= 1.5*vn*nZ; }
+        // the character you steer kicks it where they're facing
+        if (c === sel && canMove() && c.speed > 0.2 && (B.coolUntil.get(c) || 0) < t){ const f = {x: Math.sin(c.heading), z: Math.cos(c.heading)}; kickBall(c, f, 2.2 + c.speed*1.4, t); ballSay(c, BALLL.kick, 0.5); } } });
+    // rolling look
+    const sp2 = Math.hypot(V.x, V.z); if (sp2 > 0.01){ B.mesh.rotateOnWorldAxis(new THREE.Vector3(V.z, 0, -V.x).normalize(), sp2*dt/BALL_R); }
+    B.mesh.position.copy(P);
+    // -- players
+    const players = ballPlayers(); players.forEach(c => { if (!c.ballRole) joinBall(c); });
+    chars.forEach(c => { if (c.ballRole && !players.includes(c)) leaveBall(c); });
+    if (!players.length) return;
+    if (B.chaser && !players.includes(B.chaser)) B.chaser = null;
+    if (B.next && !players.includes(B.next)) B.next = null;
+    const slow = sp2 < 0.7 && !B.pending;
+    if (!B.chaser && !B.pending){
+      if (B.next && (slow || Math.hypot(P.x - B.next.pos.x, P.z - B.next.pos.z) < 1.3)) B.chaser = B.next;
+      else if (slow){ const free = players.filter(c => (B.coolUntil.get(c) || 0) < t);
+        free.sort((a, b) => Math.hypot(P.x - a.pos.x, P.z - a.pos.z) - Math.hypot(P.x - b.pos.x, P.z - b.pos.z)); B.chaser = free[0] || null; }
+      if (B.chaser){ B.chaser.ballRole = 'chase'; B.stuckT = 0; B.lastD = 9; if (B.chaser === B.next) ballSay(B.chaser, BALLL.recv, 0.35); B.next = null; }
+    }
+    const ch = B.chaser;
+    players.forEach(c => { if (c !== ch){ c.ballRole = 'wait';
+      // keep a comfortable distance from the ball: not too far, not crowding it
+      const d = Math.hypot(P.x - c.pos.x, P.z - c.pos.z);
+      if (d > 3.2 && !c.ballGoal){ const k = (d - 2.0)/d; c.ballGoal = {x: c.pos.x + (P.x - c.pos.x)*k, z: c.pos.z + (P.z - c.pos.z)*k}; }
+      else if (d < 0.7 && sp2 < 0.3 && !c.ballGoal){ const a = Math.atan2(c.pos.x - P.x, c.pos.z - P.z), x = P.x + Math.sin(a)*1.2, z = P.z + Math.cos(a)*1.2; if (ok(x, z)) c.ballGoal = {x, z}; } } });
+    if (!ch) return;
+    // who to pass to: another player, or an open spot if alone
+    let tgt = B.passTo && players.includes(B.passTo) && B.passTo !== ch ? B.passTo : null;
+    if (!tgt){ const others = players.filter(c => c !== ch); tgt = others.length ? others[Math.floor(Math.random()*others.length)] : null; B.passTo = tgt; }
+    let tx, tz; if (tgt){ tx = tgt.pos.x; tz = tgt.pos.z; } else { const b = bounds(); tx = b.x0 + 0.6 + Math.random()*(b.x1 - b.x0 - 1.2); tz = b.z0 + 0.6 + Math.random()*(b.z1 - b.z0 - 1.2); B.passTo = null; }
+    let dx = tx - P.x, dz = tz - P.z, dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+    // go to the spot just behind the ball, on the far side from the target
+    const gx = P.x - dx*0.3, gz = P.z - dz*0.3, dme = Math.hypot(gx - ch.pos.x, gz - ch.pos.z);
+    const front = (ch.pos.x - P.x)*dx + (ch.pos.z - P.z)*dz;
+    if (front > -0.05 && Math.hypot(ch.pos.x - P.x, ch.pos.z - P.z) < 1.2){
+      const side = ((ch.pos.x - P.x)*dz - (ch.pos.z - P.z)*dx) >= 0 ? 1 : -1, wx = P.x + dz*side*0.45 - dx*0.15, wz = P.z - dx*side*0.45 - dz*0.15;
+      ch.ballGoal = ok(wx, wz) ? {x: wx, z: wz, run: false} : {x: gx, z: gz, run: false};
+    } else ch.ballGoal = {x: gx, z: gz, run: true};
+    if (dme < 0.16 && slow && P.y < 0.3){
+      const dist = Math.max(0.8, dl - 0.35), speed = THREE.MathUtils.clamp(Math.sqrt(2*BALL_DECEL*dist) + 0.25, 1.3, 4.2);
+      kickBall(ch, {x: dx, z: dz}, speed, t); ballSay(ch, BALLL.kick, 0.45);
+      B.next = tgt; B.passTo = null; B.chaser = null; ch.ballRole = 'wait'; ch.ballGoal = null; return;
+    }
+    // stuck (furniture in the way): let someone else try, and roll the ball back out
+    if (dme < B.lastD - 0.05){ B.lastD = dme; B.stuckT = 0; } else if ((B.stuckT += dt) > 3){
+      B.stuckT = 0; B.lastD = 9; ballSay(ch, BALLL.stuck, 0.7); ball.coolUntil.set(ch, t + 2.5); ch.ballGoal = null; B.chaser = null;
+      const b = bounds(), cx = (b.x0 + b.x1)/2 - P.x, cz = (b.z0 + b.z1)/2 - P.z, cl = Math.hypot(cx, cz) || 1; V.set(cx/cl*2.0, 0.8, cz/cl*2.0); }
+  }
+
   // ---- みんなで料理: cook, helper, plates, shopper; then everyone eats together ----
   let groupCook = null;
   const DINE = {x: 2.2, z: 0.75, top: 0.75};
@@ -2560,6 +2675,7 @@ body.zen .poseMoveBar{display:none !important}
   function queueLines(c, lines){ if (typeof engineOf !== 'function' || !engineOf(c)) return; lines.forEach(t0 => { const t = lineFor(c, t0); gemQueue(c, t, gemIdOf(c, t)); }); }
   async function startGroupCook(){
     if (groupCook || cheer) return;
+    if (ball) stopBall(false);
     const home = chars.filter(c => c.place !== 'street' && !c.hiding && c.mode !== 'away' && !c.leaving);
     if (!sel || !home.includes(sel)){ say('おうちでやろうね！', 2000); return; }
     if (home.length < 2){ say('みんなを呼んでからやろう！', 2000, sel); return; }
@@ -2642,6 +2758,7 @@ body.zen .poseMoveBar{display:none !important}
   }
   async function startCheer(){
     if (cheer || groupCook) return;
+    if (ball) stopBall(false);
     const list = chars.filter(c => c.place === place && !c.hiding && c.mode !== 'away' && !c.leaving);
     if (list.length < 2){ say('みんなを呼んでからやろうね！', 2200); return; }
     const plan = cheerPlan(list); if (!plan){ say('ここだとせまいみたい…広いところでやろう！', 2400); return; }
@@ -3337,6 +3454,7 @@ body.zen .poseMoveBar{display:none !important}
   playMenu.addEventListener('click', e => { if (e.target.closest('button')) setTimeout(() => setPlay(false), 0); });
   document.addEventListener('pointerdown', e => { if (!playMenu.hidden && !playMenu.contains(e.target) && !playBtn.contains(e.target)) setPlay(false); }, true);
   $('cookBtn').onclick = () => startGroupCook();
+  $('ballBtn').onclick = () => { if (ball) stopBall(true); else startBall(); };
   moreMenu.addEventListener('click', e => { if (e.target.closest('button')) setTimeout(() => setMore(false), 0); });
   $('modelFile').addEventListener('change', () => setMore(false));
   document.addEventListener('pointerdown', e => { if (!moreMenu.hidden && !moreMenu.contains(e.target) && !moreBtn.contains(e.target)) setMore(false); }, true);
@@ -4226,6 +4344,9 @@ body.zen .poseMoveBar{display:none !important}
       Object.assign(T, {leftUpperArm:[0,-58,-32], rightUpperArm:[0,58,32], leftLowerArm:[0,-105,0], rightLowerArm:[0,105,0], spine:[6,0,0], chest:[4,0,0], head:[8,18,0]}); }
     if (running && T.spine) T.spine[0] += 6*Math.min(1, c.speed);
     if (!posing && c.mode !== 'sit' && c.speed < 0.3){ (T.chest = T.chest || [0,0,0])[0] += Math.sin(t*1.6 + c.id)*1.0; }
+    if (!posing && c.kickAt && t < c.kickAt + 0.45){ const p = Math.max(0, Math.min(1, (t - c.kickAt)/0.45));
+      const a = p < 0.35 ? 28*(p/0.35) : 28 - 95*((p - 0.35)/0.65)*(1 - Math.max(0, p - 0.8)*2.5), kn = p < 0.35 ? 55*(p/0.35) : 55*(1 - (p - 0.35)/0.65);
+      T.rightUpperLeg = [a, 0, 0]; T.rightLowerLeg = [kn, 0, 0]; (T.spine = T.spine || [0,0,0])[0] -= 6*Math.sin(p*Math.PI); }
     if (!posing && c.mode === 'window'){ T.head = [-12,0,0]; T.leftUpperArm = [0,-40,-60]; T.rightUpperArm = [0,40,60]; T.leftLowerArm = [0,-70,0]; T.rightLowerArm = [0,70,0]; }
     if (!posing && t < c.happyUntil && c.mode !== 'sit' && c.speed < 0.3) T.head = [0, 0, Math.sin(t*6)*6];
     const k = (onProp && c.propUse.motion) ? 1 : 1 - Math.pow(0.002, dt);   // prop motions are already smooth; follow them exactly so the rings stay put
@@ -4333,6 +4454,7 @@ body.zen .poseMoveBar{display:none !important}
   function frame(){
     requestAnimationFrame(frame);
     const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+    if (ball) ballTick(t, dt);
     chars.forEach(c => {
       if (c.place !== place){ c.group.visible = false; offTick(c, t); return; }
       c.group.visible = c.mode !== 'away' && !c.leaving && !c.offstage;
@@ -4355,6 +4477,7 @@ body.zen .poseMoveBar{display:none !important}
         if (mag > 0.12 && !STATIC_MODES.has(c.mode)){ const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
           moving = moveToward(c, rx*mv.x - fx*mv.y, rz*mv.x - fz*mv.y, mag, dt, true); running = mag > 0.85; c.mode = 'idle'; }
       }
+      else if (c.ballRole && ball){ moving = ballMove(c, t, dt); running = moving && !!c.ballRun; }
       else if (place === 'street'){ moving = sel ? follow(c, sel, dt) : false; }
       else { moving = autopilot(c, t, dt); }
       // Normal play keeps characters apart. Pose mode deliberately disables this push-away
