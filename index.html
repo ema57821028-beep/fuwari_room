@@ -5524,9 +5524,9 @@ body.zen .poseMoveBar{display:none !important}
       bed.position.x -= center.x;
       bed.position.z -= center.z;
       bed.position.y -= bounds.min.y;
-      // Special-room entrance arrival position (same spot where the selected character appears).
-      bed.position.x += 0.6;
-      bed.position.z += 0.3;
+      // Place the bed in the back-right corner marked by the user (top-right in the room view).
+      bed.position.x += 2.6;
+      bed.position.z -= 2.5;
       bed.position.y += 0.012;
       bed.rotation.y = Math.PI;
       bed.userData.deliveryBed = true;
