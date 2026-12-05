@@ -266,6 +266,14 @@ body.posing .placeMenu{display:none}
 #voiceModal .clipRow.edit{flex-wrap:wrap}
 #voiceModal .clipRow.edit input{flex:1 1 100%;min-width:0;padding:8px;border-radius:10px;border:1px solid var(--edge);background:var(--card);color:var(--chip-ink);font:inherit}
 .hhide{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 8px;font-size:13px;font-weight:800;color:var(--chip-ink)}
+#bgmModal .vrow{display:flex;align-items:center;gap:10px;margin:10px 0}
+#bgmModal .vrow > span{flex:none;width:52px;font-size:13px;font-weight:700;color:var(--soft)}
+#bgmModal .vrow input[type=range]{flex:1;min-width:0}
+#bgmModal .vrow b{flex:none;min-width:52px;text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+#bgmModal .vcheck{font-weight:700;font-size:14px}
+#bgmModal .vnote{margin:4px 0;font-size:12px;color:var(--soft)}
+#bgmModal .bgmStyles{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#voiceModal .clipSub{margin:10px 0 2px;font-size:12px;font-weight:700;color:var(--accent)}
 @media (prefers-reduced-motion:reduce){ .toast,button{transition:none} }
 .propMotion{position:fixed;right:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 74px + 62px);display:flex;gap:6px;z-index:22;flex-wrap:wrap;justify-content:flex-end;max-width:92vw}
 .propMotion[hidden]{display:none}
@@ -324,6 +332,7 @@ body.zen .poseMoveBar{display:none !important}
   <button id="callBtn">よぶ</button>
   <button id="outfitBtn">着替え</button>
   <button id="voiceBtn">🔊 声の設定</button>
+  <button id="bgmBtn">🎵 BGM</button>
   <button id="modelBtn">モデルを追加</button>
   <button id="modelRemove" hidden>このキャラを外す</button>
   <button id="poseRelease" hidden>📌 ポーズをとく</button>
@@ -475,12 +484,31 @@ body.zen .poseMoveBar{display:none !important}
     <div class="row"><button class="primary" id="gemTest" type="button">Geminiで話す</button><button id="gemBulk" type="button">この子のセリフをまとめて作る</button></div>
     <p class="vnote" id="gemBulkNote" style="white-space:pre-line"></p>
     <label class="vrow vcheck"><input type="checkbox" id="gemFallback"> 声ができていないセリフはスマホの声で話す</label>
+    <h3 class="vwho">特別室のモーションの声</h3>
+    <label class="vrow vcheck"><input type="checkbox" id="pvOn"> 自動モーション中にしゃべる</label>
+    <label class="vrow vcheck"><input type="checkbox" id="pvManual"> 自分で選んだモーションでもしゃべる</label>
+    <div class="vrow"><span>回数</span><select id="pvFreq" aria-label="しゃべる回数">
+      <option value="often">よくしゃべる（3〜6秒ごと）</option>
+      <option value="mid">ふつう（6〜11秒ごと）</option>
+      <option value="rare">ときどき（12〜20秒ごと）</option></select></div>
+    <div class="row"><button id="pvEdit" type="button">モーションのセリフを編集する</button></div>
     <h3 class="vwho" id="lineHead">セリフ</h3>
-    <p class="vnote" style="display:block">「＋」でその場面に言うセリフを追加（この子だけ／みんな）、「🚫」でそのセリフを使わないようにできます。「✎」でこの子だけの言い方に変えられます。「▶」でいまの声で聞けます。「🎵」は音声ファイル（CoeFontなど）を割り当てるとき用です。</p>
+    <p class="vnote" style="display:block">「＋」でその場面に言うセリフを追加（この子だけ／みんな）、「🚫」でそのセリフを使わないようにできます。「✎」で言い方を変えて「確定」で決まります（追加したセリフは、相手の変更もできます）。「削除」で追加したセリフを消せます。「▶」でいまの声で聞けます。「🎵」は音声ファイル（CoeFontなど）を割り当てるとき用です。特別室のモーションのセリフは「特別室のモーション」の中にあります。</p>
     <div class="row"><button id="clipBulk" type="button">まとめて読み込む</button><span class="vnote" id="clipCount" style="display:block;align-self:center"></span></div>
     <input type="file" id="clipFile" accept="audio/*,.mp3,.wav,.m4a,.ogg" hidden>
     <input type="file" id="clipFiles" accept="audio/*,.mp3,.wav,.m4a,.ogg" multiple hidden>
     <div id="clipList"></div>
+  </div>
+</div>
+<div class="modal" id="bgmModal" hidden>
+  <div class="card" role="dialog" aria-label="BGM">
+    <div class="cardHead"><h2>BGM</h2><button class="modalX" type="button" data-close="bgmModal" aria-label="とじる">✕</button></div>
+    <label class="vrow vcheck"><input type="checkbox" id="bgmOn"> やさしいBGMを流す</label>
+    <div class="vrow"><span>音量</span><input type="range" id="bgmVol" min="0" max="100" aria-label="BGMの音量"><b id="bgmVolV"></b></div>
+    <p class="vnote" style="display:block">曲の雰囲気</p>
+    <div class="bgmStyles" id="bgmStyles"></div>
+    <label class="vrow vcheck"><input type="checkbox" id="bgmDuck"> キャラが話すときはBGMを小さくする</label>
+    <p class="vnote" style="display:block">BGMはこのページの中で作っている音なので、ネットにつながっていなくても流れます。iPhoneはマナーモードだと聞こえないことがあります。</p>
   </div>
 </div>
 <div class="modal" id="talkModal" hidden>
@@ -4125,6 +4153,14 @@ body.zen .poseMoveBar{display:none !important}
   }
   // ---- voices made elsewhere (CoeFont etc.): audio files assigned to lines, per character, kept in IndexedDB
   const VOICE_LINES = ["やっほー！わたしの声、どうかな？", "おはよう！今日もいい日になるといいね", "こんにちは！来てくれてうれしいな", "おかえり！今日もおつかれさま", "まだ起きてるの？無理しないでね", "やっぱりいつもの服が落ち着くね", "着替えたよ！", "コインが足りないみたい…街で集めてこよう", "これかわいい！買っちゃった♪", "夜の商店街ってわくわくするね", "お出かけだ〜！", "どこに行こうかな？", "ソファがいっぱいだ〜", "星がきれい…", "夕焼け、きれいだね", "朝の光って気持ちいいね", "いい天気〜", "ごろーん", "ふかふか〜", "いいお湯〜♪", "ぽかぽか〜", "アヒルさんかわいい", "あったまる〜", "いま入ってるみたい", "さっぱりした！", "ぽっかぽか〜", "じゅんばんこね", "しゃかしゃか♪", "ピカピカ！", "いま使ってるみたい", "おまたせ〜", "ふぅ", "ただいま〜", "なにしてるの？", "あ、いたいた！", "かくれんぼはおうちでやろうよ！", "かくれんぼしよ！10かぞえてね", "みつかっちゃった〜！", "え〜、もう見つかった！", "あはは、バレた〜", "くすくす…", "ふふっ", "（しーっ…）", "この服は商店街のようふく屋さんで買えるよ", "いま着てるよ〜", "クローゼットの前まで来てね", "なに作ろうかな〜", "とんとんとん♪", "いいにおいしてきた！", "できた〜！", "おいしくできたよ", "味見してみる？", "きたよ！", "ちょっと休憩〜", "ここには窓がないみたい", "やっほー！", "今日なにしてた？", "その服かわいいね", "えへへ、ありがと", "おなかすいたね", "パン屋さん行く？", "ねえねえ、聞いて！", "なになに？", "このソファ、ふかふかだね", "ずっと座ってたい〜", "今度いっしょにお出かけしよ", "いいね、どこ行く？", "ぎゅ〜っ！", "えへへ、あったかい", "会いたかった〜！", "わたしも！", "ぎゅってしていい？", "もちろん！", "ちょっと横になろうかな", "ベッドふかふか〜", "すやすや…", "となりおいでよ〜", "いっしょに座ろ？", "うん！", "えへへ、なあに？", "呼んだ？", "今日はなにしてたの？", "このおへや、気に入ってるんだ", "いっしょにいると楽しいな", "次はどこに行く？", "わたしの番？", "もう1人呼んでね", "考え中…", "うーん、こうかな…？", "こんな感じ？", "ちょっと待ってからもう一回お願い！", "うまくわからなかった…言い方を変えてみて", "これ以上はおへやに入りきらないよ", "はじめまして！これからよろしくね", "おじゃましまーす！はじめまして！", "またいつでも呼んでね", "ふわぁ…よく寝た", "よいしょっと", "いらっしゃいませ〜って感じ？", "コインみっけ！", "ただいま、わたしのおへや〜", "やっぱり自分のおへやが落ち着くね", "ちょっとごろごろしようかな", "しんしつ、しずかで落ち着くね…", "そろそろおやすみの時間かな", "ベッド、ふかふかで気持ちよさそう", "特別室だ…ちょっとドキドキするね", "ここ、なんだか特別な感じがする", "なにして遊ぼうかな", "おふろ、わかそっか", "さっぱりしたいな〜", "はみがきもしなきゃね"];
+  // ---- lines said while a special-room prop motion plays (one situation per motion kind) ----
+  const PROP_VOICE = [
+    ['normal',  '通常',       ['よいしょ…よいしょ…', 'この感じ、いいかも', 'ゆっくり、ゆっくり…']],
+    ['intense', '激しく',     ['がんばるっ！', 'はっ、はっ…！', 'まだまだ…！']],
+    ['exhaust', '力尽きる',   ['はぁ…はぁ…', 'もう…むり…', 'ちょっと休ませて…']],
+    ['tremble', 'ふるえる',   ['ぷるぷるする…', 'あ、足が…', 'ふるえちゃう…']],
+    ['special', '特別な動き', ['ゆら、ゆら…', 'リズムにのって…', 'ん〜っ…']]];
+  PROP_VOICE.forEach(([, , L]) => L.forEach(t => { if (!VOICE_LINES.includes(t)) VOICE_LINES.push(t); }));
   const clipNorm = t => String(t).normalize('NFKC').replace(/[\s♪♡☆★！!？?。．.、,…〜~ーｰ\-（）()「」『』]|\+\d+/g, '');
   const clipCache = new Map();          // charKey -> Map(norm -> objectURL)
   const clipLoading = new Map();
@@ -4452,13 +4488,15 @@ body.zen .poseMoveBar{display:none !important}
   }
   // line genres for the voice-settings list (lines not listed here fall into そのほか)
   const LINE_GENRES = [["greet","あいさつ",["やっほー！わたしの声、どうかな？", "おはよう！今日もいい日になるといいね", "こんにちは！来てくれてうれしいな", "おかえり！今日もおつかれさま", "まだ起きてるの？無理しないでね", "はじめまして！これからよろしくね", "おじゃましまーす！はじめまして！", "またいつでも呼んでね", "ただいま〜", "きたよ！", "おまたせ〜", "あ、いたいた！", "なにしてるの？"]],["room","じぶんのへや",["ただいま、わたしのおへや〜", "やっぱり自分のおへやが落ち着くね", "ちょっとごろごろしようかな"]],["bed","寝室・ベッド",["しんしつ、しずかで落ち着くね…", "そろそろおやすみの時間かな", "ベッド、ふかふかで気持ちよさそう", "ごろーん", "ふかふか〜", "ちょっと横になろうかな", "ベッドふかふか〜", "すやすや…", "となりおいでよ〜", "ふわぁ…よく寝た"]],["special","特別室",["特別室だ…ちょっとドキドキするね", "ここ、なんだか特別な感じがする", "なにして遊ぼうかな"]],["bath","おふろ・洗面所",["おふろ、わかそっか", "さっぱりしたいな〜", "はみがきもしなきゃね", "いいお湯〜♪", "ぽかぽか〜", "アヒルさんかわいい", "あったまる〜", "いま入ってるみたい", "さっぱりした！", "ぽっかぽか〜", "じゅんばんこね", "しゃかしゃか♪", "ピカピカ！", "いま使ってるみたい"]],["living","リビング・おしゃべり",["ソファがいっぱいだ〜", "ねえねえ、聞いて！", "なになに？", "このソファ、ふかふかだね", "ずっと座ってたい〜", "今度いっしょにお出かけしよ", "いいね、どこ行く？", "いっしょに座ろ？", "うん！", "えへへ、なあに？", "呼んだ？", "今日はなにしてたの？", "このおへや、気に入ってるんだ", "いっしょにいると楽しいな", "次はどこに行く？", "やっほー！", "今日なにしてた？", "その服かわいいね", "えへへ、ありがと", "おなかすいたね", "ぎゅ〜っ！", "えへへ、あったかい", "会いたかった〜！", "わたしも！", "ぎゅってしていい？", "もちろん！"]],["cook","料理",["なに作ろうかな〜", "とんとんとん♪", "いいにおいしてきた！", "できた〜！", "おいしくできたよ", "味見してみる？"]],["view","窓・景色",["星がきれい…", "夕焼け、きれいだね", "朝の光って気持ちいいね", "いい天気〜", "ここには窓がないみたい"]],["dress","着替え・お買い物",["やっぱりいつもの服が落ち着くね", "着替えたよ！", "コインが足りないみたい…街で集めてこよう", "これかわいい！買っちゃった♪", "この服は商店街のようふく屋さんで買えるよ", "いま着てるよ〜", "クローゼットの前まで来てね", "いらっしゃいませ〜って感じ？"]],["town","おでかけ",["夜の商店街ってわくわくするね", "お出かけだ〜！", "どこに行こうかな？", "パン屋さん行く？", "コインみっけ！"]],["play","あそび",["かくれんぼはおうちでやろうよ！", "かくれんぼしよ！10かぞえてね", "みつかっちゃった〜！", "え〜、もう見つかった！", "あはは、バレた〜", "くすくす…", "ふふっ", "（しーっ…）", "わたしの番？", "もう1人呼んでね"]],["misc","そのほか",["考え中…", "うーん、こうかな…？", "こんな感じ？", "ちょっと待ってからもう一回お願い！", "うまくわからなかった…言い方を変えてみて", "これ以上はおへやに入りきらないよ", "よいしょっと", "ちょっと休憩〜", "ふぅ"]]];
-  const PLACE_GENRES = {room:['room','bed','dress','view'], master:['bed'], special:['special'], bath:['bath'], living:['living','cook','view'], street:['town','dress'], hall:['greet','play'], genkan:['greet','town']};
+  LINE_GENRES.splice(LINE_GENRES.findIndex(g => g[0] === 'special') + 1, 0, ['propmo', '特別室のモーション', PROP_VOICE.flatMap(x => x[2])]);
+  const PLACE_GENRES = {room:['room','bed','dress','view'], master:['bed'], special:['special','propmo'], bath:['bath'], living:['living','cook','view'], street:['town','dress'], hall:['greet','play'], genkan:['greet','town']};
   const ENTER_LINES = {"room": ["ただいま、わたしのおへや〜", "やっぱり自分のおへやが落ち着くね", "ちょっとごろごろしようかな"], "master": ["しんしつ、しずかで落ち着くね…", "そろそろおやすみの時間かな", "ベッド、ふかふかで気持ちよさそう"], "special": ["特別室だ…ちょっとドキドキするね", "ここ、なんだか特別な感じがする", "なにして遊ぼうかな"], "bath": ["おふろ、わかそっか", "さっぱりしたいな〜", "はみがきもしなきゃね"]};
   // ---- added / unused lines ----
   // Lines that are picked at random from a group share one "situation"; any other line is its own situation.
   // When a line is about to be spoken, it is swapped for a random one among: that situation's lines still in use + lines the player added.
   const LINE_POOLS = {bath:['湯船につかったとき', BATH_LINES], cook:['料理中', COOK_LINES], done:['料理ができたとき', DONE_LINES], tap:['タップしたとき', TAP_LINES],
     enter_room:['じぶんのへやに入ったとき', ENTER_LINES.room], enter_master:['寝室に入ったとき', ENTER_LINES.master], enter_special:['特別室に入ったとき', ENTER_LINES.special], enter_bath:['おふろに入ったとき', ENTER_LINES.bath]};
+  PROP_VOICE.forEach(([k, l, L]) => { LINE_POOLS['prop_' + k] = ['特別室のモーション「' + l + '」のとき', L]; });
   const POOL_OF = new Map(); Object.entries(LINE_POOLS).forEach(([k, [, L]]) => L.forEach(t => { if (!POOL_OF.has(t)) POOL_OF.set(t, k); }));
   const sitOf = t => POOL_OF.has(t) ? 'pool:' + POOL_OF.get(t) : 'line:' + t;
   const sitLabel = t => POOL_OF.has(t) ? '「' + LINE_POOLS[POOL_OF.get(t)][0] + '」' : '「' + t + '」の場面';
@@ -4467,6 +4505,13 @@ body.zen .poseMoveBar{display:none !important}
   function addedFor(c, sit){ return (addedAll()[sit] || []).map(t => ({t, all:true})).concat((addedMine(c)[sit] || []).map(t => ({t, all:false}))); }
   function addLine(c, sit, text, all){ const k = all ? 'addLines:*' : 'addLines:' + c.key, m = store.get(k, {}); m[sit] = (m[sit] || []).filter(x => x !== text).concat([text]); store.set(k, m); }
   function delLine(c, sit, text, all){ const k = all ? 'addLines:*' : 'addLines:' + c.key, m = store.get(k, {}); m[sit] = (m[sit] || []).filter(x => x !== text); if (!m[sit].length) delete m[sit]; store.set(k, m); }
+  function editLine(c, sit, oldT, oldAll, newT, newAll){
+    newT = String(newT || '').trim(); if (!newT) return false;
+    if (oldAll === newAll){ const k = newAll ? 'addLines:*' : 'addLines:' + c.key, m = store.get(k, {});
+      const L = m[sit] || [], i = L.indexOf(oldT); if (i < 0) return false;
+      const out = L.filter((x, j) => j === i || x !== newT); out[out.indexOf(oldT)] = newT; m[sit] = out; store.set(k, m); }
+    else { delLine(c, sit, oldT, oldAll); addLine(c, sit, newT, newAll); }
+    return true; }
   function setHidden(c, t, hide){ const h = hiddenOf(c); if (hide) h.add(t); else h.delete(t); store.set('hideLines:' + c.key, [...h]); }
   // every line this character may say (for voice generation): built-in + added
   function linesOf(c){ const out = VOICE_LINES.slice(), add = [addedAll(), addedMine(c)]; add.forEach(m => Object.values(m).forEach(L => L.forEach(t => { if (!out.includes(t)) out.push(t); }))); return out; }
@@ -4479,6 +4524,9 @@ body.zen .poseMoveBar{display:none !important}
     if (cands.length === 1) return cands[0];
     return POOL_OF.has(t) || Math.random() < .5 ? cands[Math.floor(Math.random()*cands.length)] : (hid.has(t) ? cands[0] : t);
   }
+  let delArm = {t: null, until: 0};
+  function confirmDel(t){ const now = Date.now(); if (delArm.t === t && now < delArm.until){ delArm.t = null; return true; }
+    delArm = {t, until: now + 3000}; toast('もう一度「削除」を押すと消えるよ'); return false; }
   let clipTarget = null; let clipFilter = 'here', clipQuery = '', drawListRef = null;
   // ---- per-character wording: {original line: this character's line}
   const lineMap = c => store.get('lines:' + c.key, {});
@@ -4523,7 +4571,7 @@ body.zen .poseMoveBar{display:none !important}
         const save = () => { setLine(c, t, inp.value); renderClipUI(); toast(inp.value.trim() && inp.value.trim() !== t ? 'セリフを変えたよ' : '元のセリフに戻したよ'); };
         inp.oninput = () => setLine(c, t, inp.value);
         inp.onkeydown = e => { if (e.key === 'Enter') save(); };
-        btn('保存', save); if (cur !== t) btn('元に戻す', () => { inp.value = t; save(); }); btn('やめる', () => { setLine(c, t, cur); renderClipUI(); });
+        btn('確定', save); if (cur !== t) btn('元に戻す', () => { inp.value = t; save(); }); btn('やめる', () => { setLine(c, t, cur); renderClipUI(); });
         setTimeout(() => { inp.focus(); inp.select(); }, 30);
       };
       show(); return r;
@@ -4546,8 +4594,23 @@ body.zen .poseMoveBar{display:none !important}
       const tx = document.createElement('span'); tx.className = 't'; tx.textContent = '＋ ' + x.t;
       const o = document.createElement('span'); o.className = 'o'; o.textContent = '追加したセリフ（' + (x.all ? 'みんな' : 'この子だけ') + '）'; tx.appendChild(o); r.appendChild(tx);
       const b1 = document.createElement('button'); b1.type = 'button'; b1.textContent = '▶'; b1.setAttribute('aria-label', 'いまの声で聞く'); b1.onclick = () => { if (VS){ VS.cancel(); speakQ = 0; } speak(c, x.t, true); };
-      const b2 = document.createElement('button'); b2.type = 'button'; b2.textContent = '削除'; b2.onclick = () => { delLine(c, sit, x.t, x.all); toast('追加したセリフを削除したよ'); drawListRef && drawListRef(); };
-      r.append(b1, b2); return r;
+      const b3 = document.createElement('button'); b3.type = 'button'; b3.textContent = '✎'; b3.setAttribute('aria-label', '追加したセリフを編集');
+      b3.onclick = () => {
+        r.className = 'clipRow edit'; r.innerHTML = '';
+        const inp = document.createElement('input'); inp.value = x.t; inp.maxLength = 80; inp.setAttribute('aria-label', 'セリフ'); r.appendChild(inp);
+        const who = document.createElement('select'); who.setAttribute('aria-label', 'だれのセリフ');
+        [['me', 'この子だけ'], ['all', 'みんな']].forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; who.appendChild(o); });
+        who.value = x.all ? 'all' : 'me';
+        const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'primary'; ok.textContent = '確定';
+        const no = document.createElement('button'); no.type = 'button'; no.textContent = 'やめる';
+        const go = () => { const v = inp.value.trim(); if (!v){ toast('セリフが空っぽだよ'); return; }
+          if (editLine(c, sit, x.t, x.all, v, who.value === 'all')) toast('セリフを変更したよ'); drawListRef && drawListRef(); };
+        ok.onclick = go; no.onclick = () => { drawListRef && drawListRef(); };
+        inp.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) go(); };
+        r.append(who, ok, no); setTimeout(() => { inp.focus(); inp.select(); }, 30);
+      };
+      const b2 = document.createElement('button'); b2.type = 'button'; b2.textContent = '削除'; b2.onclick = () => { if (!confirmDel(x.t)) return; delLine(c, sit, x.t, x.all); toast('追加したセリフを削除したよ'); drawListRef && drawListRef(); };
+      r.append(b1, b3, b2); return r;
     };
     const section = (title, list) => { if (!list.length) return; const h = document.createElement('div'); h.className = 'clipSec'; h.textContent = title; box.appendChild(h); list.forEach(t => box.appendChild(row(t))); };
     // filter chips: the room you are in / everything / one genre, plus a search box
@@ -4579,7 +4642,9 @@ body.zen .poseMoveBar{display:none !important}
       const known = new Set(LINE_GENRES.flatMap(g => g[2])), rest = VOICE_LINES.filter(t => !known.has(t));
       const genres = qq ? LINE_GENRES.map(g => g[0]) : clipFilter === 'all' ? LINE_GENRES.map(g => g[0]) : clipFilter === 'here' ? (here.length ? here : LINE_GENRES.map(g => g[0])) : [clipFilter];
       if (!qq && (clipFilter === 'here' || clipFilter === 'all')) sec('最近話したセリフ', heard.slice(0, 12));
-      genres.forEach(k => { const g = LINE_GENRES.find(x => x[0] === k); if (g) sec(g[1], g[2].concat(k === 'misc' ? rest : [])); });
+      genres.forEach(k => { const g = LINE_GENRES.find(x => x[0] === k); if (!g) return;
+        if (k === 'propmo'){ PROP_VOICE.forEach(([pk, pl, L]) => sec('特別室のモーション：' + (pk === 'special' ? pl + '（' + Object.values(SPECIAL_LABEL).filter((v, i, a) => a.indexOf(v) === i).join('・') + '）' : pl), L)); return; }
+        sec(g[1], g[2].concat(k === 'misc' ? rest : [])); });
       if (!listBox.children.length){ const e = document.createElement('p'); e.className = 'vnote'; e.style.display = 'block'; e.textContent = 'みつからなかったよ'; listBox.appendChild(e); }
     };
     q.oninput = () => { clipQuery = q.value; drawList(); };
@@ -4621,6 +4686,103 @@ body.zen .poseMoveBar{display:none !important}
   $('voiceRate').oninput = () => saveVoice({rate: +$('voiceRate').value/100});
   $('voiceTest').onclick = () => { const c = sel; if (!c) return; if (VS){ VS.cancel(); speakQ = 0; } speak(c, 'やっほー！わたしの声、どうかな？', true); };
   $('voiceReset').onclick = () => { const c = sel; if (!c) return; store.set('voice:' + c.key, {}); renderVoiceUI(); };
+  // ---- motion voice settings ----
+  let pvOn = store.get('pvOn', true), pvManual = store.get('pvManual', false), pvFreq = store.get('pvFreq', 'mid');
+  const syncPvUI = () => { $('pvOn').checked = pvOn; $('pvManual').checked = pvManual; $('pvFreq').value = pvFreq; };
+  syncPvUI();
+  $('pvOn').onchange = () => { pvOn = $('pvOn').checked; store.set('pvOn', pvOn); };
+  $('pvManual').onchange = () => { pvManual = $('pvManual').checked; store.set('pvManual', pvManual); };
+  $('pvFreq').onchange = () => { pvFreq = $('pvFreq').value; store.set('pvFreq', pvFreq); };
+  $('pvEdit').onclick = () => { clipFilter = 'propmo'; clipQuery = ''; renderClipUI().then(() => { const h = $('lineHead'); if (h) h.scrollIntoView({behavior:'smooth', block:'start'}); }); };
+  // ================= BGM (made in the page with Web Audio: soft pads, a little bass and music-box notes) =================
+  const BGM = (() => {
+    const STYLES = {
+      soft:  {label:'☁ ふんわり', bpm:68, wave:'triangle', bell:0.55, prog:[[53,57,60,64],[55,59,62,65],[52,55,59,62],[57,60,64,67]]},
+      box:   {label:'🎁 オルゴール', bpm:76, wave:'sine', bell:0.9, prog:[[48,55,59,64],[45,52,55,60],[41,48,52,57],[43,50,55,59]]},
+      night: {label:'🌙 よる', bpm:56, wave:'sine', bell:0.35, prog:[[45,52,55,59],[41,48,52,57],[48,52,55,59],[43,50,55,62]]},
+      warm:  {label:'☀ ぽかぽか', bpm:72, wave:'triangle', bell:0.7, prog:[[48,52,55,59],[53,57,60,64],[50,53,57,60],[55,59,62,65]]}};
+    let on = store.get('bgmOn', true), vol = store.get('bgmVol', 30), style = store.get('bgmStyle', 'soft'), duckOn = store.get('bgmDuck', true);
+    if (!STYLES[style]) style = 'soft';
+    let ctx = null, out = null, mix = null, timer = null, bar = 0, nextBar = 0, duck = 1;
+    const hz = m => 440 * Math.pow(2, (m - 69) / 12);
+    function build(){
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
+      ctx = new AC();
+      out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.Q.value = 0.3; lp.connect(out);
+      mix = ctx.createGain(); mix.gain.value = 1; mix.connect(lp);
+      // soft echo for a roomy feel
+      const dl = ctx.createDelay(1.5), fb = ctx.createGain(), wet = ctx.createGain(), dlp = ctx.createBiquadFilter();
+      dl.delayTime.value = 0.42; fb.gain.value = 0.32; wet.gain.value = 0.35; dlp.type = 'lowpass'; dlp.frequency.value = 1800;
+      mix.connect(dl); dl.connect(dlp); dlp.connect(fb); fb.connect(dl); dlp.connect(wet); wet.connect(lp);
+      return true;
+    }
+    function tone(freq, t, dur, peak, type, atk){
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.value = freq; o.connect(g); g.connect(mix);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + atk);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.start(t); o.stop(t + dur + 0.05);
+    }
+    function bell(m, t, amt){   // music-box like: a sine plus a quiet octave that fades quickly
+      const f = hz(m); tone(f, t, 2.4, 0.07 * amt, 'sine', 0.008); tone(f * 2, t, 0.9, 0.018 * amt, 'sine', 0.005); }
+    function scheduleBar(t){
+      const S = STYLES[style], beat = 60 / S.bpm, len = beat * 4, ch = S.prog[bar % S.prog.length];
+      // pad: the chord, slow in and out, two slightly detuned voices
+      ch.forEach(m => { [-4, 4].forEach(d => { const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = S.wave; o.frequency.value = hz(m); o.detune.value = d; o.connect(g); g.connect(mix);
+        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.022, t + len * 0.35);
+        g.gain.linearRampToValueAtTime(0.018, t + len * 0.8); g.gain.linearRampToValueAtTime(0.0001, t + len * 1.15);
+        o.start(t); o.stop(t + len * 1.2); }); });
+      tone(hz(ch[0] - 12), t, len * 0.95, 0.05, 'sine', 0.08);                       // bass
+      if (bar % 2) tone(hz(ch[0] - 12), t + beat * 2, len * 0.45, 0.035, 'sine', 0.06);
+      // melody: chord tones an octave up, gentle random rhythm, always in key
+      const notes = ch.map(m => m + 12).concat([ch[0] + 24, ch[1] + 24]);
+      let last = -1;
+      for (let i = 0; i < 8; i++){
+        const want = (i === 0 ? 0.9 : i % 2 ? 0.28 : 0.5) * (style === 'night' ? 0.7 : 1);
+        if (Math.random() > want) continue;
+        let k = Math.floor(Math.random() * notes.length); if (k === last) k = (k + 1) % notes.length; last = k;
+        bell(notes[k], t + i * beat / 2 + (Math.random() - 0.5) * 0.02, S.bell * (0.7 + Math.random() * 0.3));
+      }
+    }
+    function pump(){
+      if (!ctx) return;
+      while (nextBar < ctx.currentTime + 0.6){ scheduleBar(nextBar); nextBar += 4 * 60 / STYLES[style].bpm; bar++; }
+      // duck while somebody is talking
+      const talk = duckOn && typeof chars !== 'undefined' && chars.some(c => c.talking);
+      duck += ((talk ? 0.4 : 1) - duck) * 0.25;
+      out.gain.setTargetAtTime(on ? (vol / 100) * 0.9 * duck : 0, ctx.currentTime, 0.25);
+    }
+    function start(){
+      if (!on) return;
+      if (!ctx && !build()) return;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      if (!timer){ nextBar = ctx.currentTime + 0.1; timer = setInterval(pump, 120); }
+    }
+    function stop(){ if (!ctx) return; out.gain.setTargetAtTime(0, ctx.currentTime, 0.3);
+      setTimeout(() => { if (!on && ctx){ clearInterval(timer); timer = null; ctx.suspend().catch(() => {}); } }, 1200); }
+    addEventListener('pointerdown', () => { if (on && (!ctx || ctx.state !== 'running')) start(); }, true);
+    document.addEventListener('visibilitychange', () => { if (!ctx) return;
+      if (document.hidden) ctx.suspend().catch(() => {}); else if (on){ ctx.resume().catch(() => {}); nextBar = Math.max(nextBar, ctx.currentTime + 0.1); } });
+    return {
+      get on(){ return on; }, get vol(){ return vol; }, get style(){ return style; }, get duck(){ return duckOn; }, STYLES,
+      setOn(v){ on = !!v; store.set('bgmOn', on); if (on) start(); else stop(); },
+      setVol(v){ vol = v; store.set('bgmVol', vol); },
+      setStyle(k){ if (!STYLES[k]) return; style = k; store.set('bgmStyle', k); if (ctx) nextBar = Math.max(ctx.currentTime + 0.05, nextBar); },
+      setDuck(v){ duckOn = !!v; store.set('bgmDuck', duckOn); }, start};
+  })();
+  function renderBgmUI(){
+    $('bgmOn').checked = BGM.on; $('bgmVol').value = BGM.vol; $('bgmVolV').textContent = BGM.vol + '%'; $('bgmDuck').checked = BGM.duck;
+    const box = $('bgmStyles'); box.innerHTML = '';
+    Object.entries(BGM.STYLES).forEach(([k, S]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'small' + (BGM.style === k ? ' primary' : '');
+      b.textContent = S.label; b.setAttribute('aria-pressed', String(BGM.style === k)); b.onclick = () => { BGM.setStyle(k); if (!BGM.on) BGM.setOn(true); renderBgmUI(); }; box.appendChild(b); });
+    $('bgmBtn').textContent = '🎵 BGM' + (BGM.on ? '（オン）' : '（オフ）');
+  }
+  $('bgmBtn').onclick = () => { renderBgmUI(); $('bgmModal').hidden = false; BGM.start(); };
+  $('bgmOn').onchange = () => { BGM.setOn($('bgmOn').checked); renderBgmUI(); };
+  $('bgmVol').oninput = () => { BGM.setVol(+$('bgmVol').value); $('bgmVolV').textContent = BGM.vol + '%'; };
+  $('bgmDuck').onchange = () => { BGM.setDuck($('bgmDuck').checked); };
+  renderBgmUI();
   // ================= SCREEN CONTROLS =================
   function syncMotionNote(){
     const n = document.getElementById('motionNote'); if (!n) return;
@@ -5467,6 +5629,20 @@ body.zen .poseMoveBar{display:none !important}
     const u = c.propUse; if (!u || !u.auto) return;
     if (t > u.autoEnd){ endPropUse(c); c.nextIdea = t + 2 + Math.random()*3; return; }
     if (t > (u.autoNext || 0)) autoPropShuffle(c);
+  }
+  // ---------- voices while a prop motion plays (lines are edited in 声の設定 → 特別室のモーション) ----------
+  const PV_GAP = {often:[3, 6], mid:[6, 11], rare:[12, 20]};
+  function propVoiceTick(c, t){
+    const u = c.propUse; if (!u) return;
+    const kind = u.motion && u.motion.kind;
+    if (!kind || !pvOn || (!u.auto && !pvManual)){ u.voiceKind = null; return; }
+    const gap = PV_GAP[pvFreq] || PV_GAP.mid;
+    if (u.voiceKind !== kind){ u.voiceKind = kind; u.voiceNext = t + 0.5 + Math.random() * 1.2; return; }   // a new motion: speak soon
+    if (t < (u.voiceNext || 0)) return;
+    if (c.talking){ u.voiceNext = t + 1; return; }
+    const e = PROP_VOICE.find(x => x[0] === kind);
+    if (e) say(pickRand(e[2]), 2400, c);
+    u.voiceNext = t + gap[0] + Math.random() * (gap[1] - gap[0]);
   }
   // No permanent prop menu: props are placed in the room and become usable by proximity.
   const specialPropStatus = document.createElement('div');
@@ -6406,7 +6582,8 @@ body.zen .poseMoveBar{display:none !important}
       if (c.anim){ if (c === sel && canMove() && Math.hypot(mv.x, mv.y) > 0.3) stopAnim(c); }
       else if (c.poseActive){ if (!poseMode && c === sel && canMove() && Math.hypot(mv.x, mv.y) > 0.3) releasePose(c); }
       else if (usingProp(c)){ /* stays on the prop until its button is pressed; auto play swaps / ends by its timer */
-        if (c.propUse.auto && !(c === sel && canMove())) autoPropTick(c, t); }
+        if (c.propUse.auto && !(c === sel && canMove())) autoPropTick(c, t);
+        if (usingProp(c)) propVoiceTick(c, t); }
       else if (c === sel && canMove()){
         if (c.mode === 'sit' && Math.hypot(mv.x, mv.y) > 0.2) standUp(c);
         if (c.mode === 'lie' && c.onBed && !c.bedSlot && Math.hypot(mv.x, mv.y) > 0.2) sitOnBedFree(c);
