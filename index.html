@@ -5524,14 +5524,18 @@ body.zen .poseMoveBar{display:none !important}
       bed.position.x -= center.x;
       bed.position.z -= center.z;
       bed.position.y -= bounds.min.y;
-      // Top-down placement: back-right area marked by the user.
-      // The room entrance is the lower-left reference; align the bed along the marked down-left direction.
-      bed.position.x += 2.8;
-      bed.position.z -= 2.65;
+      // Back-right corner of the special room (x:+5, z:-3.5), clear of the stage curtains (x<=3.52),
+      // the pole, the wall mirror and the door. Aligned to the walls: the narrow head end goes into
+      // the corner and the wide leg-rest end faces into the room.
+      // Footprint after scale and rotation: about x 3.39..4.92, z -3.42..-1.89.
+      bed.rotation.y = Math.PI;
+      bed.position.x = -bed.position.x + 4.155;
+      bed.position.z = -bed.position.z - 2.655;
       bed.position.y += 0.012;
-      bed.rotation.y = -0.35;
       bed.userData.deliveryBed = true;
       SPECIAL.group.add(bed);
+      // Keep walking characters from passing through the bed.
+      SPECIAL.obs.push({x0:3.3, x1:5.0, z0:-3.5, z1:-1.75});
       window.__deliveryBed = bed;
     } catch (err) {
       console.error('分娩台GLBの配置に失敗しました:', err);
