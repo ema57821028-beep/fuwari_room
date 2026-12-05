@@ -5418,7 +5418,8 @@ body.zen .poseMoveBar{display:none !important}
     const exprI = []; for (const [name, t] of m.expr) exprI.push([name, new THREE.NumberKeyframeTrack('e.weight', t.times, t.values).createInterpolant()]);
     c.anim = {action, exprI, time:0, loop, dur: m.duration || 1};
   }
-  function stopAnim(c){ if (!c || !c.anim) return; c.anim.action.stop(); c.anim = null;
+  function stopAnim(c){ if (c && c.pair){ const o = c.pair; c.pair = null; if (o.pair === c){ o.pair = null; stopAnim(o); } }
+    if (!c || !c.anim) return; c.anim.action.stop(); c.anim = null;
     if (c.mode === 'onbed' && c.onBed && !c.poseActive) sitOnBedFree(c, c.onBed); else if (c.mode === 'onbed') c.pos.y = 0;
     const em = c.vrm.expressionManager; if (em) ['aa','ih','ou','ee','oh','blink','happy','relaxed','surprised','sad','angry'].forEach(n => { try { em.setValue(n, 0); } catch(e){} }); }
   // Face layer on top of a playing motion. Expressions that the VRMA itself animates keep the VRMA's values.
@@ -5461,23 +5462,155 @@ body.zen .poseMoveBar{display:none !important}
   async function loadMotions(){ motionList = (await idb.get('motions')) || []; renderMotions(); }
   async function getMotion(key){ if (motions.has(key)) return motions.get(key); const rec = await idb.get('motion:' + key); if (!rec) return null;
     const m = rec.format==='fbx' ? await parseFBXMotion(rec.buf.slice(0)) : await parseVRMA(rec.buf.slice(0)); motions.set(key, m); return m; }
+  // ---------- 2-person motion sets ----------
+  // Files named "[prefix]A_<n>_<kind>" / "[prefix]B_<n>_<kind>" form one set (A role / B role, one file per kind).
+  // Flow: pick the set -> pick A or B -> pick the partner ("誰と？") -> waiting panel with one button per kind.
+  const PAIR_RE = /^((?:.*?[_\-\s])?)([AaBb])[_\-\s](\d+)(?:[_\-\s](.+))?$/;
+  const KIND_JA = {still:'じっとする', idle:'じっとする', normal:'通常', intense:'激しく', exhaust:'力尽きる', tremble:'ふるえる', rock:'前後に揺れる', special:'特別'};
+  function motionSets(){
+    const sets = new Map();
+    for (const r of motionList){
+      const m = r.name.match(PAIR_RE); if (!m) continue;
+      const gk = (r.group || '') + '|' + m[1].toLowerCase();
+      let s = sets.get(gk);
+      if (!s){ s = {key:gk, name: r.group || (m[1].replace(/[_\-\s]+$/, '') || '2人用モーション'), variants:new Map()}; sets.set(gk, s); }
+      const n = Number(m[3]);
+      let v = s.variants.get(n);
+      if (!v){ const kind = (m[4] || '').trim(); v = {n, label: KIND_JA[kind.toLowerCase()] || kind || ('パターン' + n), A:null, B:null}; s.variants.set(n, v); }
+      if (!v[m[2].toUpperCase()]) v[m[2].toUpperCase()] = r;
+    }
+    const out = [];
+    for (const s of sets.values()){
+      s.list = [...s.variants.values()].filter(v => v.A && v.B).sort((a, b) => a.n - b.n);
+      if (s.list.length){ s.keys = new Set(); for (const v of s.variants.values()){ if (v.A) s.keys.add(v.A.key); if (v.B) s.keys.add(v.B.key); } out.push(s); }
+    }
+    return out;
+  }
+  function pairCandidates(c){
+    return chars.filter(o => o !== c && o.place === place && !o.hiding && !o.offstage && !o.leaving && o.mode !== 'away');
+  }
+  let lastPartner = null, pairSession = null;
+  // one small step-by-step dialog, reused for "A or B?" and "誰と？"
+  const pairModal = document.createElement('div'); pairModal.className = 'modal'; pairModal.hidden = true;
+  pairModal.innerHTML = '<div class="card" role="dialog"><div class="cardHead"><h2 class="pairTitle"></h2><button class="modalX" type="button" aria-label="とじる">✕</button></div><p class="pairInfo"></p><div class="pairList"></div><div class="pairFoot" style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"></div></div>';
+  document.body.appendChild(pairModal);
+  const closePair = () => { pairModal.hidden = true; };
+  pairModal.querySelector('.modalX').onclick = closePair;
+  pairModal.addEventListener('click', e => { if (e.target === pairModal) closePair(); });
+  function pairStep(title, info, items, foot){
+    pairModal.querySelector('.pairTitle').textContent = title;
+    pairModal.querySelector('.pairInfo').textContent = info;
+    const list = pairModal.querySelector('.pairList'); list.innerHTML = '';
+    for (const it of items){
+      if (it.note){ const p = document.createElement('p'); p.textContent = it.note; list.appendChild(p); continue; }
+      const b = document.createElement('button'); b.type = 'button'; b.className = it.primary ? 'primary' : '';
+      b.textContent = it.label; b.style.cssText = 'display:block;width:100%;text-align:left;margin:6px 0';
+      b.onclick = () => { closePair(); it.go(); }; list.appendChild(b);
+    }
+    const f = pairModal.querySelector('.pairFoot'); f.innerHTML = '';
+    for (const it of foot){ const b = document.createElement('button'); b.type = 'button'; b.textContent = it.label; b.onclick = () => { closePair(); it.go && it.go(); }; f.appendChild(b); }
+    pairModal.hidden = false;
+  }
+  function startSetFlow(set){
+    const c = sel; if (!c){ say('先にキャラを選んでね', 2000); return; }
+    $('motionModal').hidden = true;
+    pairStep('どっちの役？', `「${set.name}」で${c.name}がやる役を選んでね。`, [
+      {label:'A役', go: () => askPartnerFor(set, c, 'A')},
+      {label:'B役', go: () => askPartnerFor(set, c, 'B')}
+    ], [{label:'やめる'}]);
+  }
+  function askPartnerFor(set, c, role){
+    const other = role === 'A' ? 'B' : 'A';
+    const cands = pairCandidates(c).sort((a, b) => (b === lastPartner) - (a === lastPartner));
+    const items = cands.length ? cands.map(o => ({label:'👤 ' + o.name, primary: o === lastPartner, go: () => beginSession(set, c, role, o)}))
+      : [{note:'同じ部屋にほかのキャラがいないよ。モデルを追加するか、呼んできてね。'}];
+    pairStep('誰と？', `${c.name}が${role}役、相手が${other}役になるよ。相手を選んでね。`, items,
+      [{label:'ひとりで', go: () => beginSession(set, c, role, null)}, {label:'もどる', go: () => startSetFlow(set)}, {label:'やめる'}]);
+  }
+  async function playVariant(s, v){
+    const mine = v[s.role], theirs = v[s.role === 'A' ? 'B' : 'A'];
+    const m1 = await getMotion(mine.key); if (!m1) throw new Error('nomotion');
+    const m2 = s.partner ? await getMotion(theirs.key) : null; if (s.partner && !m2) throw new Error('nomotion');
+    const c = s.c, o = s.partner;
+    stopAnim(c); if (o) stopAnim(o);
+    for (const x of o ? [c, o] : [c]){ if (usingProp(x)) endPropUse(x, true); if (x.social && typeof endSocial === 'function') endSocial(x); x.faceTo = null; x.path = null; }
+    playMotion(c, mine.key, m1, motionLoop);
+    if (o){
+      o.pos.copy(c.pos); o.heading = c.heading;   // both files are authored around one shared origin
+      playMotion(o, theirs.key, m2, motionLoop);
+      o.pos.copy(c.pos); o.heading = c.heading;
+      c.pair = o; o.pair = c;
+    }
+    s.cur = v.n; syncPairPanel();
+  }
+  async function beginSession(set, c, role, partner){
+    pairSession = {set, c, role, partner, cur:null, id: Date.now() + Math.random()};
+    if (partner) lastPartner = partner;
+    const first = set.list.find(v => v.label === 'じっとする') || set.list[0];
+    try { await playVariant(pairSession, first); if (partner) say(`${partner.name}といっしょだよ`, 1600, c); }
+    catch(e){ console.error(e); say('このモーションは再生できなかったよ', 2200); endSession(); }
+  }
+  function endSession(){
+    const s = pairSession; pairSession = null;
+    if (s){ stopAnim(s.c); if (s.partner) stopAnim(s.partner); }
+    syncPairPanel();
+  }
+  // waiting panel (same look as the prop motion buttons)
+  const pairPanel = document.createElement('div'); pairPanel.className = 'propMotion'; pairPanel.hidden = true;
+  document.body.appendChild(pairPanel);
+  function syncPairPanel(){
+    const s = pairSession;
+    if (s && !(s.c.anim && (!s.partner || (s.partner.anim && s.c.pair === s.partner)))) pairSession = null;   // stopped elsewhere
+    const live = pairSession;
+    if (!live){ pairPanel.hidden = true; pairPanel.dataset.sig = ''; return; }
+    const sig = String(live.id);
+    if (pairPanel.dataset.sig !== sig){
+      pairPanel.dataset.sig = sig; pairPanel.innerHTML = '';
+      const who = document.createElement('button'); who.type = 'button'; who.className = 'opt'; who.disabled = true;
+      who.textContent = '👥 ' + live.c.name + '(' + live.role + ')' + (live.partner ? ' × ' + live.partner.name + '(' + (live.role === 'A' ? 'B' : 'A') + ')' : '');
+      const end = document.createElement('button'); end.type = 'button'; end.className = 'opt'; end.textContent = '終わる';
+      end.onclick = e => { e.stopPropagation(); endSession(); };
+      const brk = document.createElement('i'); brk.className = 'brk';
+      pairPanel.append(who, end, brk);
+      for (const v of live.set.list){
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = v.label; b.dataset.n = v.n;
+        b.onclick = async e => { e.stopPropagation(); if (!pairSession) return;
+          try { await playVariant(pairSession, v); } catch(err){ console.error(err); say('このモーションは再生できなかったよ', 2200); } };
+        pairPanel.appendChild(b);
+      }
+    }
+    [...pairPanel.querySelectorAll('button[data-n]')].forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.n) === live.cur)));
+    pairPanel.hidden = !!(typeof poseMode !== 'undefined' && poseMode);
+  }
+  setInterval(syncPairPanel, 250);
   function renderMotions(){
     const el = $('motionList'); el.innerHTML = '';
     if (!motionList.length){ const n = document.createElement('p'); n.textContent = 'まだモーションがありません。VRMAファイルを読み込んでね。'; el.appendChild(n); return; }
-    motionList.forEach(r => {
+    const sets = motionSets(), inSet = new Set(); sets.forEach(s => s.keys.forEach(k => inSet.add(k)));
+    const delBtn = onDel => { const del = document.createElement('button'); del.textContent = '削除';
+      del.onclick = async () => { if (!del.dataset.armed){ del.dataset.armed = '1'; del.textContent = '本当に？'; setTimeout(() => { delete del.dataset.armed; del.textContent = '削除'; }, 3000); return; } await onDel(); }; return del; };
+    const removeKeys = async keys => {
+      for (const k of keys){ chars.forEach(c => { if (c.clips) delete c.clips[k]; }); motions.delete(k); await idb.del('motion:' + k); }
+      motionList = motionList.filter(x => !keys.includes(x.key)); await idb.put('motions', motionList); renderMotions(); };
+    for (const s of sets){
+      const row = document.createElement('div'); row.className = 'item';
+      const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = s.name;
+      const tag = document.createElement('small'); tag.textContent = ` 👥 2人用・${s.list.length}種類`; tag.style.opacity = '.7'; nm.appendChild(tag);
+      const play = document.createElement('button'); play.className = 'primary'; play.textContent = '▶ 再生';
+      play.onclick = () => startSetFlow(s);
+      row.append(nm, play, delBtn(() => removeKeys([...s.keys]))); el.appendChild(row);
+    }
+    motionList.filter(r => !inSet.has(r.key)).forEach(r => {
       const row = document.createElement('div'); row.className = 'item';
       const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = r.name;
       const play = document.createElement('button'); play.className = 'primary'; play.textContent = '▶ 再生';
       play.onclick = async () => { try { const m = await getMotion(r.key); if (!m) return;
         (motionAll ? chars : [sel]).forEach(c => c && playMotion(c, r.key, m, motionLoop)); $('motionModal').hidden = true; }
         catch(e){ console.error(e); say('このモーションは再生できなかったよ', 2200); } };
-      const del = document.createElement('button'); del.textContent = '削除';
-      del.onclick = async () => { if (!del.dataset.armed){ del.dataset.armed = '1'; del.textContent = '本当に？'; setTimeout(() => { delete del.dataset.armed; del.textContent = '削除'; }, 3000); return; }
-        chars.forEach(c => { if (c.clips) delete c.clips[r.key]; }); motions.delete(r.key);
-        motionList = motionList.filter(x => x.key !== r.key); await idb.put('motions', motionList); await idb.del('motion:' + r.key); renderMotions(); };
-      row.append(nm, play, del); el.appendChild(row);
+      row.append(nm, play, delBtn(() => removeKeys([r.key]))); el.appendChild(row);
     });
   }
+
   $('motionBtn').onclick = () => { renderMotions(); $('motionModal').hidden = false; };
   $('motionClose').onclick = () => { $('motionModal').hidden = true; };
   $('motionStop').onclick = () => { chars.forEach(stopAnim); $('motionModal').hidden = true; };
@@ -5529,14 +5662,14 @@ body.zen .poseMoveBar{display:none !important}
       try {
         const got = await unzipMotionFiles(await f.arrayBuffer());
         if (!got.length) say(`「${f.name}」にVRMAが入ってなかったよ`, 2600);
-        else { say(`「${f.name}」から${got.length}個のモーションを読み込むよ`, 2200); files.push(...got); }
+        else { const grp = f.name.replace(/\.zip$/i, '').slice(0, 24); got.forEach(x => { x.zipGroup = grp; }); say(`「${f.name}」から${got.length}個のモーションを読み込むよ`, 2200); files.push(...got); }
       } catch(err){ console.error(err); say(`「${f.name}」: ${ZIP_ERR[err && err.message] || 'zipを開けなかったよ'}`, 2800); }
     }
     for (const f of files){
       try { if (f.size > 40*1024*1024) throw new Error('big');
         const buf = await f.arrayBuffer(); const m = await parseVRMA(buf.slice(0)); const key = 'a' + Date.now() + Math.floor(Math.random()*1000);
         motions.set(key, m); await idb.put('motion:' + key, {name:f.name, buf});
-        motionList.push({key, name: f.name.replace(/\.(vrma|glb)$/i, '').slice(0, 24)}); await idb.put('motions', motionList);
+        motionList.push(Object.assign({key, name: f.name.replace(/\.(vrma|glb)$/i, '').slice(0, 24)}, f.zipGroup ? {group: f.zipGroup} : {})); await idb.put('motions', motionList);
         if (autoPlay){ const target = sel || chars[0]; if (target){ playMotion(target, key, m, motionLoop); say(`「${f.name}」を読み込んで再生中だよ`, 2200); } else { say('VRMAは保存できたけど、再生するキャラがいないよ', 2400); } }
       } catch(err){ console.error(err); say(err && err.message === 'notvrma' ? `「${f.name}」はVRMAじゃないみたい` : `「${f.name}」は読み込めなかったよ`, 2600); }
     }
@@ -5860,9 +5993,9 @@ body.zen .poseMoveBar{display:none !important}
       else { moving = autopilot(c, t, dt); }
       // Normal play keeps characters apart. Pose mode deliberately disables this push-away
       // response so avatars can stand shoulder-to-shoulder or overlap for composed poses.
-      if (!poseMode && !c.poseActive && !STATIC_MODES.has(c.mode)) chars.forEach(o => { if (o === c || o.place !== place || STATIC_MODES.has(o.mode)) return; const dx = c.pos.x - o.pos.x, dz = c.pos.z - o.pos.z, d = Math.hypot(dx, dz);
+      if (!poseMode && !c.poseActive && !STATIC_MODES.has(c.mode)) chars.forEach(o => { if (o === c || o.place !== place || STATIC_MODES.has(o.mode) || (c.pair === o && c.anim)) return; const dx = c.pos.x - o.pos.x, dz = c.pos.z - o.pos.z, d = Math.hypot(dx, dz);
         if (d > 0.001 && d < 0.55){ const push = (0.55 - d)*0.5; const nx = c.pos.x + dx/d*push, nz = c.pos.z + dz/d*push; if (inBounds(nx, nz) && !inObstacle(nx, nz)){ c.pos.x = nx; c.pos.z = nz; } } });
-      const faceTarget = c.poseActive ? null : !poseMode && c.faceTo && c.mode === 'idle' && t < c.modeUntil ? c.faceTo.pos : (!poseMode && c.faceCamera && c.mode === 'idle' && !(c === sel && canMove()) ? camera.position : null);
+      const faceTarget = (c.poseActive || (c.pair && c.anim)) ? null : !poseMode && c.faceTo && c.mode === 'idle' && t < c.modeUntil ? c.faceTo.pos : (!poseMode && c.faceCamera && c.mode === 'idle' && !(c === sel && canMove()) ? camera.position : null);
       if (faceTarget){ const want = Math.atan2(faceTarget.x - c.pos.x, faceTarget.z - c.pos.z); c.heading += wrap(want - c.heading)*Math.min(1, dt*4); }
       else if (c.faceTo && t >= c.modeUntil) c.faceTo = null;
       c.speed += ((moving ? (running ? 1.25 : 1) : 0) - c.speed)*Math.min(1, dt*6);
