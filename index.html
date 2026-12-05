@@ -5541,7 +5541,7 @@ body.zen .poseMoveBar{display:none !important}
       o.pos.copy(c.pos); o.heading = c.heading;
       c.pair = o; o.pair = c;
     }
-    s.cur = v.n; syncPairPanel();
+    s.cur = v.n; pairTalkReset(s); syncPairPanel();
   }
   async function beginSession(set, c, role, partner){
     pairSession = {set, c, role, partner, cur:null, id: Date.now() + Math.random()};
@@ -5554,6 +5554,114 @@ body.zen .poseMoveBar{display:none !important}
     const s = pairSession; pairSession = null;
     if (s){ stopAnim(s.c); if (s.partner) stopAnim(s.partner); }
     syncPairPanel();
+  }
+  // ---------- lines for 2-person motion sets (editable from the waiting panel) ----------
+  // {相手} = partner's name, {自分} = own name. Stored per set in this browser.
+  const PAIR_LINES_DEFAULT = {
+    'じっとする': {A:['ん、あったかいね', 'このままでいよっか', '{相手}、重くないよ', 'ふふ、くすぐったい'],
+                 B:['えへへ、特等席', 'ぎゅってしていい？', '{相手}の音、聞こえる…', 'もうちょっとこのまま']},
+    '通常':      {A:['ゆらゆら〜', '落ちないようにね', '気持ちいい？'],
+                 B:['ゆらゆらするの好き', 'ふわふわする〜', 'ねむくなってきちゃう']},
+    '激しく':    {A:['ほらほら〜！', 'しっかりつかまって！', 'まだまだいくよ？'],
+                 B:['わわっ、はげしい！', 'ちょ、ちょっと待って〜！', 'きゃー！ 落ちる落ちる！']},
+    '力尽きる':  {A:['大丈夫？ よしよし', 'がんばったね', '少し休もっか'],
+                 B:['はぁ…はぁ…もうむり…', 'ちから…はいらない…', '{相手}…ちょっとだけ寄りかからせて…']},
+    'ふるえる':  {A:['寒い？ もっとくっつこ', '大丈夫、ここにいるよ', 'ぎゅー'],
+                 B:['さ、さむい…', 'ぷるぷる…', 'はなさないでね…']},
+    '前後に揺れる': {A:['いち、に、いち、に', 'ゆりかごみたいだね', 'ゆーらゆーら'],
+                 B:['ゆりかごみたい〜', 'たのしい！', 'もっと揺らして〜']}
+  };
+  const TALK_LEVELS = [['なし', 0], ['少なめ', 0.5], ['ふつう', 1], ['多め', 1.8]];
+  let pairTalkLevel = store.get('pairTalkLevel', 2);
+  function pairLinesFor(set){
+    const saved = store.get('pairLines:' + set.key, {}), out = {};
+    for (const v of set.list){
+      const d = PAIR_LINES_DEFAULT[v.label] || {A:[], B:[]}, s = saved[v.label];
+      out[v.label] = {A: s && s.A ? s.A.slice() : d.A.slice(), B: s && s.B ? s.B.slice() : d.B.slice()};
+    }
+    return out;
+  }
+  function fillLine(t, self, other){ return t.replace(/\{相手\}/g, other ? other.name : '').replace(/\{自分\}/g, self ? self.name : ''); }
+  function pairTalkReset(s){ s.talk = {t: clock.elapsedTime + 0.5, step: 0, last: {}}; }
+  function pairSpeak(s, role){
+    const v = s.set.list.find(x => x.n === s.cur); if (!v) return false;
+    const who = role === s.role ? s.c : s.partner; if (!who) return false;
+    const other = who === s.c ? s.partner : s.c;
+    const pool = (pairLinesFor(s.set)[v.label] || {})[role] || []; if (!pool.length) return false;
+    let cand = pool.filter(x => x !== s.talk.last[role]); if (!cand.length) cand = pool;
+    const raw = cand[Math.floor(Math.random() * cand.length)]; s.talk.last[role] = raw;
+    const text = fillLine(raw, who, other); if (!text.trim()) return false;
+    say(text, 1600 + text.length * 110, who);
+    return true;
+  }
+  function pairTalkTick(){
+    const s = pairSession, mul = TALK_LEVELS[pairTalkLevel][1]; if (!s || !s.talk || !mul || s.cur == null) return;
+    const t = clock.elapsedTime; if (t < s.talk.t) return;
+    const roles = s.partner ? ['A', 'B'] : [s.role];
+    if (s.talk.step === 0) s.talk.first = roles[Math.floor(Math.random() * roles.length)];
+    const role = roles.length === 1 ? roles[0] : (s.talk.step % 2 === 0 ? s.talk.first : (s.talk.first === 'A' ? 'B' : 'A'));
+    pairSpeak(s, role);
+    s.talk.step++;
+    s.talk.t = t + (s.talk.step === 1 && roles.length > 1 ? 2.2 : (5 + Math.random() * 5) / mul);   // quick reply, then every few seconds
+  }
+  // editor
+  const lineModal = document.createElement('div'); lineModal.className = 'modal'; lineModal.hidden = true;
+  lineModal.innerHTML = '<div class="card" role="dialog" aria-label="セリフの編集" style="max-height:86vh;overflow:auto"><div class="cardHead"><h2 class="lnTitle">セリフの編集</h2><button class="modalX" type="button" aria-label="とじる">✕</button></div>'
+    + '<p class="vnote" style="display:block">{相手} と書くと相手の名前、{自分} と書くと自分の名前になるよ。空にした欄は使わないよ。</p>'
+    + '<div class="row lnKinds" style="flex-wrap:wrap;gap:6px"></div><div class="lnBody"></div>'
+    + '<div class="row" style="align-items:center;gap:8px;margin-top:10px"><span>しゃべる頻度</span><button type="button" class="lnFreq"></button></div>'
+    + '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap"><button type="button" class="lnReset">この種類を最初のセリフに戻す</button><span style="display:flex;gap:8px"><button type="button" class="lnCancel">キャンセル</button><button type="button" class="primary lnSave">確定</button></span></div></div>';
+  document.body.appendChild(lineModal);
+  let lnDraft = null, lnKind = null, lnSet = null, lnFreq = 2;
+  const lnClose = () => { lineModal.hidden = true; lnDraft = null; };
+  lineModal.querySelector('.modalX').onclick = lnClose; lineModal.querySelector('.lnCancel').onclick = lnClose;
+  function lnCollect(){
+    if (!lnDraft || !lnKind) return;
+    for (const role of ['A', 'B']) lnDraft[lnKind][role] = [...lineModal.querySelectorAll(`.lnBody input[data-role="${role}"]`)].map(i => i.value);
+  }
+  function lnRender(){
+    const kinds = lineModal.querySelector('.lnKinds'); kinds.innerHTML = '';
+    for (const v of lnSet.list){
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = v.label;
+      b.className = v.label === lnKind ? 'primary' : '';
+      b.onclick = () => { lnCollect(); lnKind = v.label; lnRender(); }; kinds.appendChild(b);
+    }
+    const body = lineModal.querySelector('.lnBody'); body.innerHTML = '';
+    const s = pairSession;
+    for (const role of ['A', 'B']){
+      const who = s ? (role === s.role ? s.c : s.partner) : null;
+      const h = document.createElement('h3'); h.className = 'vwho'; h.textContent = role + '役' + (who ? '（' + who.name + '）' : ''); body.appendChild(h);
+      const list = lnDraft[lnKind][role], box = document.createElement('div');
+      const addInput = val => { const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:6px;margin:5px 0';
+        const i = document.createElement('input'); i.type = 'text'; i.value = val || ''; i.dataset.role = role; i.placeholder = 'セリフを入力'; i.style.cssText = 'flex:1;min-width:0';
+        const tr = document.createElement('button'); tr.type = 'button'; tr.textContent = '🔊'; tr.title = '試しに言わせる';
+        tr.onclick = () => { const w = who || sel; if (w && i.value.trim()) say(fillLine(i.value, w, w === (s && s.c) ? s && s.partner : s && s.c), 2400, w); };
+        row.append(i, tr); box.appendChild(row); };
+      const n = Math.max(4, list.length + 1);
+      for (let k = 0; k < n; k++) addInput(list[k]);
+      const more = document.createElement('button'); more.type = 'button'; more.textContent = '＋ 欄を増やす';
+      more.onclick = () => { addInput(''); box.insertBefore(more, null); };
+      body.appendChild(box); box.appendChild(more);
+    }
+    lineModal.querySelector('.lnFreq').textContent = TALK_LEVELS[lnFreq][0];
+  }
+  lineModal.querySelector('.lnFreq').onclick = () => { lnFreq = (lnFreq + 1) % TALK_LEVELS.length; lineModal.querySelector('.lnFreq').textContent = TALK_LEVELS[lnFreq][0]; };
+  lineModal.querySelector('.lnReset').onclick = () => { const d = PAIR_LINES_DEFAULT[lnKind] || {A:[], B:[]}; lnDraft[lnKind] = {A:d.A.slice(), B:d.B.slice()}; lnRender(); };
+  lineModal.querySelector('.lnSave').onclick = () => {
+    lnCollect();
+    const out = {};
+    for (const k in lnDraft) out[k] = {A: lnDraft[k].A.map(x => x.trim()).filter(Boolean), B: lnDraft[k].B.map(x => x.trim()).filter(Boolean)};
+    store.set('pairLines:' + lnSet.key, out);
+    pairTalkLevel = lnFreq; store.set('pairTalkLevel', pairTalkLevel);
+    lnClose(); say('セリフを保存したよ', 1500, pairSession ? pairSession.c : sel);
+  };
+  function openLineEditor(){
+    const s = pairSession; if (!s) return;
+    lnSet = s.set; lnDraft = pairLinesFor(lnSet); lnFreq = pairTalkLevel;
+    const cur = lnSet.list.find(v => v.n === s.cur);
+    lnKind = cur ? cur.label : lnSet.list[0].label;
+    lineModal.querySelector('.lnTitle').textContent = 'セリフの編集（' + lnSet.name + '）';
+    lnRender(); lineModal.hidden = false;
   }
   // waiting panel (same look as the prop motion buttons)
   const pairPanel = document.createElement('div'); pairPanel.className = 'propMotion'; pairPanel.hidden = true;
@@ -5571,7 +5679,9 @@ body.zen .poseMoveBar{display:none !important}
       const end = document.createElement('button'); end.type = 'button'; end.className = 'opt'; end.textContent = '終わる';
       end.onclick = e => { e.stopPropagation(); endSession(); };
       const brk = document.createElement('i'); brk.className = 'brk';
-      pairPanel.append(who, end, brk);
+      const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'opt'; edit.textContent = '✏️ セリフ';
+      edit.onclick = e => { e.stopPropagation(); openLineEditor(); };
+      pairPanel.append(who, edit, end, brk);
       for (const v of live.set.list){
         const b = document.createElement('button'); b.type = 'button'; b.textContent = v.label; b.dataset.n = v.n;
         b.onclick = async e => { e.stopPropagation(); if (!pairSession) return;
@@ -5581,6 +5691,7 @@ body.zen .poseMoveBar{display:none !important}
     }
     [...pairPanel.querySelectorAll('button[data-n]')].forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.n) === live.cur)));
     pairPanel.hidden = !!(typeof poseMode !== 'undefined' && poseMode);
+    if (lineModal.hidden) pairTalkTick();
   }
   setInterval(syncPairPanel, 250);
   function renderMotions(){
