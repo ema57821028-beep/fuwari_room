@@ -1012,6 +1012,37 @@ body.zen .poseMoveBar{display:none !important}
     // drapes framing the front wall, and red sconces
     [-3.2, 3.2].forEach(x => { for (let i=0;i<3;i++){ const cu = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 2.5, 8), i%2 ? velvetR : velvetR2); cu.position.set(x + (i-1)*0.17, 1.4, Z1 - 0.13); W(cu, onFront); } });
     [-2.4, -0.2].forEach(x => { const sc = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 8), glow(0xff3355)); sc.position.set(x, 2.0, Z0 + 0.07); W(sc, onBack); });
+
+    // Floor-standing transparent mirror prop. The mirror plane is turned 90 degrees
+    // from the back wall; its central glass tip is set to a kneeling mouth height.
+    {
+      const stand = new THREE.Group();
+      stand.position.set(-1.35, 0, -2.78);
+      stand.rotation.y = Math.PI / 2;
+      g.add(stand);
+      const glass = new THREE.MeshPhysicalMaterial({color:0xdff7ff, metalness:0.08, roughness:0.12, transmission:0.72, transparent:true, opacity:0.38, thickness:0.018, ior:1.42, side:THREE.DoubleSide, depthWrite:false});
+      const glassEdge = new THREE.MeshStandardMaterial({color:0xc8f2ff, metalness:0.18, roughness:0.18, transparent:true, opacity:0.58});
+      const baseMat = new THREE.MeshPhysicalMaterial({color:0xe7f7ff, metalness:0.12, roughness:0.16, transmission:0.58, transparent:true, opacity:0.5});
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.035, 40), baseMat);
+      base.position.y = 0.0175; base.castShadow = true; base.receiveShadow = true; stand.add(base);
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 0.055, 24), glassEdge);
+      foot.position.y = 0.07; stand.add(foot);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.99, 20), glass);
+      pole.position.set(0, 0.565, -0.025); pole.castShadow = true; stand.add(pole);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.009), glass);
+      panel.position.set(0, 1.05, 0); panel.castShadow = true; panel.receiveShadow = true; stand.add(panel);
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(0.352, 0.352, 0.012), glassEdge);
+      rim.position.set(0, 1.05, -0.008); stand.add(rim);
+      // 4 cm diameter, 6 cm protrusion, rounded transparent tip.
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.06, 28), glass);
+      stem.rotation.x = Math.PI / 2; stem.position.set(0, 1.05, 0.034); stem.castShadow = true; stand.add(stem);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.02, 24, 16), glass);
+      tip.position.set(0, 1.05, 0.07); tip.scale.set(1, 1, 0.72); stand.add(tip);
+      stand.userData.kind = 'transparent-floor-mirror-stand';
+      SPECIAL.transparentMirrorStand = stand;
+      // Keep normal walking clear of the stand's small footprint.
+      obs.push({x0:-1.62, x1:-1.08, z0:-3.08, z1:-2.48});
+    }
     const side = new THREE.PointLight(0x8a3dff, 0.4, 6); side.position.set(3.5, 2.2, 2.6); g.add(side);
     makeDoor(SPECIAL, 'hall', {x:-3.6, z:Z0, ry:0, color:0x7a1f3d, label:'ろうか', go:'廊下に出る', to:'hall', toDoor:'special', test:onBack, stand:[-3.6, -2.85], arrive:[-3.6, -2.7, 0]});
     const dm = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.55), lam(0x4b1d6b)); dm.rotation.x = -Math.PI/2; dm.position.set(-3.6, 0.006, -3.1); g.add(dm);
