@@ -6244,8 +6244,10 @@ body.zen .poseMoveBar{display:none !important}
     const motion = c.propUse.motion;
     const profile = PROP_MOTIONS.deliveryBed && PROP_MOTIONS.deliveryBed[motion.kind];
     if (!profile || !profile.v || !profile.v.length) return;
-    // Drive the rod from the very same phase used by the character's prop motion.
-    const phase = (motion.f / profile.v.length) * Math.PI * 2;
+    // Keep the character's prop motion unchanged, but run the piston rod at 4x speed.
+    // The multiplier affects only the machine's reciprocating motion.
+    const PISTON_SPEED_MULTIPLIER = 4.0;
+    const phase = (motion.f / profile.v.length) * Math.PI * 2 * PISTON_SPEED_MULTIPLIER;
     rod.position.x = machine.userData.pistonRodRestX + Math.sin(phase) * 0.143;
   }
 
