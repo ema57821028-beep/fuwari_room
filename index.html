@@ -1020,22 +1020,49 @@ body.zen .poseMoveBar{display:none !important}
       stand.position.set(-1.35, 0, -2.78);
       stand.rotation.y = Math.PI / 2;
       g.add(stand);
-      const glass = new THREE.MeshPhysicalMaterial({color:0xdff7ff, metalness:0.08, roughness:0.12, transmission:0.72, transparent:true, opacity:0.38, thickness:0.018, ior:1.42, side:THREE.DoubleSide, depthWrite:false});
-      const glassEdge = new THREE.MeshStandardMaterial({color:0xc8f2ff, metalness:0.18, roughness:0.18, transparent:true, opacity:0.58});
-      const baseMat = new THREE.MeshPhysicalMaterial({color:0xe7f7ff, metalness:0.12, roughness:0.16, transmission:0.58, transparent:true, opacity:0.5});
+      // The mirror pane is optically unobtrusive: no tint, refraction or visible haze.
+      // The glass support parts use the same near-invisible treatment so they do not
+      // distort the character's face when viewed through the panel.
+      const glass = new THREE.MeshBasicMaterial({
+        color:0xffffff, transparent:true, opacity:0.008,
+        side:THREE.DoubleSide, depthWrite:false
+      });
+      const baseMat = new THREE.MeshBasicMaterial({
+        color:0xffffff, transparent:true, opacity:0.025,
+        side:THREE.DoubleSide, depthWrite:false
+      });
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.035, 40), baseMat);
-      base.position.y = 0.0175; base.castShadow = true; base.receiveShadow = true; stand.add(base);
-      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 0.055, 24), glassEdge);
+      base.position.y = 0.0175; base.castShadow = false; base.receiveShadow = false; stand.add(base);
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 0.055, 24), glass);
       foot.position.y = 0.07; stand.add(foot);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.99, 20), glass);
-      pole.position.set(0, 0.565, -0.025); pole.castShadow = true; stand.add(pole);
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.009), glass);
-      panel.position.set(0, 1.05, 0); panel.castShadow = true; panel.receiveShadow = true; stand.add(panel);
-      const rim = new THREE.Mesh(new THREE.BoxGeometry(0.352, 0.352, 0.012), glassEdge);
-      rim.position.set(0, 1.05, -0.008); stand.add(rim);
-      // 4 cm diameter, 6 cm protrusion, rounded transparent tip.
+      pole.position.set(0, 0.565, -0.025); pole.castShadow = false; stand.add(pole);
+
+      // Clear mirror pane, retained as a very faint transparent surface.
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.003), glass);
+      panel.position.set(0, 1.05, 0); panel.castShadow = false; panel.receiveShadow = false; stand.add(panel);
+
+      // Four separate vivid-pink rails create an open frame around the clear pane.
+      const pinkFrame = new THREE.MeshStandardMaterial({
+        color:0xff5cab, emissive:0x8f174f, emissiveIntensity:0.42,
+        metalness:0.22, roughness:0.28
+      });
+      const frameParts = [
+        [0.36, 0.018, 0.018, 0,  0.179, -0.006],
+        [0.36, 0.018, 0.018, 0, -0.179, -0.006],
+        [0.018, 0.34, 0.018, -0.179, 0, -0.006],
+        [0.018, 0.34, 0.018,  0.179, 0, -0.006]
+      ];
+      for (const [w,h,d,x,y,z] of frameParts) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), pinkFrame);
+        bar.position.set(x, 1.05 + y, z);
+        bar.castShadow = true;
+        stand.add(bar);
+      }
+
+      // Keep the original 4 cm diameter / 6 cm protrusion and rounded transparent tip.
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.06, 28), glass);
-      stem.rotation.x = Math.PI / 2; stem.position.set(0, 1.05, 0.034); stem.castShadow = true; stand.add(stem);
+      stem.rotation.x = Math.PI / 2; stem.position.set(0, 1.05, 0.034); stem.castShadow = false; stand.add(stem);
       const tip = new THREE.Mesh(new THREE.SphereGeometry(0.02, 24, 16), glass);
       tip.position.set(0, 1.05, 0.07); tip.scale.set(1, 1, 0.72); stand.add(tip);
       stand.userData.kind = 'transparent-floor-mirror-stand';
