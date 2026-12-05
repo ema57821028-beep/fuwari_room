@@ -5594,7 +5594,7 @@ body.zen .poseMoveBar{display:none !important}
       // At the resized bed's foot end, centred between the leg rests; the rod tip rests just short of the
       // hips of the delivery-bed pose and runs along the bed's axis.
       machine.position.x = 4.155;
-      machine.position.z = -2.268;
+      machine.position.z = -2.468; // move the entire machine 20 cm forward toward the bed
       machine.position.y += 0.012;
       // shorter column so the rod sits at the hips' height, and the base plate set back so it clears the bed's base
       { const col = machine.getObjectByName('Column_Upper'); if (col) col.position.y = 0.198;
@@ -5605,7 +5605,7 @@ body.zen .poseMoveBar{display:none !important}
         machine.userData.pistonRodRestX = machine.userData.pistonAnimatedNode.position.x;
       }
       SPECIAL.group.add(machine);
-      SPECIAL.obs.push({x0:4.155 - 0.6*scale, x1:4.155 + 0.6*scale, z0:-2.268 - 0.6*scale, z1:-2.268 + 1.25*scale});
+      SPECIAL.obs.push({x0:4.155 - 0.6*scale, x1:4.155 + 0.6*scale, z0:-2.468 - 0.6*scale, z1:-2.468 + 1.25*scale});
       window.__pistonMachine = machine;
     } catch (err) {
       console.error('ピストンマシンGLBの配置に失敗しました:', err);
@@ -6244,9 +6244,9 @@ body.zen .poseMoveBar{display:none !important}
     const motion = c.propUse.motion;
     const profile = PROP_MOTIONS.deliveryBed && PROP_MOTIONS.deliveryBed[motion.kind];
     if (!profile || !profile.v || !profile.v.length) return;
-    // Keep the character's prop motion unchanged, but run the piston rod at 4x speed.
+    // Keep the character's prop motion unchanged, but run the piston rod at 16x speed.
     // The multiplier affects only the machine's reciprocating motion.
-    const PISTON_SPEED_MULTIPLIER = 8.0;
+    const PISTON_SPEED_MULTIPLIER = 16.0;
     const phase = (motion.f / profile.v.length) * Math.PI * 2 * PISTON_SPEED_MULTIPLIER;
     rod.position.x = machine.userData.pistonRodRestX + Math.sin(phase) * 0.143;
   }
