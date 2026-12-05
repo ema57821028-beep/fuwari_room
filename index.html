@@ -5255,31 +5255,30 @@ body.zen .poseMoveBar{display:none !important}
       else if (f <= end + hold){ A = B = m.v[end]; H = H2 = m.h[end]; a = 0; }
       else { a = (f - end - hold) / blend; a = a*a*(3 - 2*a); A = m.v[end]; B = m.v[0]; H = m.h[end]; H2 = m.h[0]; }   // ease back to the start
     }
-    for (let k = 0; k < names.length; k++){ const [p, s] = names[k].split('.'); setVal(p, s, A[k] + (B[k] - A[k]) * a + ((u.fit && u.fit.dv[names[k]]) || 0), ps); }
-
-    // Delivery-bed overlay: add a strong, continuous pelvic rocking motion to EVERY
-    // delivery-bed profile (normal / intense / exhaust / tremble / special).
-    // This is layered on top of each original animation rather than replacing it.
     if (u.id === 'deliveryBed') {
-      const phase = t * Math.PI * 2 * 3.8; // 3.8 cycles per second
+      // Delivery-bed motions are pelvis-led: keep every other joint at the saved
+      // resting pose. The torso, shoulders, arms, legs and head then follow the
+      // pelvis through the VRM skeleton hierarchy instead of being animated alone.
+      const phase = t * Math.PI * 2 * 3.8;
       const foreAft = Math.sin(phase);
       const lateral = Math.sin(phase * 0.5 + Math.PI * 0.35);
-      const lift = Math.cos(phase * 2);
+      const base = u.pose && u.pose.snap && u.pose.snap.v ? u.pose.snap.v : {};
+      for (let k = 0; k < names.length; k++) {
+        const key = names[k];
+        if (key === 'hips.turn' || key === 'hips.tilt' || key === 'hips.side') continue;
+        const [part, joint] = key.split('.');
+        setVal(part, joint, base[key] || 0, ps);
+      }
+      const fit = u.fit && u.fit.dv ? u.fit.dv : {};
+      setVal('hips', 'turn', (base['hips.turn'] || 0) + foreAft * 24 + (fit['hips.turn'] || 0), ps);
+      setVal('hips', 'tilt', (base['hips.tilt'] || 0) + foreAft * 28 + (fit['hips.tilt'] || 0), ps);
+      setVal('hips', 'side', (base['hips.side'] || 0) + lateral * 18 + (fit['hips.side'] || 0), ps);
 
-      // Pelvis rotation: forward/back, side-to-side and a small alternating twist.
-      setVal('hips', 'turn', A[9] + (B[9] - A[9]) * a + foreAft * 22, ps);
-      setVal('hips', 'tilt', A[10] + (B[10] - A[10]) * a + foreAft * 24, ps);
-      setVal('hips', 'side', A[11] + (B[11] - A[11]) * a + lateral * 17, ps);
-
-      // Translate the pelvis in the bed's local coordinates for visible whole-waist motion.
-      // Keep the vertical component restrained so the avatar remains supported by the bed.
-      H = [
-        H[0] + (H2[0] - H[0]) * a + lateral * 0.075,
-        H[1] + (H2[1] - H[1]) * a + lift * 0.028,
-        H[2] + (H2[2] - H[2]) * a + foreAft * 0.115
-      ];
-      u.curHips = H.map((v, q) => v + (u.fit ? u.fit.dh[q] : 0));
+      // Keep the character's bed placement fixed: only pelvis rotation drives the motion.
+      const fixedH = m.h[0];
+      u.curHips = fixedH.map((v, q) => v + (u.fit ? u.fit.dh[q] : 0));
     } else {
+      for (let k = 0; k < names.length; k++){ const [part, joint] = names[k].split('.'); setVal(part, joint, A[k] + (B[k] - A[k]) * a + ((u.fit && u.fit.dv[names[k]]) || 0), ps); }
       u.curHips = [0,1,2].map(q => H[q] + (H2[q] - H[q]) * a + (u.fit ? u.fit.dh[q] : 0));
     }
     propPlace(c, u.curHips);
