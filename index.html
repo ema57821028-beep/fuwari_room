@@ -1006,6 +1006,90 @@ body.zen .poseMoveBar{display:none !important}
     for (let i=0;i<12;i++){ const a = i/12*Math.PI*2; const cr = new THREE.Mesh(new THREE.OctahedronGeometry(0.05), glow(i%2 ? 0xff3355 : 0xb066ff)); cr.scale.y = 1.8; cr.position.set(Math.cos(a)*0.45, -0.12, Math.sin(a)*0.45); ch.add(cr);
       if (i%3 === 0){ const fl = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), glow(0xffc0a0)); fl.position.set(Math.cos(a)*0.45, 0.07, Math.sin(a)*0.45); ch.add(fl); } }
     const chL = new THREE.PointLight(0xc040ff, 0.55, 7, 1.5); chL.position.set(0.4, 1.9, 0.8); g.add(chL);
+
+    // Red-and-black examination chair placed at the marked centre of the special room.
+    // Local +Z is the front, facing the room entrance / camera side as indicated.
+    {
+      const chair = new THREE.Group();
+      chair.position.set(0.4, 0, 0.8);
+      chair.rotation.y = 0;
+      g.add(chair);
+      const frameMat = lam(0x17191f, {metalness:0.55, roughness:0.38});
+      const redMat = lam(0xd90824, {roughness:0.28});
+      const redDark = lam(0x9f071c, {roughness:0.34});
+      const chrome = new THREE.MeshStandardMaterial({color:0xbfc5cc, metalness:0.82, roughness:0.22});
+      const strapMat = lam(0xb50d28, {roughness:0.4});
+      const buckleMat = new THREE.MeshStandardMaterial({color:0xc8cbd0, metalness:0.88, roughness:0.2});
+      const addBox = (w,h,d,mat,x,y,z,rx=0,ry=0,rz=0) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
+        m.position.set(x,y,z); m.rotation.set(rx,ry,rz);
+        m.castShadow = m.receiveShadow = true; chair.add(m); return m;
+      };
+      const beam = (a,b,w,d,mat=frameMat) => {
+        const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b), delta = vb.clone().sub(va);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w,delta.length(),d),mat);
+        m.position.copy(va.add(vb).multiplyScalar(0.5));
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());
+        m.castShadow = m.receiveShadow = true; chair.add(m); return m;
+      };
+      const pad = (w,h,d,x,y,z,mat=redMat,rx=0,rz=0) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+        m.position.set(x,y,z); m.rotation.set(rx,0,rz);
+        m.castShadow = m.receiveShadow = true; chair.add(m);
+        return m;
+      };
+      // Split, softly rounded-looking seat cushions and reclined back.
+      pad(0.62,0.18,0.9,-0.34,0.72,0.28);
+      pad(0.62,0.18,0.9, 0.34,0.72,0.28);
+      pad(1.34,0.12,0.16,0,0.72,-0.22,redDark);
+      pad(1.28,0.2,1.02,0,1.18,-0.48,redMat,-0.27);
+      pad(1.3,0.22,0.34,0,1.78,-0.73,redMat,-0.27);
+      // Black under-seat frame and four angled legs.
+      beam([-0.72,0.72,-0.25],[-0.72,0.08,0.92],0.095,0.095);
+      beam([ 0.72,0.72,-0.25],[ 0.72,0.08,0.92],0.095,0.095);
+      beam([-0.68,0.72,-0.25],[-0.68,0.08,-0.82],0.09,0.09);
+      beam([ 0.68,0.72,-0.25],[ 0.68,0.08,-0.82],0.09,0.09);
+      beam([-0.72,0.12,0.92],[0.72,0.12,0.92],0.08,0.08);
+      beam([-0.68,0.34,-0.62],[0.68,0.34,-0.62],0.065,0.065);
+      beam([-0.72,0.4,0.52],[0.72,0.4,0.52],0.065,0.065);
+      // Reclined back support rails and cross braces.
+      beam([-0.58,0.68,-0.3],[-0.58,1.82,-0.82],0.075,0.075);
+      beam([ 0.58,0.68,-0.3],[ 0.58,1.82,-0.82],0.075,0.075);
+      beam([-0.58,1.3,-0.58],[0.58,1.3,-0.58],0.055,0.055);
+      // Armrests on both sides, with red pads and visible retaining loops.
+      for (const side of [-1,1]) {
+        beam([side*0.62,0.66,-0.34],[side*0.92,1.08,-0.22],0.07,0.07);
+        beam([side*0.92,1.08,-0.22],[side*0.92,1.08,0.2],0.07,0.07);
+        pad(0.34,0.13,0.72,side*0.92,1.16,-0.02,redMat);
+        // red padded restraint loop and small metallic buckle
+        const loop = new THREE.Mesh(new THREE.TorusGeometry(0.19,0.035,8,24,Math.PI),strapMat);
+        loop.rotation.z = Math.PI/2; loop.rotation.y = Math.PI/2;
+        loop.position.set(side*0.92,1.27,-0.02); loop.castShadow = true; chair.add(loop);
+        addBox(0.055,0.07,0.035,buckleMat,side*1.02,1.31,0.04);
+        // outward-facing leg-support arms and saddle cushions
+        beam([side*0.58,0.66,0.35],[side*1.05,0.78,0.9],0.055,0.055,chrome);
+        beam([side*1.05,0.78,0.9],[side*1.12,0.78,1.22],0.055,0.055,chrome);
+        const saddle = new THREE.Mesh(new THREE.SphereGeometry(0.36,20,12),redMat);
+        saddle.scale.set(1.05,0.32,0.72); saddle.position.set(side*1.12,0.88,1.28);
+        saddle.rotation.y = side*0.22; saddle.castShadow = saddle.receiveShadow = true; chair.add(saddle);
+        // restraint strap across each leg saddle
+        const legLoop = new THREE.Mesh(new THREE.TorusGeometry(0.25,0.035,8,24,Math.PI),strapMat);
+        legLoop.rotation.x = Math.PI/2; legLoop.position.set(side*1.12,0.99,1.28);
+        legLoop.scale.set(1.0,0.72,1.0); legLoop.castShadow = true; chair.add(legLoop);
+        addBox(0.06,0.045,0.035,buckleMat,side*1.31,1.0,1.28);
+      }
+      // Small dark foot caps and adjustment collars.
+      for (const side of [-1,1]) {
+        addBox(0.13,0.07,0.13,frameMat,side*0.72,0.055,0.92);
+        const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.065,0.065,0.08,16),chrome);
+        collar.position.set(side*1.12,0.77,1.1); collar.castShadow = true; chair.add(collar);
+      }
+      chair.userData.kind = 'red-examination-chair';
+      SPECIAL.examinationChair = chair;
+      // Keep walking avatars from passing through the chair footprint.
+      obs.push({x0:-1.0,x1:1.85,z0:-0.55,z1:2.05});
+    }
+
     // gold mirror and candelabras on the right wall
     const mir = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.6), lam(0x2a1a3a)); mir.position.set(X1 - 0.01, 1.55, 0.3); mir.rotation.y = -Math.PI/2; W(mir, onRight);
     const mfr = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.75, 1.25), gold); mfr.position.set(X1 - 0.02, 1.55, 0.3); W(mfr, onRight); mir.position.x = X1 - 0.045;
