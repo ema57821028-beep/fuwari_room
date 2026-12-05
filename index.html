@@ -5524,11 +5524,12 @@ body.zen .poseMoveBar{display:none !important}
       bed.position.x -= center.x;
       bed.position.z -= center.z;
       bed.position.y -= bounds.min.y;
-      // Place the bed in the back-right corner marked by the user (top-right in the room view).
-      bed.position.x += 2.6;
-      bed.position.z -= 2.5;
+      // Top-down placement: back-right area marked by the user.
+      // The room entrance is the lower-left reference; align the bed along the marked down-left direction.
+      bed.position.x += 2.8;
+      bed.position.z -= 2.65;
       bed.position.y += 0.012;
-      bed.rotation.y = Math.PI;
+      bed.rotation.y = -0.35;
       bed.userData.deliveryBed = true;
       SPECIAL.group.add(bed);
       window.__deliveryBed = bed;
