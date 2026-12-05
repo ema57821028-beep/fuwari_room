@@ -514,7 +514,7 @@ body.zen .poseMoveBar{display:none !important}
   </div>
 </div>
 <button id="sheetShow" class="sheetShow" type="button" hidden>ポーズパネルを表示</button>
-<input type="file" id="vrmaFile" accept=".vrma,.glb" multiple hidden>
+<input type="file" id="vrmaFile" accept=".vrma,.glb,.zip,application/zip" multiple hidden>
 <input type="file" id="fbxMotionFile" accept=".fbx" multiple hidden>
 <div class="fade" id="fade"></div>
 <div class="status" id="status">準備しています…</div>
@@ -5485,11 +5485,53 @@ body.zen .poseMoveBar{display:none !important}
   $('allBtn').onclick = () => { motionAll = !motionAll; $('allBtn').setAttribute('aria-pressed', motionAll); };
   $('vrmaAdd').onclick = () => $('vrmaFile').click();
   // ポーズパネルの「コード」タブからもVRMAを追加・再生できるようにする。
+  // ---------- zip import for motions: pull every .vrma / .glb out of a .zip (no library; uses the browser's deflate) ----------
+  const isMotionEntry = n => /\.(vrma|glb)$/i.test(n) && !n.includes('__MACOSX/') && !n.split('/').pop().startsWith('.');
+  function zipName(raw, utf8){
+    if (!utf8){ try { return new TextDecoder('utf-8', {fatal:true}).decode(raw); } catch(_){ try { return new TextDecoder('shift_jis').decode(raw); } catch(__){} } }
+    return new TextDecoder('utf-8').decode(raw);
+  }
+  async function unzipMotionFiles(buf){
+    const u8 = new Uint8Array(buf), dv = new DataView(buf);
+    let eocd = -1;
+    for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; }
+    if (eocd < 0) throw new Error('badzip');
+    const n = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true);
+    const out = [];
+    for (let k = 0; k < n; k++){
+      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('badzip');
+      const flags = dv.getUint16(p + 8, true), method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+      const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), lho = dv.getUint32(p + 42, true);
+      const name = zipName(u8.subarray(p + 46, p + 46 + nlen), flags & 0x800);
+      p += 46 + nlen + xlen + clen;
+      if (name.endsWith('/') || !isMotionEntry(name)) continue;
+      if (flags & 1) throw new Error('zipcrypt');
+      const s = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true), data = u8.subarray(s, s + csize);
+      let bytes;
+      if (method === 0) bytes = data.slice();
+      else if (method === 8){
+        if (typeof DecompressionStream === 'undefined') throw new Error('nodeflate');
+        bytes = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      } else throw new Error('zipmethod');
+      out.push(new File([bytes], name.split('/').pop()));
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name, 'ja', {numeric:true}));
+  }
+  const ZIP_ERR = {badzip:'zipが壊れてるみたい', zipcrypt:'パスワード付きのzipは開けないよ', nodeflate:'このブラウザだとzipを開けないみたい', zipmethod:'この圧縮形式のzipは開けないよ'};
   let playImportedVRMAFromCode = false;
   $('codeImportVRMA').onclick = () => { playImportedVRMAFromCode = true; $('vrmaFile').click(); };
   $('vrmaFile').onchange = async e => {
-    const files = [...(e.target.files || [])]; e.target.value = '';
+    const picked = [...(e.target.files || [])]; e.target.value = '';
     const autoPlay = playImportedVRMAFromCode; playImportedVRMAFromCode = false;
+    const files = [];
+    for (const f of picked){
+      if (!/\.zip$/i.test(f.name) && !/zip/i.test(f.type)){ files.push(f); continue; }
+      try {
+        const got = await unzipMotionFiles(await f.arrayBuffer());
+        if (!got.length) say(`「${f.name}」にVRMAが入ってなかったよ`, 2600);
+        else { say(`「${f.name}」から${got.length}個のモーションを読み込むよ`, 2200); files.push(...got); }
+      } catch(err){ console.error(err); say(`「${f.name}」: ${ZIP_ERR[err && err.message] || 'zipを開けなかったよ'}`, 2800); }
+    }
     for (const f of files){
       try { if (f.size > 40*1024*1024) throw new Error('big');
         const buf = await f.arrayBuffer(); const m = await parseVRMA(buf.slice(0)); const key = 'a' + Date.now() + Math.floor(Math.random()*1000);
