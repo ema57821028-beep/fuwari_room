@@ -1222,10 +1222,10 @@ body.zen .poseMoveBar{display:none !important}
   const streetObs = [], occluders = [];
   function sbox(x,y,z,w,h,d,mat,block,occ){ const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat); m.position.set(x,y,z); m.castShadow = m.receiveShadow = true; street.add(m);
     if (block) streetObs.push({x0:x-w/2-0.25, x1:x+w/2+0.25, z0:z-d/2-0.25, z1:z+d/2+0.25}); if (occ) occluders.push(m); return m; }
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(80, 6), lam(0x6a6e76)); road.rotation.x = -Math.PI/2; road.receiveShadow = true; street.add(road);
-  [-4.5, 4.5].forEach(z => { const s = new THREE.Mesh(new THREE.PlaneGeometry(80, 3), lam(0xe4ddd2)); s.rotation.x = -Math.PI/2; s.position.set(0, 0.003, z); s.receiveShadow = true; street.add(s); });
-  for (let x=-36;x<=36;x+=4){ const d = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.15), lam(0xffffff)); d.rotation.x = -Math.PI/2; d.position.set(x, 0.006, 0); street.add(d); }
-  const grassS = new THREE.Mesh(new THREE.PlaneGeometry(120, 80), lam(0x8cc084)); grassS.rotation.x = -Math.PI/2; grassS.position.y = -0.01; street.add(grassS);
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(150, 6), lam(0x6a6e76)); road.position.x = 10; road.rotation.x = -Math.PI/2; road.receiveShadow = true; street.add(road);
+  [-4.5, 4.5].forEach(z => [[-65, 39], [45, 85]].forEach(([a, b]) => { const s = new THREE.Mesh(new THREE.PlaneGeometry(b - a, 3), lam(0xe4ddd2)); s.rotation.x = -Math.PI/2; s.position.set((a + b)/2, 0.003, z); s.receiveShadow = true; street.add(s); }));
+  for (let x=-60;x<=84;x+=4){ if (Math.abs(x - 42) < 7) continue; const d = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.15), lam(0xffffff)); d.rotation.x = -Math.PI/2; d.position.set(x, 0.006, 0); street.add(d); }
+  const grassS = new THREE.Mesh(new THREE.PlaneGeometry(230, 150), lam(0x8cc084)); grassS.rotation.x = -Math.PI/2; grassS.position.set(10, -0.01, 0); street.add(grassS);
   function signTex(text, bg, fg){ const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
     g.fillStyle = bg; g.fillRect(0,0,256,64); g.fillStyle = fg; g.font = '700 34px "Zen Maru Gothic","Hiragino Sans",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 34);
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; }
@@ -1252,11 +1252,246 @@ body.zen .poseMoveBar{display:none !important}
     sbox(xx, 0.2, z, 0.7, 0.4, 0.7, lam(0xb9b4ad), true);
     const tr = new THREE.Mesh(new THREE.IcosahedronGeometry(0.7, 0), lam(0x6fae5f, {flatShading:true})); tr.position.set(xx, 1.6, z); tr.castShadow = true; street.add(tr);
     const tk = new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.09,1.2,6), lam(0x8a5a3b)); tk.position.set(xx, 0.9, z); street.add(tk); }); }
-  const STREET_BOUNDS = {x0:-33, x1:33, z0:-5.6, z1:5.6};
+  const STREET_BOUNDS = {x0:-33, x1:70, z0:-28, z1:28};
   // coins
   const coins = [];
   const coinGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.05, 20), coinMat = new THREE.MeshStandardMaterial({color:0xffd34d, emissive:0xb07a00, emissiveIntensity:0.4, metalness:0.3, roughness:0.4});
   [[-26,2],[-17,-2],[-11,1],[-3,-1.5],[3,2.2],[11,-2],[20,1],[28,-1.8],[-31,-3],[31,3]].forEach(([x,z]) => { const c = new THREE.Mesh(coinGeo, coinMat); c.rotation.x = Math.PI/2; c.position.set(x, 0.8, z); street.add(c); coins.push({m:c, back:0}); });
+
+  // ================= TOWN: a crossroad east of the shops, cars that keep to the signals, townsfolk walking =================
+  // Everything here is made of simple shapes so a phone can run it. The cross road runs north-south at x = 42.
+  const TOWN = (() => {
+    const X = 42, SWC = 0xe4ddd2, WHITE = 0xffffff;
+    const flat = (w, d, color, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat || lam(color)); m.rotation.x = -Math.PI/2; m.position.set(x, y, z); m.receiveShadow = true; street.add(m); return m; };
+    // ---- roads ----
+    flat(6, 130, 0x6a6e76, X, 0.001, 0);
+    [X - 4.5, X + 4.5].forEach(x => [[-65, -3], [3, 65]].forEach(([a, b]) => flat(3, b - a, SWC, x, 0.004, (a + b)/2)));
+    const lineMat = lam(WHITE);
+    for (let z = -60; z <= 60; z += 4){ if (Math.abs(z) < 7) continue; flat(0.15, 1.8, 0, X, 0.006, z, lineMat); }
+    const zebra = lam(0xf4f4f4);
+    for (let i = -2; i <= 2; i++){
+      [X - 4.5, X + 4.5].forEach(x => flat(2.4, 0.5, 0, x, 0.007, i*1.1, zebra));
+      [-4.5, 4.5].forEach(z => flat(0.5, 2.4, 0, X + i*1.1, 0.007, z, zebra));
+    }
+    flat(0.25, 3, 0, 35.6, 0.006, -1.5, lineMat); flat(0.25, 3, 0, 48.4, 0.006, 1.5, lineMat);
+    flat(3, 0.25, 0, X + 1.5, 0.006, -6.4, lineMat); flat(3, 0.25, 0, X - 1.5, 0.006, 6.4, lineMat);
+    // ---- where you can walk: the shop street (z -5.6..5.6), the cross street (x 36.4..47.6) and the park (south-east corner)
+    streetObs.push({x0:-80, x1:36.4, z0:-80, z1:-5.6}, {x0:-80, x1:36.4, z0:5.6, z1:80}, {x0:47.6, x1:80, z0:-80, z1:-5.6});
+    // ---- signals: horizontal lamps (green, yellow, red); EW faces the shop street, NS the cross street
+    const ON = {g:0x3ee08a, y:0xffd24a, r:0xff5a5a}, OFF = 0x3b3640;
+    const lampMats = {ew:{g:new THREE.MeshBasicMaterial({color:OFF}), y:new THREE.MeshBasicMaterial({color:OFF}), r:new THREE.MeshBasicMaterial({color:OFF})},
+                      ns:{g:new THREE.MeshBasicMaterial({color:OFF}), y:new THREE.MeshBasicMaterial({color:OFF}), r:new THREE.MeshBasicMaterial({color:OFF})}};
+    const poleMat = lam(0x8f949c), headMat = lam(0x4a4f57), lampGeo = new THREE.SphereGeometry(0.12, 12, 8);
+    function signal(x, z, grp, faceAng){
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 3.2, 8), poleMat); pole.position.set(x, 1.6, z); pole.castShadow = true; street.add(pole);
+      const head = new THREE.Group(); head.position.set(x, 3.25, z); head.rotation.y = faceAng; street.add(head);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.38, 0.3), headMat); head.add(box);
+      [['g', -0.33], ['y', 0], ['r', 0.33]].forEach(([k, dx]) => { const l = new THREE.Mesh(lampGeo, lampMats[grp][k]); l.position.set(dx, 0, 0.13); l.scale.z = 0.5; head.add(l); });
+      streetObs.push({x0:x - 0.3, x1:x + 0.3, z0:z - 0.3, z1:z + 0.3});
+    }
+    signal(X - 3.4, -3.4, 'ew', -Math.PI/2); signal(X + 3.4, 3.4, 'ew', Math.PI/2);
+    signal(X + 3.4, -3.4, 'ns', Math.PI); signal(X - 3.4, 3.4, 'ns', 0);
+    const CYCLE = 26;
+    function sig(t){ const p = t % CYCLE;
+      if (p < 10) return {ew:'g', ns:'r', left:10 - p}; if (p < 12) return {ew:'y', ns:'r', left:0}; if (p < 13) return {ew:'r', ns:'r', left:0};
+      if (p < 23) return {ew:'r', ns:'g', left:23 - p}; if (p < 25) return {ew:'r', ns:'y', left:0}; return {ew:'r', ns:'r', left:0}; }
+    let shown = '';
+    function paintSignals(S){ const key = S.ew + S.ns; if (key === shown) return; shown = key;
+      ['ew', 'ns'].forEach(g => ['g', 'y', 'r'].forEach(k => lampMats[g][k].color.setHex(S[g] === k ? ON[k] : OFF))); }
+    // ---- houses along the cross street ----
+    function house(x, z, w, h, color, roof, ang){
+      sbox(x, h/2, z, w, h, w, lam(color), true, true);
+      const r = new THREE.Mesh(new THREE.ConeGeometry(w*0.78, 1.7, 4), lam(roof, {flatShading:true})); r.rotation.y = Math.PI/4; r.position.set(x, h + 0.85, z); r.castShadow = true; street.add(r);
+      const fx = Math.sin(ang), fz = Math.cos(ang), lx = Math.cos(ang), lz = -Math.sin(ang), o = w/2 + 0.01;
+      const door = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.0), lam(0x8a6448)); door.position.set(x + fx*o, 1.0, z + fz*o); door.rotation.y = ang; street.add(door);
+      [-1, 1].forEach(s => { const wnd = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.9), lam(0xcfe8f5)); wnd.position.set(x + fx*o + lx*s*w*0.3, 1.7, z + fz*o + lz*s*w*0.3); wnd.rotation.y = ang; street.add(wnd); });
+    }
+    house(32.5, -11, 5.5, 3.8, 0xf7e1d0, 0xd98c7a, Math.PI/2); house(32.5, -19, 5.5, 4.4, 0xe2ecf5, 0x7c9cc4, Math.PI/2);
+    house(32.5, 11, 5.5, 4.0, 0xf3ecd2, 0x9bbf7a, Math.PI/2); house(32.5, 19, 5.5, 3.6, 0xf4dbe6, 0xc98aa8, Math.PI/2);
+    house(51.5, -11, 5.5, 4.2, 0xe8e0f3, 0x9a86c4, -Math.PI/2); house(51.5, -19, 5.5, 3.8, 0xfaf0dc, 0xd9a66b, -Math.PI/2);
+    shopFront(57, -1, 7, 4.6, 0xe3f0e0, 'コンビニ', '#4aa36c', 0xa8dcb5);
+    shopFront(65, -1, 7, 5.0, 0xf6e0d0, 'ケーキ屋', '#d98a8a', 0xffc9c9);
+    // ---- the park (south-east corner): lawn, fountain, benches, trees, flowers
+    flat(24, 24, 0x9fd18f, 60, 0.002, 18);
+    const path = flat(3.2, 3.2, 0xe8dcc8, 59, 0.004, 16); path.geometry = new THREE.CircleGeometry(3.2, 28);
+    const stone = lam(0xcfc8bf), water = new THREE.MeshLambertMaterial({color:0x9fd3f0, emissive:0x2a5a78, emissiveIntensity:0.25});
+    const fb = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.7, 0.5, 24), stone); fb.position.set(59, 0.25, 16); fb.castShadow = fb.receiveShadow = true; street.add(fb);
+    const fw = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.05, 24), water); fw.position.set(59, 0.48, 16); street.add(fw);
+    const fc = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 1.1, 12), stone); fc.position.set(59, 0.8, 16); street.add(fc);
+    const fbowl = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.3, 0.2, 18), stone); fbowl.position.set(59, 1.4, 16); street.add(fbowl);
+    const spray = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 8), new THREE.MeshLambertMaterial({color:0xcdeeff, transparent:true, opacity:0.7})); spray.position.set(59, 1.6, 16); spray.scale.y = 0.6; street.add(spray);
+    streetObs.push({x0:57.1, x1:60.9, z0:14.1, z1:17.9});
+    const wood = lam(0xc9935f), iron = lam(0x5a5560);
+    function bench(x, z, ang){ const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ang; street.add(g);
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 0.45), wood); seat.position.y = 0.45; seat.castShadow = true; g.add(seat);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.4, 0.06), wood); back.position.set(0, 0.75, -0.22); g.add(back);
+      [-0.7, 0.7].forEach(dx => { const l = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.45, 0.45), iron); l.position.set(dx, 0.22, 0); g.add(l); });
+      const c = Math.abs(Math.cos(ang)) > 0.5; streetObs.push(c ? {x0:x - 0.95, x1:x + 0.95, z0:z - 0.45, z1:z + 0.45} : {x0:x - 0.45, x1:x + 0.45, z0:z - 0.95, z1:z + 0.95}); }
+    bench(53, 22, Math.PI*0.75); bench(65, 10, -Math.PI*0.25); bench(59, 24.5, Math.PI);
+    function tree(x, z, s){ s = s || 1;
+      const tr = new THREE.Mesh(new THREE.IcosahedronGeometry(0.9*s, 0), lam(0x6fae5f, {flatShading:true})); tr.position.set(x, 2.0*s, z); tr.castShadow = true; street.add(tr);
+      const tk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 1.6*s, 6), lam(0x8a5a3b)); tk.position.set(x, 0.8*s, z); street.add(tk);
+      streetObs.push({x0:x - 0.35, x1:x + 0.35, z0:z - 0.35, z1:z + 0.35}); }
+    [[50.5, 9], [51, 26], [67.5, 25.5], [68, 16], [63.5, 8], [55, 19.5], [64, 21]].forEach(([x, z], i) => tree(x, z, i % 2 ? 1.15 : 1));
+    [[54, -5.4], [62, -5.4], [70, -5.4]].forEach(([x, z]) => tree(x, z, 0.85));
+    const petal = [0xff9fbf, 0xffe07a, 0xc8a8ff, 0xffffff], petalGeo = new THREE.SphereGeometry(0.09, 6, 5);
+    [[52, 13], [66, 19], [57, 26], [61.5, 9.5]].forEach(([x, z]) => { for (let i = 0; i < 14; i++){
+      const p = new THREE.Mesh(petalGeo, lam(petal[i % petal.length])); p.position.set(x + (Math.random() - 0.5)*1.4, 0.12 + Math.random()*0.08, z + (Math.random() - 0.5)*1.0); street.add(p); } });
+    const hedge = lam(0x5f9e58);
+    sbox(59, 0.4, 28.3, 23, 0.8, 0.6, hedge, false); sbox(70.7, 0.4, 17, 0.6, 0.8, 23, hedge, false);
+    // coins in the new streets
+    [[42, -16], [42, 20], [60, 12], [56, -3.5], [44, -24]].forEach(([x, z]) => { const c = new THREE.Mesh(coinGeo, coinMat); c.rotation.x = Math.PI/2; c.position.set(x, 0.8, z); street.add(c); coins.push({m:c, back:0}); });
+
+    // ================= CARS =================
+    const CAR_COLORS = [0xffb7a8, 0xa8d8ea, 0xfff1a8, 0xc8b6ff, 0xb8e6c1, 0xffffff, 0xf7c6dc, 0xffcf9e];
+    const wheelGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.22, 14), wheelMat = lam(0x3d3640);
+    const glassMat = lam(0xcfe6f5), headL = new THREE.MeshBasicMaterial({color:0xfff3b8}), tailL = new THREE.MeshBasicMaterial({color:0xff7a7a});
+    const carBody = new THREE.BoxGeometry(2.3, 0.6, 1.25), carCab = new THREE.BoxGeometry(1.3, 0.55, 1.12), carRoof = new THREE.BoxGeometry(1.4, 0.1, 1.2), carPillar = new THREE.BoxGeometry(0.1, 0.55, 1.14), lightGeo = new THREE.BoxGeometry(0.04, 0.14, 0.26);
+    function makeCar(color){
+      const g = new THREE.Group(), body = lam(color);
+      const b = new THREE.Mesh(carBody, body); b.position.y = 0.6; b.castShadow = true; g.add(b);
+      const cab = new THREE.Mesh(carCab, glassMat); cab.position.set(-0.15, 1.17, 0); g.add(cab);
+      const pil = new THREE.Mesh(carPillar, body); pil.position.set(-0.15, 1.17, 0); g.add(pil);
+      const roof = new THREE.Mesh(carRoof, body); roof.position.set(-0.15, 1.48, 0); roof.castShadow = true; g.add(roof);
+      const wheels = [];
+      [[0.75, 0.6], [-0.75, 0.6], [0.75, -0.6], [-0.75, -0.6]].forEach(([x, z]) => { const w = new THREE.Mesh(wheelGeo, wheelMat); w.rotation.x = Math.PI/2; w.position.set(x, 0.3, z); g.add(w); wheels.push(w); });
+      [-0.4, 0.4].forEach(z => { const h = new THREE.Mesh(lightGeo, headL); h.position.set(1.16, 0.68, z); g.add(h); const tl = new THREE.Mesh(lightGeo, tailL); tl.position.set(-1.16, 0.68, z); g.add(tl); });
+      street.add(g); return {g, wheels};
+    }
+    const LANES = [
+      {axis:'x', fixed:-1.5, dir: 1, from:-62, to:86, stop:35.4, grp:'ew', lo:39, hi:45, n:3},
+      {axis:'x', fixed: 1.5, dir:-1, from:86, to:-62, stop:48.6, grp:'ew', lo:39, hi:45, n:3},
+      {axis:'z', fixed:X + 1.5, dir: 1, from:-62, to:62, stop:-6.6, grp:'ns', lo:-3, hi:3, n:2},
+      {axis:'z', fixed:X - 1.5, dir:-1, from:62, to:-62, stop:6.6, grp:'ns', lo:-3, hi:3, n:2}];
+    const cars = [];
+    LANES.forEach(L => { const span = Math.abs(L.to - L.from);
+      for (let i = 0; i < L.n; i++){ const m = makeCar(CAR_COLORS[Math.floor(Math.random()*CAR_COLORS.length)]);
+        cars.push(Object.assign(m, {lane:L, s:L.from + L.dir*(span*(i + 0.3 + Math.random()*0.4)/L.n), v:0, vmax:4.5 + Math.random()*2, on:true})); } });
+    const inCross = o => o.s > o.lane.lo - 1.2 && o.s < o.lane.hi + 1.2;
+    function placeCar(car){ const L = car.lane;
+      if (L.axis === 'x'){ car.g.position.set(car.s, 0, L.fixed); car.g.rotation.y = L.dir > 0 ? 0 : Math.PI; }
+      else { car.g.position.set(L.fixed, 0, car.s); car.g.rotation.y = L.dir > 0 ? -Math.PI/2 : Math.PI/2; }
+      car.g.visible = car.on; }
+    function carTick(car, S, dt, people){
+      const L = car.lane;
+      if (!car.on){ if (!cars.some(o => o !== car && o.on && o.lane === L && Math.abs(o.s - L.from) < 9)){ car.on = true; car.s = L.from; car.v = car.vmax*0.8; } placeCar(car); return; }
+      const front = car.s + L.dir*1.15;
+      let gap = 99;
+      cars.forEach(o => { if (o === car || o.lane !== L || !o.on) return; const d = (o.s - car.s)*L.dir; if (d > 0) gap = Math.min(gap, d - 2.3 - 1.3); });
+      const light = S[L.grp], toLine = (L.stop - front)*L.dir;
+      if (toLine > -0.3){
+        if (light === 'r' || (light === 'y' && toLine > 2.5)) gap = Math.min(gap, toLine - 0.2);
+        else if (toLine < 7 && cars.some(o => o.on && o.lane.grp !== L.grp && inCross(o))) gap = Math.min(gap, toLine - 0.2);   // let the crossing clear first
+      }
+      const lat = L.axis === 'x' ? 'z' : 'x';
+      for (const p of people){ const ahead = (p[L.axis] - front)*L.dir; if (ahead > -1.2 && ahead < 7 && Math.abs(p[lat] - L.fixed) < 1.5) gap = Math.min(gap, ahead - 1.1); }
+      const want = Math.max(0, Math.min(car.vmax, gap*1.2));
+      car.v += Math.max(-10*dt, Math.min(3*dt, want - car.v)); if (gap <= 0) car.v = 0; car.v = Math.max(0, car.v);
+      car.s += L.dir*car.v*dt;
+      car.wheels.forEach(w => { w.rotation.y -= car.v*dt/0.3; });
+      if ((car.s - L.to)*L.dir > 0) car.on = false;
+      placeCar(car);
+    }
+
+    // ================= TOWNSFOLK =================
+    const SKIN = [0xf8d9c4, 0xf1c9a8, 0xe0b090, 0xfbe3d3], HAIR = [0x5a3b2e, 0x2e2a33, 0xc98b5a, 0x8a5a3b, 0xe8d3a0, 0x9a8fa8, 0xd98ca0, 0x3d3a4f];
+    const TOP = [0xf4a6c0, 0x9fc9e8, 0xa8d8b9, 0xffe08a, 0xc8b6ff, 0xffffff, 0xf7b58a, 0x8fb3d9, 0xe7a3c8], BOTTOM = [0x6b7fa8, 0x4f4a5a, 0x7a5566, 0x8c7a66, 0x3f5a7a, 0xd9c3a5, 0x9fb7cc];
+    const matCache = new Map(); const M = c => { if (!matCache.has(c)) matCache.set(c, lam(c)); return matCache.get(c); };
+    const pick = a => a[Math.floor(Math.random()*a.length)];
+    const FG = {head:new THREE.SphereGeometry(0.17, 16, 12), hair:new THREE.SphereGeometry(0.182, 16, 10, 0, Math.PI*2, 0, Math.PI*0.56),
+      torso:new THREE.CapsuleGeometry(0.15, 0.28, 4, 10), leg:new THREE.CapsuleGeometry(0.06, 0.5, 3, 8), arm:new THREE.CapsuleGeometry(0.046, 0.34, 3, 8),
+      hand:new THREE.SphereGeometry(0.05, 8, 6), shoe:new THREE.SphereGeometry(0.07, 8, 6), eye:new THREE.SphereGeometry(0.019, 6, 5), cheek:new THREE.SphereGeometry(0.03, 6, 5),
+      skirt:new THREE.CylinderGeometry(0.13, 0.27, 0.3, 14, 1, true), bun:new THREE.SphereGeometry(0.075, 10, 8), tail:new THREE.CapsuleGeometry(0.07, 0.22, 3, 8),
+      bag:new THREE.BoxGeometry(0.08, 0.22, 0.22), hat:new THREE.CylinderGeometry(0.21, 0.21, 0.05, 16), hatTop:new THREE.CylinderGeometry(0.13, 0.15, 0.13, 14)};
+    const dark = lam(0x3a2a30), blush = lam(0xf7b3c2), shoeMat = lam(0x5b4a52);
+    function makeFolk(){
+      const g = new THREE.Group(), skin = M(pick(SKIN)), hairC = pick(HAIR), top = M(pick(TOP)), skirt = Math.random() < 0.4, bottom = M(pick(BOTTOM));
+      const sc = 0.88 + Math.random()*0.18; g.scale.setScalar(sc);
+      const body = new THREE.Group(); g.add(body);
+      const torso = new THREE.Mesh(FG.torso, top); torso.position.y = 0.93; torso.castShadow = true; body.add(torso);
+      const head = new THREE.Mesh(FG.head, skin); head.position.y = 1.36; head.castShadow = true; body.add(head);
+      const hair = new THREE.Mesh(FG.hair, M(hairC)); hair.position.y = 1.37; hair.rotation.x = -0.45; body.add(hair);
+      const style = Math.random();
+      if (style < 0.25){ const b = new THREE.Mesh(FG.bun, M(hairC)); b.position.set(0, 1.5, -0.12); body.add(b); }
+      else if (style < 0.5){ const tl = new THREE.Mesh(FG.tail, M(hairC)); tl.position.set(0, 1.25, -0.16); tl.rotation.x = 0.3; body.add(tl); }
+      if (Math.random() < 0.2){ const hc = M(pick(TOP)); const h1 = new THREE.Mesh(FG.hat, hc); h1.position.y = 1.5; body.add(h1); const h2 = new THREE.Mesh(FG.hatTop, hc); h2.position.y = 1.58; body.add(h2); }
+      [-1, 1].forEach(s => { const e = new THREE.Mesh(FG.eye, dark); e.position.set(s*0.058, 1.38, 0.155); body.add(e);
+        const ch = new THREE.Mesh(FG.cheek, blush); ch.position.set(s*0.1, 1.32, 0.135); ch.scale.z = 0.4; body.add(ch); });
+      if (skirt){ const sk = new THREE.Mesh(FG.skirt, M(pick(BOTTOM.concat(TOP)))); sk.position.y = 0.62; sk.material.side = THREE.DoubleSide; body.add(sk); }
+      const legs = [-1, 1].map(s => { const p = new THREE.Group(); p.position.set(s*0.075, 0.66, 0); g.add(p);
+        const l = new THREE.Mesh(FG.leg, skirt ? skin : bottom); l.position.y = -0.31; p.add(l);
+        const sh = new THREE.Mesh(FG.shoe, shoeMat); sh.position.set(0, -0.61, 0.03); sh.scale.set(1, 0.6, 1.4); p.add(sh); return p; });
+      const arms = [-1, 1].map(s => { const p = new THREE.Group(); p.position.set(s*0.2, 1.1, 0); body.add(p);
+        const a = new THREE.Mesh(FG.arm, top); a.position.y = -0.2; p.add(a);
+        const hd = new THREE.Mesh(FG.hand, skin); hd.position.y = -0.43; p.add(hd); return p; });
+      if (Math.random() < 0.3){ const bg = new THREE.Mesh(FG.bag, M(pick([0xc9935f, 0xe98aa8, 0x7aa0c4, 0xf0e0c0]))); bg.position.set(0, -0.42, 0.02); arms[Math.random() < 0.5 ? 0 : 1].add(bg); }
+      street.add(g);
+      return {g, body, legs, arms, phase:Math.random()*6, sp:0.75 + Math.random()*0.45};
+    }
+    // sidewalk network: ends and the four corners; crossings wait for their light
+    const N = {W1:[-35, -4.5], W2:[-35, 4.5], NW:[X - 4.5, -4.5], NE:[X + 4.5, -4.5], SW:[X - 4.5, 4.5], SE:[X + 4.5, 4.5],
+      E1:[71, -4.5], E2:[71, 4.5], N1:[X - 4.5, -29], N2:[X + 4.5, -29], S1:[X - 4.5, 29], S2:[X + 4.5, 29]};
+    const ENDS = ['W1', 'W2', 'E1', 'E2', 'N1', 'N2', 'S1', 'S2'];
+    const ADJ = {W1:['NW'], W2:['SW'], E1:['NE'], E2:['SE'], N1:['NW'], N2:['NE'], S1:['SW'], S2:['SE'],
+      NW:['W1', 'N1', 'SW', 'NE'], NE:['E1', 'N2', 'SE', 'NW'], SW:['W2', 'S1', 'NW', 'SE'], SE:['E2', 'S2', 'NE', 'SW']};
+    const CROSS = {'NW-SW':'ns', 'SW-NW':'ns', 'NE-SE':'ns', 'SE-NE':'ns', 'NW-NE':'ew', 'NE-NW':'ew', 'SW-SE':'ew', 'SE-SW':'ew'};   // which light must be green to walk it
+    const nodePos = (f, k) => [N[k][0] + f.off, N[k][1] + f.off];
+    function routeFrom(f, from){ const opts = ADJ[from].filter(k => k !== f.prev); f.prev = from; f.to = pick(opts.length ? opts : ADJ[from]); f.waitCross = CROSS[from + '-' + f.to] || null; }
+    function spawnWalker(f, anywhere){
+      f.off = (Math.random() - 0.5)*1.5; f.prev = null;
+      if (anywhere){ const a = pick(Object.keys(ADJ)), b = pick(ADJ[a].filter(k => !CROSS[a + '-' + k])), u = Math.random();
+        const A = nodePos(f, a), B = nodePos(f, b); f.x = A[0] + (B[0] - A[0])*u; f.z = A[1] + (B[1] - A[1])*u; f.prev = a; f.to = b; f.waitCross = null; }
+      else { const e = pick(ENDS); [f.x, f.z] = nodePos(f, e); routeFrom(f, e); }
+    }
+    const PARK = {x0:49, x1:69, z0:7.5, z1:26.5};
+    function parkTarget(f){ for (let i = 0; i < 20; i++){ const x = PARK.x0 + Math.random()*(PARK.x1 - PARK.x0), z = PARK.z0 + Math.random()*(PARK.z1 - PARK.z0);
+        if (Math.hypot(x - 59, z - 16) > 2.6 && !streetObs.some(o => x > o.x0 - 0.3 && x < o.x1 + 0.3 && z > o.z0 - 0.3 && z < o.z1 + 0.3)) return [x, z]; } return [52, 12]; }
+    const folks = [];
+    for (let i = 0; i < 15; i++){ const f = makeFolk(); f.kind = i < 12 ? 'walk' : 'park'; f.heading = 0; f.pause = 0; f.blockT = 0; f.waveUntil = 0; f.waveNext = 0;
+      if (f.kind === 'walk') spawnWalker(f, true); else { [f.x, f.z] = parkTarget(f); f.goal = parkTarget(f); }
+      folks.push(f); }
+    function folkTick(f, S, t, dt){
+      let gx, gz, moving = false;
+      if (f.kind === 'park'){
+        if (f.pause > 0){ f.pause -= dt; }
+        else { [gx, gz] = f.goal; if (Math.hypot(gx - f.x, gz - f.z) < 0.3){ f.goal = parkTarget(f); f.pause = 1.5 + Math.random()*5; } else moving = true; }
+      } else {
+        [gx, gz] = nodePos(f, f.to);
+        if (f.waitCross){ const ok = S[f.waitCross] === 'g' && S.left > 4; if (ok) f.waitCross = null; else { gx = f.x; gz = f.z; f.heading += wrap(Math.atan2(nodePos(f, f.to)[0] - f.x, nodePos(f, f.to)[1] - f.z) - f.heading)*Math.min(1, dt*4); } }
+        if (!f.waitCross){ if (Math.hypot(gx - f.x, gz - f.z) < 0.25){ if (ENDS.includes(f.to)) spawnWalker(f, false); else routeFrom(f, f.to); } else moving = true; }
+      }
+      if (moving){
+        const dx = gx - f.x, dz = gz - f.z, d = Math.hypot(dx, dz), want = Math.atan2(dx, dz);
+        f.heading += wrap(want - f.heading)*Math.min(1, dt*6);
+        // make way for the characters: wait a moment, then slip past
+        const blocked = chars.some(c => c.place === 'street' && Math.hypot(c.pos.x - f.x, c.pos.z - f.z) < 0.75 && ((c.pos.x - f.x)*dx + (c.pos.z - f.z)*dz) > 0);
+        if (blocked && f.blockT < 1.5){ f.blockT += dt; moving = false; }
+        else { if (!blocked) f.blockT = 0; const st = Math.min(d, f.sp*dt); f.x += dx/d*st; f.z += dz/d*st; f.phase += st/0.55*Math.PI; }
+      }
+      // wave at the character you are walking with
+      const near = sel && sel.place === 'street' && Math.hypot(sel.pos.x - f.x, sel.pos.z - f.z) < 2.2;
+      if (near && t > f.waveNext){ f.waveUntil = t + 1.8; f.waveNext = t + 25 + Math.random()*20; }
+      const sw = moving ? Math.sin(f.phase) : 0, k = Math.min(1, dt*10);
+      f.legs[0].rotation.x += (sw*0.55 - f.legs[0].rotation.x)*k; f.legs[1].rotation.x += (-sw*0.55 - f.legs[1].rotation.x)*k;
+      f.arms[0].rotation.x += (-sw*0.45 - f.arms[0].rotation.x)*k; f.arms[0].rotation.z = -0.08;
+      if (t < f.waveUntil){ f.arms[1].rotation.x += (-0.2 - f.arms[1].rotation.x)*k; f.arms[1].rotation.z = 2.5 + Math.sin(t*12)*0.35; }
+      else { f.arms[1].rotation.x += (sw*0.45 - f.arms[1].rotation.x)*k; f.arms[1].rotation.z += (0.08 - f.arms[1].rotation.z)*k; }
+      f.body.position.y = moving ? Math.abs(Math.cos(f.phase))*0.025 : Math.sin(t*1.6 + f.sp*9)*0.006;
+      f.g.position.set(f.x, 0, f.z); f.g.rotation.y = f.heading;
+    }
+    function tick(t, dt){
+      if (!street.visible) return;
+      const S = sig(t); paintSignals(S);
+      const people = folks.map(f => ({x:f.x, z:f.z})).concat(chars.filter(c => c.place === 'street').map(c => ({x:c.pos.x, z:c.pos.z})));
+      cars.forEach(c => carTick(c, S, dt, people));
+      folks.forEach(f => folkTick(f, S, t, dt));
+      spray.scale.y = 0.55 + Math.sin(t*3)*0.08;
+    }
+    // characters cannot walk through a car (only blocks a step into a car, never one out of it)
+    function carAt(x, z){ return cars.some(c => { if (!c.on) return false; const L = c.lane, a = L.axis === 'x' ? x : z, b = L.axis === 'x' ? z : x;
+      return Math.abs(a - c.s) < 1.35 && Math.abs(b - L.fixed) < 0.85; }); }
+    return {tick, carAt, cars, folks, sig};
+  })();
 
   let poseMode = false, poseReady = false;
   // ================= CHARACTERS =================
@@ -6281,6 +6516,7 @@ body.zen .poseMoveBar{display:none !important}
     const sp = mag > 0.85 ? 2.2 : 0.95;
     const step = sp*mag*dt*Math.max(0.35, c.speed), nx = c.pos.x + Math.sin(c.heading)*step, nz = c.pos.z + Math.cos(c.heading)*step;
     let moved = false;
+    if (place === 'street' && TOWN.carAt(nx, nz) && !TOWN.carAt(c.pos.x, c.pos.z)) return false;   // a car is in the way
     if (inBounds(nx, nz) && !inObstacle(nx, nz)){ c.pos.x = nx; c.pos.z = nz; moved = true; }
     else if (inBounds(nx, c.pos.z) && !inObstacle(nx, c.pos.z)){ c.pos.x = nx; moved = true; }
     else if (inBounds(c.pos.x, nz) && !inObstacle(c.pos.x, nz)){ c.pos.z = nz; moved = true; }
@@ -6572,6 +6808,7 @@ body.zen .poseMoveBar{display:none !important}
     requestAnimationFrame(frame);
     const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
     if (ball) ballTick(t, dt);
+    if (place === 'street') TOWN.tick(t, dt);
     chars.forEach(c => {
       if (c.place !== place){ c.group.visible = false; offTick(c, t); return; }
       c.group.visible = c.mode !== 'away' && !c.leaving && !c.offstage;
