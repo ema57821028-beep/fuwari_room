@@ -6442,7 +6442,12 @@ body.zen .poseMoveBar{display:none !important}
     if (f.size > 60*1024*1024){ say('ファイルが大きすぎるみたい…', 2400); return; }
     const sEl = document.createElement('div'); sEl.className = 'status'; sEl.textContent = 'モデルを読み込んでいます…'; document.body.appendChild(sEl);
     try {
-      const buf = await unpackVRM(await f.arrayBuffer()); const key = 'm' + Date.now();
+      const buf = await unpackVRM(await f.arrayBuffer());
+      // the same VRM file gets the same key again, so its voice and other settings come back when it is re-added
+      const fid = f.name + ':' + f.size, keyByFile = store.get('keyByFile', {});
+      let key = keyByFile[fid];
+      if (!key || chars.some(x => x.key === key)) key = 'm' + Date.now();
+      if (!keyByFile[fid]){ keyByFile[fid] = key; store.set('keyByFile', keyByFile); }
       const c = await addCharacter(buf.slice(0), {key, name: f.name.replace(/\.vrm$/i, '').slice(0, 14) || 'キャラ'});
       await idb.put('model:' + key, {name:f.name, buf}); await saveRoster();
       if (place === 'street'){ c.pos.set(sel ? sel.pos.x + 0.8 : HOME.x, 0, sel ? sel.pos.z : HOME.z + 0.6); select(c); say('はじめまして！これからよろしくね', 2600, c); }
