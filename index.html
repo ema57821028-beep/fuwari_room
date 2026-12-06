@@ -6919,6 +6919,27 @@ body.zen .poseMoveBar{display:none !important}
     const action = c.mixer.clipAction(c.clips[key]); action.reset(); action.timeScale = motionSpeed; action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); action.clampWhenFinished = true; action.play();
     const exprI = []; for (const [name, t] of m.expr) exprI.push([name, new THREE.NumberKeyframeTrack('e.weight', t.times, t.values).createInterpolant()]);
     c.anim = {action, exprI, time:0, loop, dur: m.duration || 1};
+    applyMotionPresetFace(c);
+  }
+  // ---------- fixed face for every character in a motion (incl. 2-person motions):
+  // にっこり 100%, mouth "お", eyes 0 / -10, tongue out 100%, tongue tip -100%, left 0 ----------
+  const MOTION_FACE = {face:'relaxed', faceAmount:100, mouth:'oh', eyesH:0, eyesV:-10, tongueOut:100, tongueCurl:-100, tongueLeft:0, tongueRight:0, tongueTwist:0};
+  function applyMotionPresetFace(c){
+    const ps = poseStateFor(c), F = MOTION_FACE;
+    ps.face = F.face; ps.faceAmount = F.faceAmount;
+    c.mouthVowel = F.mouth;
+    ps.gaze = 'manual';
+    setVal('eyes', 'horizontal', F.eyesH, ps);
+    setVal('eyes', 'vertical', F.eyesV, ps);
+    setVal('tongue', 'out', F.tongueOut, ps);
+    setVal('tongue', 'curl', F.tongueCurl, ps);
+    setVal('tongue', 'left', F.tongueLeft, ps);
+    setVal('tongue', 'right', F.tongueRight, ps);
+    setVal('tongue', 'twist', F.tongueTwist, ps);
+    if (c === sel){
+      try { vowelButtons.forEach(x => x.setAttribute('aria-pressed', x.dataset.vowel === F.mouth)); } catch(e){}
+      try { if (poseMode) renderSliders(); else { [...faceChips.children].forEach(x => x.setAttribute('aria-pressed', x.dataset.face === F.face)); syncGazeUI(); } } catch(e){}
+    }
   }
   function stopAnim(c){ if (c && c.pair){ const o = c.pair; c.pair = null; if (o.pair === c){ o.pair = null; stopAnim(o); } }
     if (!c || !c.anim) return; c.anim.action.stop(); c.anim = null;
