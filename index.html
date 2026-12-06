@@ -256,6 +256,13 @@ body.posing .placeMenu{display:none}
 #closetModal .clRow .t small{display:block;font-weight:400;font-size:12px;color:var(--soft)}
 #closetModal .clRow button{flex:none;padding:8px 12px;font-size:13px}
 #closetModal .clSec{margin:14px 0 6px;font-size:13px;font-weight:700;color:var(--soft)}
+#closetModal .tansuBox{margin:8px 0 6px;padding:12px;border:1px solid var(--edge);border-radius:14px;background:color-mix(in srgb,var(--chip-ink) 4%,transparent)}
+#closetModal .tansuBox h3{margin:0;font-size:16px}
+#closetModal .tnSub{margin:12px 0 2px;font-size:13px;font-weight:700;color:var(--soft)}
+#closetModal .tnNote{margin:8px 0 0;font-size:11px;line-height:1.5;color:var(--soft)}
+#closetModal .tnChips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}
+#closetModal .tnChips button{padding:6px 10px;font-size:12px;min-height:0}
+#closetModal .tnCat{margin-left:4px;padding:3px 6px;border-radius:8px;border:1px solid var(--edge);background:var(--card);color:var(--chip-ink);font:inherit;font-size:12px}
 #voiceModal .vrow input:not([type=range]):not([type=checkbox]){flex:1;min-width:0;padding:8px;border-radius:10px;border:1px solid var(--edge);background:var(--card);color:var(--chip-ink);font:inherit}
 #voiceModal .clipSec{margin:14px 0 4px;font-size:13px;font-weight:700;color:var(--soft)}
 #voiceModal .clipRow{display:flex;align-items:center;gap:6px;padding:7px 0;border-top:1px solid var(--edge)}
@@ -433,6 +440,8 @@ body.zen .poseMoveBar{display:none !important}
   <div class="card" role="dialog" aria-label="クローゼット">
     <div class="cardHead"><h2 id="closetTitle">クローゼット</h2><button class="modalX" type="button" data-close="closetModal" aria-label="とじる">✕</button></div>
     <p class="vnote" style="display:block">まず肌テクスチャを選んで、そのあと必要なら衣装を選べます。肌だけ変更してもOK。登録した素材はこのブラウザ内に保存されます。</p>
+    <div class="tansuBox"><h3>👚 タンス（みんなの服）</h3><div id="tansu"></div></div>
+    <input type="file" id="tansuFile" accept=".vrm,.glb,application/octet-stream" hidden>
     <div class="clSec">① 肌テクスチャ</div>
     <div id="closetSkinList"></div>
     <div id="skinFitPanel" style="margin:10px 0;padding:12px;border:1px solid rgba(255,255,255,.16);border-radius:12px;background:rgba(0,0,0,.12)"></div>
@@ -1809,7 +1818,7 @@ body.zen .poseMoveBar{display:none !important}
       for (const r of roster){
         try {
           const buf = r.key === 'default' ? await decode() : (await idb.get('model:' + r.key) || {}).buf;
-          if (buf){ const c = await addCharacter(buf, r); try { await restoreOutfit(c); await applySkinTexture(c); } catch(e){ console.warn('outfit / skin texture', e); } }
+          if (buf){ const c = await addCharacter(buf, r); try { await restoreOutfit(c); await applySkinTexture(c); await wdApply(c); } catch(e){ console.warn('outfit / skin texture', e); } }
         } catch(e){ console.warn('model failed', r, e); }
       }
       if (!chars.length) await addCharacter(await decode(), {key:'default', name:'いつものあの子'});
@@ -1852,7 +1861,7 @@ body.zen .poseMoveBar{display:none !important}
     const t = new THREE.CanvasTexture(cv); t.flipY = tex.flipY; t.encoding = tex.encoding; t.wrapS = tex.wrapS; t.wrapT = tex.wrapT; t.magFilter = tex.magFilter; t.minFilter = tex.minFilter; t.needsUpdate = true; return t; }
   function applyOutfit(c){
     const o = OUTFITS.find(x => x.id === c.wearing) || OUTFITS[0];
-    c.vrm.scene.traverse(ob => { if (!ob.isMesh) return; (Array.isArray(ob.material) ? ob.material : [ob.material]).forEach(m => {
+    c.vrm.scene.traverse(ob => { if (!ob.isMesh || ob.userData.wardrobe) return; (Array.isArray(ob.material) ? ob.material : [ob.material]).forEach(m => {
       const key = ['Tops','Bottoms','Tie','Body'].find(k => (m.name||'').includes(k)); if (!key) return; if (m.userData && m.userData.skinOverride) return;
       const cur = m.map || (m.uniforms && m.uniforms.map && m.uniforms.map.value); if (!cur || !cur.image) return;
       if (!c.origTex.has(m)) c.origTex.set(m, {map:cur, shade:m.shadeMultiplyTexture || null});
@@ -2338,7 +2347,7 @@ body.zen .poseMoveBar{display:none !important}
     const props = (c.props || []).map(r => ({r, parent: r.obj.parent})); props.forEach(({r}) => r.obj.parent && r.obj.parent.remove(r.obj));
     const old = c.vrm; c.group.remove(old.scene); try { THREE_VRM.VRMUtils.deepDispose(old.scene); } catch(e){}
     c.group.add(v.scene); if (v.lookAt) v.lookAt.target = camera;
-    c.vrm = v; c.nodes = nodes; c.tongueMeshes = findTongues(v); c.hipsRestY = nodes.hips.position.y;
+    c.vrm = v; c.nodes = nodes; c.tongueMeshes = findTongues(v); c.wd = null; c.wdPatched = false; c._fit = null; c.hipsRestY = nodes.hips.position.y;
     c.origTex = new Map(); c.texCache = new Map(); c.garmentVisibility = new Map(); c.skinTexs = []; c.skinTexByMat = new Map(); c.clothesOff = false; c.solidCache = new Map();
     try { analyzeClosetVRM(c); } catch(e) { console.warn('VRM analysis', e); }
     props.forEach(({r}) => { try { (r.target === 'world' ? c.group : (propTarget(c, r.target) || c.group)).add(r.obj); } catch(e){} });
@@ -2351,7 +2360,7 @@ body.zen .poseMoveBar{display:none !important}
     let changed = 0;
     const garmentPattern = /(clothes?|cloth|outfit|garment|costume|uniform|dress|shirt|blouse|jacket|coat|vest|top|bottom|skirt|pants?|trousers|shorts|socks?|shoes?|boots?|sneakers?|underwear|lingerie|bra|panties|gloves?|accessor(y|ies)|tie|ribbon)/i;
     c.vrm.scene.traverse(ob => {
-      if (!ob.isMesh) return;
+      if (!ob.isMesh || ob.userData.wardrobe) return;
       const mats = (Array.isArray(ob.material) ? ob.material : [ob.material]).filter(Boolean);
       const names = [ob.name || '', ...mats.map(m => m.name || '')].join(' ');
       if (!garmentPattern.test(names)) return;
@@ -2677,6 +2686,7 @@ body.zen .poseMoveBar{display:none !important}
         try { patched = await ensureBodyPatch(c); } catch(e){ console.warn('body patch', e); toast(e.message || '胴体を補えなかったよ'); }
         say(patched ? '衣装を外したよ（欠けていた体を補ったよ）' : '衣装を外したよ', 2200, c);
       }
+      await wdApply(c);
     } catch(e) {
       console.error(e); say('衣装を外せなかったみたい', 2200, c);
     } finally {
@@ -3010,7 +3020,7 @@ body.zen .poseMoveBar{display:none !important}
     if (!c || !c.vrm) throw new Error('解析するVRMが見つかりません');
     const meshes = [], targets = [];
     c.vrm.scene.traverse(ob => {
-      if (!ob.isMesh || !ob.geometry || ob.userData.bodyPatch) return;
+      if (!ob.isMesh || !ob.geometry || ob.userData.bodyPatch || ob.userData.wardrobe) return;
       const uv = ob.geometry.attributes && ob.geometry.attributes.uv;
       const mats = (Array.isArray(ob.material) ? ob.material : [ob.material]).filter(Boolean);
       const matNames = mats.map(m => m.name || '(名前なし)');
@@ -3088,6 +3098,7 @@ body.zen .poseMoveBar{display:none !important}
   }
   function renderCloset(){
     const c = closetFor, box = $('closetList'); box.innerHTML = ''; if (!c) return;
+    renderTansu();
     renderSkinFitPanel(c);
     $('closetTitle').textContent = 'クローゼット（' + c.name + '）';
     const skinBox = $('closetSkinList'); skinBox.innerHTML = '';
@@ -3205,6 +3216,7 @@ body.zen .poseMoveBar{display:none !important}
       openCloset(4); c.heading = Math.PI/2;
       await swapModel(c, buf.slice(0));
       store.set('outfitNow:' + c.key, id);
+      await wdApply(c);
       setTimeout(() => { c.heading = Math.atan2(camera.position.x - c.pos.x, camera.position.z - c.pos.z); c.happyUntil = clock.elapsedTime + 3; if (c.hop === 0) c.hopV = 2.0;
         say(id === 'base' ? 'やっぱりいつもの服が落ち着くね' : 'じゃーん！どうかな？', 2200, c); }, 250);
     } catch(e){ console.error(e); say('この服は着られなかったみたい', 2000, c); }
@@ -3215,6 +3227,602 @@ body.zen .poseMoveBar{display:none !important}
     if (outfitNow(c) === id){ store.set('outfitNow:' + c.key, 'base'); await wearOutfit(c, 'base'); }
     renderCloset();
   }
+  // ================= TANSU (wardrobe shared by every character) =================
+  // Clothes are taken out of a VRM part by part (by material), sorted into drawers automatically, and can be worn
+  // by any other character: each garment is retargeted onto the wearer's skeleton (bone by bone, with per-limb
+  // lengths), pushed out where the wearer's body or lower layers would poke through, and its swinging bones
+  // (skirts, ribbons…) are rebuilt on the wearer as spring bones.
+  // Storage: the source VRM of each garment is kept once in IndexedDB ('wdsrc:<id>', or the built-in model),
+  // the list in localStorage ('wardrobe'), and per character what is worn ('wdWear:<key>') and which of the
+  // character's own clothes are taken off ('wdOff:<key>').
+  const WD_CATS = [
+    {id:'tops',     name:'トップス',   icon:'👚', rank:4, hides:['tops']},
+    {id:'onepiece', name:'ワンピース', icon:'👗', rank:4, hides:['onepiece','tops','skirt','pants']},
+    {id:'skirt',    name:'スカート',   icon:'🎀', rank:3, hides:['skirt','pants']},
+    {id:'pants',    name:'ズボン',     icon:'👖', rank:3, hides:['pants','skirt']},
+    {id:'tights',   name:'タイツ',     icon:'🩰', rank:1, hides:['tights','socks']},
+    {id:'socks',    name:'靴下',       icon:'🧦', rank:2, hides:['socks','tights']},
+    {id:'shoes',    name:'靴',         icon:'👟', rank:5, hides:['shoes']},
+    {id:'inner',    name:'肌着',       icon:'🩲', rank:0, hides:['inner']},
+    {id:'acc',      name:'小物',       icon:'💍', rank:6, hides:[]},
+    {id:'other',    name:'その他',     icon:'📦', rank:6, hides:[]}
+  ];
+  const WD_CAT = Object.fromEntries(WD_CATS.map(x => [x.id, x]));
+  const wdCat = id => WD_CAT[id] || WD_CAT.other;
+  const wdConflict = (a, b) => wdCat(a).hides.includes(b) || wdCat(b).hides.includes(a);
+  const wdW = w => new RegExp('(^|[^a-z])' + w + '([^a-z]|$)', 'i');
+  const WD_NAME_RULES = [
+    ['inner',    [/(inner|under ?wear|lingerie|panties|panty|肌着|下着|インナー)/i, wdW('bra')]],
+    ['onepiece', [/(one ?piece|dress|gown|ワンピ|ドレス)/i]],
+    ['shoes',    [/(shoe|boot|sneaker|sandal|loafer|pumps|靴(?!下)|シューズ|ブーツ|サンダル)/i, wdW('heels?')]],
+    ['socks',    [/(sock|靴下|ソックス)/i]],
+    ['tights',   [/(tights|stocking|legwear|pantyhose|leggings|タイツ|ストッキング|レギンス)/i]],
+    ['skirt',    [/(skirt|スカート)/i]],
+    ['pants',    [/(pants|trouser|shorts|jeans|slacks|ズボン|パンツ)/i]],
+    ['tops',     [wdW('tops?'), /(shirt|blouse|vest|sweater|hoodie|parka|jacket|coat|cardigan|blazer|uniform|sailor|シャツ|ブラウス|トップス|上着|ジャケット|コート|パーカー|セーター|ベスト|制服)/i]],
+    ['acc',      [/(accessor|ribbon|glasses|necklace|choker|glove|earring|bracelet|scarf|muffler|帽子|リボン|ネクタイ|メガネ|眼鏡|手袋|アクセ|マフラー|ベルト)/i, wdW('tie'), wdW('hat'), wdW('cap'), wdW('bag'), wdW('belt')]]
+  ];
+  const WD_OUTER = /(jacket|coat|parka|hoodie|cardigan|blazer|アウター|ジャケット|コート|パーカー)/i;
+  const WD_WORD = /(cloth|outfit|garment|costume|uniform|dress|shirt|blouse|jacket|coat|vest|tops?|bottoms?|skirt|pants?|trousers|shorts|socks?|shoes?|boots?|sneakers?|underwear|lingerie|gloves?|accessor|ribbon|hat|服|靴|スカート|ズボン|パンツ|シャツ|帽子|上着|タイツ)/i;
+  // a material / mesh name: 1 = clothes, -1 = body / face / hair, 0 = can't tell
+  function wdKind(n){
+    if (!n) return 0;
+    if (/CLOTH/i.test(n)) return 1;
+    if (/(_SKIN|_FACE|_EYE|_HAIR)/i.test(n) || /(^|[^a-z])(face|eyes?|iris|brow|lash(es)?|mouth|teeth|tooth|tongue|hair|skin|body)([^a-z]|$)/i.test(n)) return -1;
+    return WD_WORD.test(n) ? 1 : 0;
+  }
+  const wdBase = n => String(n || '').replace(/\s*\((Instance|Outline|Clone)\)/ig, '').replace(/(CLOTH)_\d+$/i, '$1').trim();
+  const WD_REGION = {head:/^(head|neck|leftEye|rightEye|jaw)$/, torso:/^(spine|chest|upperChest|leftShoulder|rightShoulder)$/, arms:/(UpperArm|LowerArm|Hand|Thumb|Index|Middle|Ring|Little)/,
+    hips:/^hips$/, upperLeg:/UpperLeg$/, lowerLeg:/LowerLeg$/, foot:/(Foot|Toes)$/};
+  const WD_AXIS = {spine:'chest', chest:'neck', upperChest:'neck', neck:'head', leftShoulder:'leftUpperArm', rightShoulder:'rightUpperArm',
+    leftUpperArm:'leftLowerArm', rightUpperArm:'rightLowerArm', leftLowerArm:'leftHand', rightLowerArm:'rightHand',
+    leftUpperLeg:'leftLowerLeg', rightUpperLeg:'rightLowerLeg', leftLowerLeg:'leftFoot', rightLowerLeg:'rightFoot', leftFoot:'leftToes', rightFoot:'rightToes'};
+  const wdList = () => store.get('wardrobe', []);
+  const wdWearList = c => store.get('wdWear:' + c.key, []);
+  const wdOffList = c => store.get('wdOff:' + c.key, []);
+  const wdMain = ob => Array.isArray(ob.material) ? ob.material[0] : ob.material;
+  // humanoid name of every raw node of a VRM (and of its nearest humanoid ancestor)
+  function wdHumanMap(vrm){
+    const m = new Map(); BONES.forEach(n => { const o = vrm.humanoid.getRawBoneNode(n); if (o) m.set(o, n); });
+    return m;
+  }
+  // rest positions of every skinned bone, in the bind frame (independent of the current pose)
+  function wdRestPos(vrm){
+    const m = new Map();
+    vrm.scene.traverse(ob => { if (!ob.isSkinnedMesh || !ob.skeleton || ob.userData.wardrobe) return;
+      ob.skeleton.bones.forEach((b, i) => { const inv = ob.skeleton.boneInverses[i]; if (!m.has(b) && inv) m.set(b, new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(inv).invert())); }); });
+    return m;
+  }
+  function wdHumanOf(hm, b){ for (let o = b; o; o = o.parent) if (hm.has(o)) return {name:hm.get(o), node:o, self:o === b}; return null; }
+  // ---- find the garments of a VRM: one garment = every primitive whose (cleaned) material name is the same ----
+  function wdGarments(vrm){
+    const map = new Map();
+    vrm.scene.traverse(ob => {
+      if (!ob.isSkinnedMesh || !ob.geometry || !ob.skeleton || ob.userData.wardrobe || ob.userData.bodyPatch) return;
+      const m0 = wdMain(ob); if (!m0) return;
+      const mn = wdBase(m0.name), on = wdBase(ob.name), pn = ob.parent ? wdBase(ob.parent.name) : '';
+      const kind = wdKind(mn) || wdKind(on) || wdKind(pn);
+      if (kind !== 1) return;
+      const key = mn || on || ('mesh' + map.size);
+      if (!map.has(key)) map.set(key, {key, meshes:[]});
+      map.get(key).meshes.push(ob);
+    });
+    const hm = wdHumanMap(vrm), out = [...map.values()];
+    out.forEach(g => { const r = wdClassify(vrm, hm, g); g.cat = r.cat; g.rank = r.rank; });
+    return out;
+  }
+  // ---- automatic drawer: the name first, then which part of the body the garment follows ----
+  function wdClassify(vrm, hm, g){
+    const names = g.key + ' ' + g.meshes.map(m => m.name).join(' ');
+    const outer = WD_OUTER.test(names);
+    let byName = null;
+    for (const [cat, res] of WD_NAME_RULES) if (res.some(re => re.test(names))) { byName = cat; break; }
+    const lowerOnly = !byName && /bottom/i.test(names);
+    const rankOf = cat => wdCat(cat).rank + (cat === 'tops' && outer ? .5 : 0);
+    // weight shares per body region
+    const sh = {head:0, torso:0, arms:0, hips:0, hipsSec:0, upperLeg:0, lowerLeg:0, foot:0}; let tot = 0;
+    let below = 0, centre = 0;
+    const rest = wdRestPos(vrm);
+    const pos3 = n => { for (let o = vrm.humanoid.getRawBoneNode(n); o; o = o.parent) if (rest.has(o)) return rest.get(o); return null; };
+    const L = pos3('leftUpperLeg'), R = pos3('rightUpperLeg');
+    const lat = L && R ? new THREE.Vector3().subVectors(L, R).setY(0) : null, gap = lat ? lat.length() : 0; if (lat && gap > 0) lat.normalize();
+    const mid = L && R ? new THREE.Vector3().addVectors(L, R).multiplyScalar(.5) : null;
+    const fwd = lat && gap > 0 ? new THREE.Vector3(0, 1, 0).cross(lat) : null;
+    const v = new THREE.Vector3();
+    g.meshes.forEach(ob => {
+      const ga = ob.geometry.attributes, si = ga.skinIndex, sw = ga.skinWeight, pos = ga.position; if (!si || !sw) return;
+      const info = ob.skeleton.bones.map(b => { const h = wdHumanOf(hm, b); return h ? {name:h.name, sec:!h.self} : null; });
+      const step = Math.max(1, Math.floor(pos.count / 6000));
+      for (let i = 0; i < pos.count; i += step){
+        for (let j = 0; j < 4; j++){
+          const w = attrComp(sw, i, j); if (w <= 0) continue; const b = info[attrComp(si, i, j)]; if (!b) continue; tot += w;
+          if (b.name === 'hips' && b.sec) sh.hipsSec += w;
+          else for (const k in WD_REGION) if (WD_REGION[k].test(b.name)){ sh[k] += w; break; }
+        }
+        // between the legs, a skirt is only at the front and back; trousers have their inner legs there
+        if (lat && gap > 0){ v.fromBufferAttribute(pos, i).applyMatrix4(ob.bindMatrix).sub(mid);
+          if (v.y < -gap*.5 && v.y > -gap*1.6 && Math.abs(v.dot(lat)) < gap*.25){ below++; if (Math.abs(v.dot(fwd)) > gap*.45) centre++; } }
+      }
+    });
+    if (tot <= 0) return {cat:byName || 'other', rank:rankOf(byName || 'other')};
+    for (const k in sh) sh[k] /= tot;
+    const upper = sh.torso + sh.arms, legs = sh.upperLeg + sh.lowerLeg + sh.foot, lower = sh.hips + sh.hipsSec + legs;
+    const skirtLike = below >= 8 ? centre/below > .5 : sh.hipsSec > .15;
+    // a name is trusted unless the garment clearly sits somewhere else (e.g. a "onepiece" that is only a collar)
+    if (byName){
+      const ok = {shoes: sh.foot >= .3, socks: sh.lowerLeg + sh.foot >= .3, tights: sh.lowerLeg + sh.foot >= .3, skirt: lower >= .3, pants: lower >= .3,
+        onepiece: upper >= .2 && sh.hips + sh.hipsSec + sh.upperLeg >= .2, tops: upper >= .3}[byName];
+      // a "top" that goes well down the legs is a dress
+      if (byName === 'tops' && ok && sh.upperLeg + sh.hipsSec >= .2) return {cat:'onepiece', rank:rankOf('onepiece')};
+      if (ok !== false) return {cat:byName, rank:rankOf(byName)};
+    }
+    let cat;
+    if (lowerOnly) cat = skirtLike ? 'skirt' : (sh.foot > .1 && sh.upperLeg > .15 ? 'tights' : 'pants');
+    else if (sh.foot > .5) cat = 'shoes';
+    else if (sh.head > .5) cat = 'acc';
+    else if (upper > .35 && sh.upperLeg + sh.hipsSec > .2) cat = 'onepiece';
+    else if (upper > .4) cat = 'tops';
+    else if (sh.lowerLeg + sh.foot > .5 && sh.upperLeg < .2 && sh.hips < .1) cat = 'socks';
+    else if (lower > .5) cat = skirtLike ? 'skirt' : (sh.foot > .1 && sh.upperLeg > .15 ? 'tights' : 'pants');
+    else if (upper > .2) cat = 'tops';
+    else cat = 'other';
+    return {cat, rank:rankOf(cat)};
+  }
+  // ---- garment sources (parsed once per session) ----
+  const wdSrcCache = new Map();
+  function wdSource(id){
+    if (!wdSrcCache.has(id)) wdSrcCache.set(id, (async () => {
+      let buf;
+      if (id === 'builtin') buf = await decode();
+      else { const r = await idb.get('wdsrc:' + id); if (!r || !r.buf) throw new Error('missing'); buf = r.buf.slice(0); }
+      const vrm = await parseVRM(await unpackVRM(buf));
+      vrm.scene.updateMatrixWorld(true);
+      return {id, vrm, garments: wdGarments(vrm), hm: wdHumanMap(vrm)};
+    })().catch(e => { wdSrcCache.delete(id); throw e; }));
+    return wdSrcCache.get(id);
+  }
+  function wdHash(buf){ const u = new Uint8Array(buf); let h = 2166136261; const st = Math.max(1, Math.floor(u.length / 65536));
+    for (let i = 0; i < u.length; i += st){ h ^= u[i]; h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + u.length.toString(36); }
+  // put the clothes of a VRM into the tansu; returns the new items
+  async function wdStore(buf, from, srcId){
+    let fresh = false;
+    if (!srcId){ buf = await unpackVRM(buf); srcId = 'w' + wdHash(buf); if (!(await idb.get('wdsrc:' + srcId))){ await idb.put('wdsrc:' + srcId, {name:from, buf}); fresh = true; } }
+    let src;
+    try { src = await wdSource(srcId); } catch(e){ if (fresh) await idb.del('wdsrc:' + srcId); throw e; }
+    if (!src.garments.length){ if (fresh) await idb.del('wdsrc:' + srcId); wdSrcCache.delete(srcId); throw new Error('nocloth'); }
+    const list = wdList(), added = [];
+    src.garments.forEach(g => {
+      if (list.some(x => x.src === srcId && x.key === g.key)) return;
+      const it = {id:'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), src:srcId, key:g.key, cat:g.cat, rank:g.rank, from, at:Date.now()};
+      list.push(it); added.push(it);
+    });
+    store.set('wardrobe', list);
+    return added;
+  }
+  async function wdStoreChar(c){
+    const id = outfitNow(c);
+    if (id !== 'base' && id !== 'none'){ const rec = await idb.get('outfit:' + c.key + ':' + id); if (rec && rec.buf) return wdStore(rec.buf.slice(0), c.name); }
+    if (c.key === 'default') return wdStore(null, c.name, 'builtin');
+    const buf = await baseBuf(c); if (!buf) throw new Error('missing');
+    return wdStore(buf.slice(0), c.name);
+  }
+  function wdLabel(it){
+    const list = wdList().filter(x => x.from === it.from && x.cat === it.cat);
+    const n = list.length > 1 ? (list.findIndex(x => x.id === it.id) + 1) : 0;
+    return (it.from || '') + 'の' + wdCat(it.cat).name + (n ? ' ' + n : '');
+  }
+  async function wdRemoveItem(id){
+    const list = wdList(), it = list.find(x => x.id === id); if (!it) return;
+    const rest = list.filter(x => x.id !== id); store.set('wardrobe', rest);
+    for (const c of chars){ const w = wdWearList(c); if (w.includes(id)){ store.set('wdWear:' + c.key, w.filter(x => x !== id)); await wdApply(c); } }
+    if (it.src !== 'builtin' && !rest.some(x => x.src === it.src)){ await idb.del('wdsrc:' + it.src); const p = wdSrcCache.get(it.src); wdSrcCache.delete(it.src);
+      if (p && !chars.some(c => c.wd && c.wd.srcs && c.wd.srcs.has(it.src))) p.then(s => { try { THREE_VRM.VRMUtils.deepDispose(s.vrm.scene); } catch(e){} }).catch(() => {}); }
+  }
+  // ---- the wearer's skeleton at rest (bind frame), shared by all garments of one fitting ----
+  function wdTargetRig(c){
+    const tRest = new Map(); let ref = bodySkinMesh(c.vrm);
+    c.vrm.scene.traverse(ob => {
+      if (!ob.isSkinnedMesh || ob.userData.wardrobe || !ob.skeleton) return;
+      if (!ref && !ob.userData.bodyPatch) ref = ob;
+      ob.skeleton.bones.forEach((bn, i) => { const inv = ob.skeleton.boneInverses[i];
+        if (!tRest.has(bn) && inv){ const w = new THREE.Matrix4().copy(inv).invert(); tRest.set(bn, {inv:inv.clone(), world:w, pos:new THREE.Vector3().setFromMatrixPosition(w)}); } });
+    });
+    if (!ref) throw new Error('このキャラの体が見つからないよ');
+    const tByName = new Map(); tRest.forEach((_, bn) => { if (!tByName.has(bn.name)) tByName.set(bn.name, bn); });
+    const tUp = bn => { for (let o = bn; o; o = o.parent) if (tRest.has(o)) return o; return null; };
+    const human = n => { const r = c.vrm.humanoid.getRawBoneNode(n); return r && tRest.has(r) ? r : null; };
+    const humanUp = n => { const r = c.vrm.humanoid.getRawBoneNode(n); return r ? tUp(r) : null; };
+    const posH = n => { const b = human(n); return b ? tRest.get(b).pos : null; };
+    return {tRest, tByName, tUp, human, humanUp, posH, ref, bindInv:new THREE.Matrix4().copy(ref.bindMatrix).invert()};
+  }
+  // ---- points (with normals) a garment must stay outside of, in the wearer's bind frame ----
+  function wdCollider(meshes){
+    const cell = .05, m = new Map(), key = (x, y, z) => x + ',' + y + ',' + z;
+    const p = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3();
+    meshes.forEach(ob => {
+      const ga = ob.geometry.attributes, pos = ga.position, nor = ga.normal; if (!pos || !nor) return;
+      nm.getNormalMatrix(ob.bindMatrix);
+      const used = new Uint8Array(pos.count); mainTriIndices(ob).forEach(i => used[i] = 1);
+      for (let i = 0; i < pos.count; i++){ if (!used[i]) continue;
+        p.fromBufferAttribute(pos, i).applyMatrix4(ob.bindMatrix); n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
+        const k = key(Math.floor(p.x/cell), Math.floor(p.y/cell), Math.floor(p.z/cell)); let a = m.get(k); if (!a) m.set(k, a = []); a.push(p.x, p.y, p.z, n.x, n.y, n.z); }
+    });
+    return {
+      nearest(x, y, z){
+        const cx = Math.floor(x/cell), cy = Math.floor(y/cell), cz = Math.floor(z/cell); let best = cell*cell, bi = null, ba = null;
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++){
+          const a = m.get(key(cx+dx, cy+dy, cz+dz)); if (!a) continue;
+          for (let i = 0; i < a.length; i += 6){ const ex = a[i]-x, ey = a[i+1]-y, ez = a[i+2]-z, d = ex*ex + ey*ey + ez*ez; if (d < best){ best = d; bi = i; ba = a; } }
+        }
+        return ba ? ba.slice(bi, bi + 6) : null;
+      }
+    };
+  }
+  // ---- fit one garment of a source VRM onto character c ----
+  function wdBuild(c, rig, src, g, coll){
+    const dv = src.vrm, hm = src.hm, SV = () => new THREE.Vector3();
+    const firstMesh = g.meshes[0];
+    // donor positions in the donor's bind frame
+    const dToBind = new THREE.Matrix4().multiplyMatrices(firstMesh.bindMatrix, new THREE.Matrix4().copy(firstMesh.matrixWorld).invert());
+    const dPos = o => SV().setFromMatrixPosition(o.matrixWorld).applyMatrix4(dToBind);
+    const dPosH = n => { const o = dv.humanoid.getRawBoneNode(n); return o ? dPos(o) : null; };
+    // facing and overall size (legs give the left-right direction, hips-to-neck the size)
+    const rot = new THREE.Quaternion(); let scale = 1;
+    const dl = dPosH('leftUpperLeg'), dr = dPosH('rightUpperLeg'), tl = rig.posH('leftUpperLeg'), tr = rig.posH('rightUpperLeg');
+    if (dl && dr && tl && tr){ const a = SV().subVectors(dl, dr).setY(0).normalize(), b = SV().subVectors(tl, tr).setY(0).normalize();
+      if (a.lengthSq() > 0 && b.lengthSq() > 0){ if (a.dot(b) < -.999) rot.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI); else rot.setFromUnitVectors(a, b); } }
+    const dh = dPosH('hips'), dn = dPosH('neck') || dPosH('head'), th = rig.posH('hips'), tn = rig.posH('neck') || rig.posH('head');
+    if (dh && dn && th && tn){ const s = th.distanceTo(tn) / Math.max(1e-6, dh.distanceTo(dn)); if (s > .3 && s < 3) scale = s; }
+    // per humanoid bone: where it is on both bodies, and how an offset from it is carried over (limb length vs girth)
+    const hCache = new Map();
+    function humanEntry(name){
+      if (hCache.has(name)) return hCache.get(name);
+      let e = null;
+      // the wearer may lack a bone (upperChest, toes…): use the nearest humanoid ancestor that both have
+      let dn0 = dv.humanoid.getRawBoneNode(name), nm = name;
+      for (let o = dn0; o; o = o.parent){ if (!hm.has(o)) continue; const n2 = hm.get(o), t = rig.human(n2) || rig.humanUp(n2); if (t){ dn0 = o; nm = n2; e = {bone:t, tp:rig.tRest.get(t).pos, dp:dPos(o)}; break; } }
+      if (!e){ const t = rig.humanUp('hips'); const dh2 = dv.humanoid.getRawBoneNode('hips'); if (!t) throw new Error('このキャラの骨格を読み取れないよ'); e = {bone:t, tp:rig.tRest.get(t).pos, dp:dh2 ? dPos(dh2) : SV()}; nm = 'hips'; }
+      // linear part
+      const ch = WD_AXIS[nm]; let q = null, axT = null, k = scale;
+      if (ch){ const dc = dPosH(ch), tc = rig.posH(ch), tp0 = rig.posH(nm), dp0 = dPosH(nm);
+        if (dc && tc && tp0 && dp0){ const aD = SV().subVectors(dc, dp0).applyQuaternion(rot), aT = SV().subVectors(tc, tp0), lD = aD.length(), lT = aT.length();
+          if (lD > 1e-4 && lT > 1e-4){ axT = aT.clone().divideScalar(lT); q = new THREE.Quaternion().setFromUnitVectors(aD.divideScalar(lD), axT); k = Math.max(scale*.5, Math.min(scale*2, lT/lD)); } } }
+      e.lin = (o, out) => { out.copy(o).applyQuaternion(rot); if (q){ out.applyQuaternion(q); const along = out.dot(axT); out.multiplyScalar(scale).addScaledVector(axT, along*(k - scale)); } else out.multiplyScalar(scale); return out; };
+      e.dir = (o, out) => { out.copy(o).applyQuaternion(rot); if (q) out.applyQuaternion(q); return out; };
+      e.name = nm;
+      hCache.set(name, e); return e;
+    }
+    // swinging bones of the garment are copied onto the wearer
+    const clones = new Map(), bones = [], newBones = [], boneIdx = new Map();
+    const restOf = b => rig.tRest.has(b) ? rig.tRest.get(b).world : b.userData.wdRest;
+    function cloneBone(db, h){
+      if (clones.has(db)) return clones.get(db);
+      const parentT = (db.parent && !hm.has(db.parent) && wdHumanOf(hm, db.parent)) ? cloneBone(db.parent, h) : h.bone;
+      const r = SV(); h.lin(SV().subVectors(dPos(db), h.dp), r).add(h.tp);
+      const pw = restOf(parentT);
+      const nb = new THREE.Bone(); nb.name = 'wd_' + db.name;
+      nb.position.copy(r).applyMatrix4(new THREE.Matrix4().copy(pw).invert());
+      nb.userData.wdRest = new THREE.Matrix4().copy(pw).multiply(new THREE.Matrix4().makeTranslation(nb.position.x, nb.position.y, nb.position.z));
+      nb.userData.wdPos = r;
+      parentT.add(nb); nb.updateMatrix(); newBones.push(nb); clones.set(db, nb);
+      db.children.forEach(ch => { if (!ch.isMesh && !hm.has(ch)) cloneBone(ch, h); });
+      return nb;
+    }
+    const useBone = b => { if (!boneIdx.has(b)){ boneIdx.set(b, bones.length); bones.push(b); } return boneIdx.get(b); };
+    const mapCache = new Map();
+    function mapBone(db){
+      if (mapCache.has(db)) return mapCache.get(db);
+      const h0 = wdHumanOf(hm, db); let r;
+      if (!h0){ const h = humanEntry('hips'); r = {k:useBone(h.bone), tp:h.tp, dp:h.dp, h}; }
+      else if (h0.self){ const h = humanEntry(h0.name); r = {k:useBone(h.bone), tp:h.tp, dp:h.dp, h}; }
+      else {
+        const h = humanEntry(h0.name), dp = dPos(db), want = SV(); h.lin(SV().subVectors(dp, h.dp), want).add(h.tp);
+        const same = rig.tByName.get(db.name);
+        if (same && rig.tRest.get(same).pos.distanceTo(want) < .04*Math.max(1, scale)) r = {k:useBone(same), tp:rig.tRest.get(same).pos, dp, h};
+        else { const nb = cloneBone(db, h); r = {k:useBone(nb), tp:nb.userData.wdPos, dp, h}; }
+      }
+      mapCache.set(db, r); return r;
+    }
+    const tBindInvN = new THREE.Matrix3().getNormalMatrix(rig.bindInv);
+    const out = [];
+    for (const dMesh of g.meshes){
+      const g0 = dMesh.geometry, ga = g0.attributes, pos = ga.position, nor = ga.normal, si = ga.skinIndex, sw = ga.skinWeight;
+      if (!pos || !si || !sw) continue;
+      const n = pos.count, P = new Float32Array(n*3), N = new Float32Array(n*3), SI = new Uint16Array(n*4), SW = new Float32Array(n*4);
+      const map = dMesh.skeleton.bones.map(mapBone);
+      const dBind = dMesh.bindMatrix, dBindN = new THREE.Matrix3().getNormalMatrix(dBind);
+      const w = SV(), acc = SV(), off = SV(), tmp = SV(), nn = SV();
+      for (let i = 0; i < n; i++){
+        w.fromBufferAttribute(pos, i).applyMatrix4(dBind); acc.set(0, 0, 0);
+        let ws = 0, domW = -1, dom = null;
+        for (let j = 0; j < 4; j++){
+          const wt = attrComp(sw, i, j); if (wt <= 0) continue;
+          const mp = map[attrComp(si, i, j)] || map[0];
+          mp.h.lin(off.subVectors(w, mp.dp), tmp).add(mp.tp);
+          acc.addScaledVector(tmp, wt); ws += wt; SI[i*4+j] = mp.k; SW[i*4+j] = wt;
+          if (wt > domW){ domW = wt; dom = mp; }
+        }
+        if (ws > 0){ acc.multiplyScalar(1/ws); for (let j = 0; j < 4; j++) SW[i*4+j] /= ws; }
+        P[i*3] = acc.x; P[i*3+1] = acc.y; P[i*3+2] = acc.z;
+        if (nor && dom){ dom.h.dir(nn.fromBufferAttribute(nor, i).applyMatrix3(dBindN), tmp).normalize(); N[i*3] = tmp.x; N[i*3+1] = tmp.y; N[i*3+2] = tmp.z; }
+      }
+      // push out where the wearer (or a lower layer) would show through
+      if (coll){
+        const MARGIN = .004*Math.max(.6, scale), vk = new Int32Array(n), ids = new Map();
+        for (let i = 0; i < n; i++){ const k = Math.round(P[i*3]*1000) + ',' + Math.round(P[i*3+1]*1000) + ',' + Math.round(P[i*3+2]*1000); if (!ids.has(k)) ids.set(k, ids.size); vk[i] = ids.get(k); }
+        const nv = ids.size, amt = new Float32Array(nv), dir = new Float32Array(nv*3), rep = new Int32Array(nv).fill(-1);
+        for (let i = 0; i < n; i++) if (rep[vk[i]] < 0) rep[vk[i]] = i;
+        for (let v = 0; v < nv; v++){
+          const i = rep[v], x = P[i*3], y = P[i*3+1], z = P[i*3+2], q = coll.nearest(x, y, z); if (!q) continue;
+          const d = (x - q[0])*q[3] + (y - q[1])*q[4] + (z - q[2])*q[5];
+          if (d < MARGIN){ amt[v] = Math.min(.06, MARGIN - d); dir[v*3] = q[3]; dir[v*3+1] = q[4]; dir[v*3+2] = q[5]; }
+        }
+        // spread the pushes a little so the cloth bulges smoothly instead of in spikes
+        const adj = Array.from({length:nv}, () => []), idx = g0.index;
+        const tri = idx ? idx.array : null, tc = idx ? idx.count : n;
+        for (let t = 0; t + 2 < tc; t += 3){ const a = vk[tri ? tri[t] : t], b = vk[tri ? tri[t+1] : t+1], cc = vk[tri ? tri[t+2] : t+2]; adj[a].push(b, cc); adj[b].push(a, cc); adj[cc].push(a, b); }
+        for (let it = 0; it < 3; it++){
+          const na = amt.slice(), nd = dir.slice();
+          for (let v = 0; v < nv; v++){ let best = 0, bv = -1; for (const u of adj[v]) if (amt[u] > best){ best = amt[u]; bv = u; }
+            if (bv >= 0 && best*.6 > na[v]){ na[v] = best*.6; if (!amt[v]){ nd[v*3] = dir[bv*3]; nd[v*3+1] = dir[bv*3+1]; nd[v*3+2] = dir[bv*3+2]; } } }
+          amt.set(na); dir.set(nd);
+        }
+        for (let i = 0; i < n; i++){ const v = vk[i], a = amt[v]; if (a > 0){ P[i*3] += dir[v*3]*a; P[i*3+1] += dir[v*3+1]*a; P[i*3+2] += dir[v*3+2]*a; } }
+      }
+      // into the wearer's mesh space
+      const geo = new THREE.BufferGeometry(), lp = SV();
+      for (let i = 0; i < n; i++){ lp.set(P[i*3], P[i*3+1], P[i*3+2]).applyMatrix4(rig.bindInv); P[i*3] = lp.x; P[i*3+1] = lp.y; P[i*3+2] = lp.z;
+        lp.set(N[i*3], N[i*3+1], N[i*3+2]).applyMatrix3(tBindInvN).normalize(); N[i*3] = lp.x; N[i*3+1] = lp.y; N[i*3+2] = lp.z; }
+      for (const name in ga) if (!/^(position|normal|skinIndex|skinWeight)$/.test(name)) geo.setAttribute(name, ga[name].clone());
+      geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+      if (nor) geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4));
+      geo.setAttribute('skinWeight', new THREE.BufferAttribute(SW, 4));
+      if (g0.index) geo.setIndex(g0.index.clone());
+      g0.groups.forEach(gr => geo.addGroup(gr.start, gr.count, gr.materialIndex));
+      geo.computeBoundingSphere();
+      const mesh = new THREE.SkinnedMesh(geo, dMesh.material);
+      mesh.name = 'WD_' + g.key; mesh.userData.wardrobe = true; mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = dMesh.receiveShadow;
+      mesh.renderOrder = dMesh.renderOrder; mesh.layers.mask = rig.ref.layers.mask;
+      out.push(mesh);
+    }
+    // bind everything to the final bone list
+    const skel = new THREE.Skeleton(bones.slice(), bones.map(b => rig.tRest.has(b) ? rig.tRest.get(b).inv.clone() : new THREE.Matrix4().copy(b.userData.wdRest).invert()));
+    out.forEach(mesh => { rig.ref.parent.add(mesh); mesh.position.copy(rig.ref.position); mesh.quaternion.copy(rig.ref.quaternion); mesh.scale.copy(rig.ref.scale);
+      mesh.bindMode = rig.ref.bindMode; mesh.bind(skel, rig.ref.bindMatrix); });
+    // swing: copy the spring bones that drive the cloned bones
+    const joints = [], sbm = c.vrm.springBoneManager, dsbm = dv.springBoneManager;
+    if (sbm && dsbm && clones.size){
+      const groups = sbm.colliderGroups;
+      dsbm.joints.forEach(j => { const nb = clones.get(j.bone); if (!nb) return;
+        const s = j.settings, jt = new THREE_VRM.VRMSpringBoneJoint(nb, j.child ? (clones.get(j.child) || null) : null,
+          {hitRadius:s.hitRadius*scale, stiffness:s.stiffness, gravityPower:s.gravityPower, gravityDir:s.gravityDir.clone().applyQuaternion(rot), dragForce:s.dragForce}, groups);
+        joints.push(jt); });
+      newBones.forEach(b => b.updateMatrix());
+      c.vrm.scene.updateMatrixWorld(true);
+      joints.forEach(jt => { sbm.addJoint(jt); });
+      joints.forEach(jt => { try { jt.setInitState(); } catch(e){} });
+    }
+    return {meshes:out, bones:newBones, joints};
+  }
+  // ---- alpha of a material's texture (VRoid clothes often keep see-through parts of a template) ----
+  const wdAlphaCache = new WeakMap();
+  function wdAlphaOf(m){
+    if (!m) return null;
+    const cut = m.alphaTest > 0 ? m.alphaTest : (m.transparent ? .5 : 0); if (!cut) return null;
+    const tex = matMap(m); if (!tex || !tex.image) return null;
+    if (!wdAlphaCache.has(tex)){
+      let r = null;
+      try { let [w, h] = imgSize(tex.image); const k = Math.min(1, 512/Math.max(w, h, 1)); w = Math.max(1, Math.round(w*k)); h = Math.max(1, Math.round(h*k));
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d', {willReadFrequently:true}); g.drawImage(tex.image, 0, 0, w, h);
+        const d = g.getImageData(0, 0, w, h).data, a = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) a[i] = d[i*4+3];
+        r = {w, h, a, flip: !!tex.flipY}; } catch(e){ r = null; }
+      wdAlphaCache.set(tex, r);
+    }
+    const r = wdAlphaCache.get(tex); if (!r) return null;
+    return {cut: cut*255, at(u, v){ u -= Math.floor(u); v -= Math.floor(v); if (r.flip) v = 1 - v;
+      return r.a[Math.min(r.h - 1, Math.floor(v*r.h))*r.w + Math.min(r.w - 1, Math.floor(u*r.w))]; }};
+  }
+  // ---- the wearer's skin that is covered by borrowed clothes is hidden, so it can't show through ----
+  function wdCull(c, s){
+    const garments = s.meshes; if (!garments.length) return;
+    const cell = .04, grid = new Map(), key = (x, y, z) => x + ',' + y + ',' + z;
+    const T = [];   // triangles: 9 coords + averaged normal
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), cc = new THREE.Vector3(), na = new THREE.Vector3(), nb = new THREE.Vector3(), nc = new THREE.Vector3();
+    garments.forEach(ob => {
+      const pos = ob.geometry.attributes.position, nor = ob.geometry.attributes.normal; if (!nor) return;
+      const M = ob.bindMatrix, NM = new THREE.Matrix3().getNormalMatrix(M), tri = mainTriIndices(ob);
+      const al = wdAlphaOf(wdMain(ob)), uv = ob.geometry.attributes.uv;
+      for (let i = 0; i < tri.length; i += 3){
+        if (al && uv){   // see-through cloth does not hide the skin
+          const u0 = uv.getX(tri[i]), v0 = uv.getY(tri[i]), u1 = uv.getX(tri[i+1]), v1 = uv.getY(tri[i+1]), u2 = uv.getX(tri[i+2]), v2 = uv.getY(tri[i+2]);
+          if (al.at(u0, v0) < al.cut || al.at(u1, v1) < al.cut || al.at(u2, v2) < al.cut || al.at((u0+u1+u2)/3, (v0+v1+v2)/3) < al.cut) continue; }
+        a.fromBufferAttribute(pos, tri[i]).applyMatrix4(M); b.fromBufferAttribute(pos, tri[i+1]).applyMatrix4(M); cc.fromBufferAttribute(pos, tri[i+2]).applyMatrix4(M);
+        na.fromBufferAttribute(nor, tri[i]).add(nb.fromBufferAttribute(nor, tri[i+1])).add(nc.fromBufferAttribute(nor, tri[i+2])).applyMatrix3(NM).normalize();
+        const t = T.length; T.push([a.x, a.y, a.z, b.x, b.y, b.z, cc.x, cc.y, cc.z, na.x, na.y, na.z]);
+        const x0 = Math.floor(Math.min(a.x, b.x, cc.x)/cell), x1 = Math.floor(Math.max(a.x, b.x, cc.x)/cell);
+        const y0 = Math.floor(Math.min(a.y, b.y, cc.y)/cell), y1 = Math.floor(Math.max(a.y, b.y, cc.y)/cell);
+        const z0 = Math.floor(Math.min(a.z, b.z, cc.z)/cell), z1 = Math.floor(Math.max(a.z, b.z, cc.z)/cell);
+        if ((x1-x0+1)*(y1-y0+1)*(z1-z0+1) > 64) continue;
+        for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++){ const k = key(x, y, z); let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(t); }
+      }
+    });
+    // segment p + n*t, t in [T0, T1] against a triangle (two-sided)
+    const T0 = -.03, T1 = .06;
+    function hits(px, py, pz, nx, ny, nz){
+      const seen = new Set();
+      for (let t = T0; t <= T1 + 1e-6; t += cell*.5){
+        const l = grid.get(key(Math.floor((px + nx*t)/cell), Math.floor((py + ny*t)/cell), Math.floor((pz + nz*t)/cell))); if (!l) continue;
+        for (const ti of l){ if (seen.has(ti)) continue; seen.add(ti); const q = T[ti];
+          if (q[9]*nx + q[10]*ny + q[11]*nz < .2) continue;   // the cloth must face the same way as the skin
+          const e1x = q[3]-q[0], e1y = q[4]-q[1], e1z = q[5]-q[2], e2x = q[6]-q[0], e2y = q[7]-q[1], e2z = q[8]-q[2];
+          const hx = ny*e2z - nz*e2y, hy = nz*e2x - nx*e2z, hz = nx*e2y - ny*e2x, det = e1x*hx + e1y*hy + e1z*hz; if (Math.abs(det) < 1e-10) continue;
+          const f = 1/det, sx = px-q[0], sy = py-q[1], sz = pz-q[2], u = f*(sx*hx + sy*hy + sz*hz); if (u < 0 || u > 1) continue;
+          const qx = sy*e1z - sz*e1y, qy = sz*e1x - sx*e1z, qz = sx*e1y - sy*e1x, v = f*(nx*qx + ny*qy + nz*qz); if (v < 0 || u + v > 1) continue;
+          const tt = f*(e2x*qx + e2y*qy + e2z*qz); if (tt >= T0 && tt <= T1) return true; }
+      }
+      return false;
+    }
+    const p = new THREE.Vector3(), n = new THREE.Vector3();
+    c.vrm.scene.traverse(ob => {
+      if (!ob.isSkinnedMesh || ob.userData.wardrobe || !ob.visible || !isBodySkinMat(wdMain(ob))) return;
+      const g = ob.geometry, idx = g.index, pos = g.attributes.position, nor = g.attributes.normal; if (!idx || !nor) return;
+      if (!g.groups.length || g.groups.some(gr => gr.start !== 0 || gr.count !== idx.count)) return;   // only simple layouts
+      const M = ob.bindMatrix, NM = new THREE.Matrix3().getNormalMatrix(M), cov = new Uint8Array(pos.count), done = new Uint8Array(pos.count);
+      const keep = [];
+      for (let i = 0; i + 2 < idx.count; i += 3){
+        let all = true;
+        for (let j = 0; j < 3; j++){ const v = idx.getX(i+j);
+          if (!done[v]){ done[v] = 1; p.fromBufferAttribute(pos, v).applyMatrix4(M); n.fromBufferAttribute(nor, v).applyMatrix3(NM).normalize(); cov[v] = hits(p.x, p.y, p.z, n.x, n.y, n.z) ? 1 : 0; }
+          if (!cov[idx.getX(i+j)]) all = false; }
+        if (!all) keep.push(idx.getX(i), idx.getX(i+1), idx.getX(i+2));
+      }
+      if (keep.length === idx.count) return;
+      s.culled.push({g, index:idx, groups:g.groups.map(gr => Object.assign({}, gr))});
+      g.setIndex(pos.count > 65535 ? new THREE.Uint32BufferAttribute(keep, 1) : new THREE.Uint16BufferAttribute(keep, 1));
+      g.clearGroups(); s.culled[s.culled.length-1].groups.forEach(gr => g.addGroup(0, keep.length, gr.materialIndex));
+    });
+  }
+  // ---- take every borrowed garment off and put the character's own clothes back ----
+  function wdClear(c){
+    const s = c.wd; if (!s) return;
+    const sbm = c.vrm.springBoneManager;
+    s.joints.forEach(j => { try { sbm && sbm.deleteJoint(j); } catch(e){} });
+    s.meshes.forEach(m => { if (m.parent) m.parent.remove(m); m.geometry.dispose(); });
+    s.bones.forEach(b => { if (b.parent) b.parent.remove(b); });
+    s.hidden.forEach((vis, m) => { m.visible = vis; });
+    (s.culled || []).forEach(r => { r.g.setIndex(r.index); r.g.clearGroups(); r.groups.forEach(gr => r.g.addGroup(gr.start, gr.count, gr.materialIndex)); });
+    c.wd = null;
+  }
+  async function wdApplyNow(c){
+    if (!c || !c.vrm) return;
+    const vrm = c.vrm;
+    wdClear(c);
+    const wear = wdWearList(c), off = new Set(wdOffList(c));
+    const all = wdList(), items = wear.map(id => all.find(x => x.id === id)).filter(Boolean).sort((a, b) => (a.rank ?? wdCat(a.cat).rank) - (b.rank ?? wdCat(b.cat).rank));
+    if (!items.length && !off.size && !c.wdPatched) return;
+    const s = c.wd = {meshes:[], bones:[], joints:[], hidden:new Map(), srcs:new Set(), culled:[]};
+    // own clothes: take off what the borrowed ones replace, and what was taken off by hand
+    const hideCats = new Set(); items.forEach(it => wdCat(it.cat).hides.forEach(x => hideCats.add(x)));
+    const own = wdGarments(vrm);
+    own.forEach(g => { if (hideCats.has(g.cat) || off.has(g.key)) g.meshes.forEach(m => { if (!s.hidden.has(m)) s.hidden.set(m, m.visible); m.visible = false; }); });
+    // body under the clothes that were taken off
+    if (outfitNow(c) !== 'none'){
+      if (s.hidden.size){ try { await ensureBodyPatch(c); c.wdPatched = true; } catch(e){ console.warn('body patch', e); } }
+      else if (c.wdPatched){ removeBodyPatch(c); unsolidifySkin(c); c.clothesOff = false; c.wdPatched = false; }
+    }
+    if (c.vrm !== vrm || c.wd !== s) return;
+    if (!items.length){ c._fit = null; return; }
+    const rig = wdTargetRig(c);
+    const skin = [];
+    vrm.scene.traverse(ob => { if (ob.isSkinnedMesh && ob.visible && !ob.userData.wardrobe && isSkinMat(wdMain(ob))) skin.push(ob); });
+    let failed = 0;
+    for (const it of items){
+      let src; try { src = await wdSource(it.src); } catch(e){ console.warn('wardrobe source', e); failed++; continue; }
+      if (c.vrm !== vrm || c.wd !== s) return;
+      const g = src.garments.find(x => x.key === it.key); if (!g){ failed++; continue; }
+      const rank = it.rank ?? wdCat(it.cat).rank;
+      const under = own.filter(o => o.rank <= rank && !o.meshes.some(m => s.hidden.has(m))).flatMap(o => o.meshes).filter(m => m.visible);
+      try {
+        const r = wdBuild(c, rig, src, g, wdCollider(skin.concat(under, s.meshes)));
+        s.meshes.push(...r.meshes); s.bones.push(...r.bones); s.joints.push(...r.joints); s.srcs.add(it.src);
+      } catch(e){ console.warn('wardrobe fit', e); failed++; }
+      await new Promise(r => setTimeout(r, 0));
+    }
+    try { wdCull(c, s); } catch(e){ console.warn('wardrobe cull', e); }
+    c._fit = null;
+    if (failed) toast('着られなかった服があったよ');
+  }
+  function wdApply(c){ if (!c) return Promise.resolve(); c.wdQueue = (c.wdQueue || Promise.resolve()).then(() => wdApplyNow(c)).catch(e => console.warn('wardrobe', e)); return c.wdQueue; }
+  async function wdWear(c, id, on){
+    const it = wdList().find(x => x.id === id); if (!it) return;
+    let w = wdWearList(c).filter(x => x !== id);
+    if (on){ const all = wdList(); w = w.filter(x => { const o = all.find(y => y.id === x); return o && !wdConflict(o.cat, it.cat); }); w.push(id); }
+    store.set('wdWear:' + c.key, w);
+    await wdBusy(on ? 'おきがえ中…' : '脱いでいます…', () => wdApply(c));
+    if (on){ openCloset(3); c.happyUntil = clock.elapsedTime + 3; if (c.hop === 0) c.hopV = 2.0; say(Math.random() < .5 ? 'じゃーん！どうかな？' : 'これ、借りちゃった♪', 2200, c); }
+  }
+  async function wdToggleOwn(c, key){
+    const off = wdOffList(c), on = off.includes(key);
+    store.set('wdOff:' + c.key, on ? off.filter(x => x !== key) : off.concat([key]));
+    await wdBusy(on ? 'おきがえ中…' : '脱いでいます…', () => wdApply(c));
+  }
+  let wdBusyNow = false, wdDrawer = 'all';
+  async function wdBusy(msg, fn){
+    if (wdBusyNow) return; wdBusyNow = true; renderTansu();
+    const sEl = document.createElement('div'); sEl.className = 'status'; sEl.textContent = msg; document.body.appendChild(sEl);
+    try { await fn(); } catch(e){ console.error(e); toast(e && e.message === 'nocloth' ? 'しまえる服が見つからなかったよ' : (e && e.message) || 'うまくいかなかったよ'); }
+    finally { sEl.remove(); wdBusyNow = false; renderTansu(); }
+  }
+  // ---- UI: the tansu section of the closet ----
+  function renderTansu(){
+    const box = $('tansu'), c = closetFor; if (!box || !c) return;
+    box.innerHTML = '';
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const btn = (text, cls, fn) => { const b = el('button', cls, text); b.type = 'button'; b.disabled = wdBusyNow || swapping; b.onclick = fn; return b; };
+    const top = el('div', 'row'); top.style.marginTop = '4px';
+    top.append(
+      btn('＋ ' + c.name + 'の服をしまう', 'primary small', () => wdBusy('タンスにしまっています…', async () => {
+        const added = await wdStoreChar(c);
+        toast(added.length ? added.length + '着しまったよ（' + [...new Set(added.map(x => wdCat(x.cat).name))].join('・') + '）' : 'もうタンスに入っているよ'); })),
+      btn('VRMから取り込む', 'small', () => { const f = $('tansuFile'); f.value = ''; f.click(); }));
+    box.appendChild(top);
+    // own clothes
+    const own = c.vrm ? wdGarments(c.vrm) : [];
+    if (own.length){
+      box.appendChild(el('div', 'tnSub', 'いま着ている自分の服'));
+      const off = wdOffList(c), hiddenBy = new Set(); wdWearList(c).forEach(id => { const it = wdList().find(x => x.id === id); if (it) wdCat(it.cat).hides.forEach(x => hiddenBy.add(x)); });
+      const counts = {};
+      own.forEach(g => {
+        counts[g.cat] = (counts[g.cat] || 0) + 1;
+        const r = el('div', 'clRow'), t = el('div', 't', wdCat(g.cat).icon + ' ' + wdCat(g.cat).name + (own.filter(x => x.cat === g.cat).length > 1 ? ' ' + counts[g.cat] : ''));
+        const isOff = off.includes(g.key);
+        if (outfitNow(c) === 'none') t.appendChild(el('small', '', '「衣装を外す」中'));
+        else if (!isOff && hiddenBy.has(g.cat)) t.appendChild(el('small', '', '借りた服と入れ替え中'));
+        r.append(t, btn(isOff ? '着る' : '脱ぐ', isOff ? 'primary' : '', () => wdToggleOwn(c, g.key)));
+        box.appendChild(r);
+      });
+    }
+    // drawers
+    const list = wdList();
+    box.appendChild(el('div', 'tnSub', 'タンスの中' + (list.length ? '（' + list.length + '着）' : '')));
+    if (!list.length){ box.appendChild(el('div', 'tnNote', 'まだ空っぽ。キャラの服をしまうと、ほかのキャラも着られるようになるよ。')); return; }
+    const chips = el('div', 'tnChips');
+    const mk = (id, label) => { const b = btn(label, 'small' + (wdDrawer === id ? ' primary' : ''), () => { wdDrawer = id; renderTansu(); }); b.disabled = false; b.setAttribute('aria-pressed', String(wdDrawer === id)); chips.appendChild(b); };
+    if (!list.some(x => x.cat === wdDrawer)) wdDrawer = 'all';
+    mk('all', 'ぜんぶ');
+    WD_CATS.forEach(k => { const n = list.filter(x => x.cat === k.id).length; if (n) mk(k.id, k.icon + ' ' + k.name + ' ' + n); });
+    box.appendChild(chips);
+    const wear = wdWearList(c);
+    WD_CATS.forEach(k => {
+      if (wdDrawer !== 'all' && wdDrawer !== k.id) return;
+      list.filter(x => x.cat === k.id).forEach(it => {
+        const r = el('div', 'clRow'), t = el('div', 't', (wear.includes(it.id) ? '✨ ' : '') + k.icon + ' ' + wdLabel(it));
+        const sel = document.createElement('select'); sel.className = 'tnCat'; sel.setAttribute('aria-label', 'しまう引き出し');
+        WD_CATS.forEach(x => { const o = document.createElement('option'); o.value = x.id; o.textContent = x.name; if (x.id === it.cat) o.selected = true; sel.appendChild(o); });
+        sel.disabled = wdBusyNow;
+        sel.onchange = async () => { const l2 = wdList(), o = l2.find(x => x.id === it.id); if (!o) return; o.cat = sel.value; o.rank = wdCat(sel.value).rank; store.set('wardrobe', l2);
+          const users = chars.filter(ch => wdWearList(ch).includes(it.id)); for (const ch of users) await wdApply(ch); renderTansu(); };
+        const sm = el('small'); sm.append('引き出し：', sel); t.appendChild(sm);
+        const on = wear.includes(it.id);
+        r.append(t, btn(on ? '脱ぐ' : '着る', on ? '' : 'primary', () => wdWear(c, it.id, !on)));
+        const del = btn('✕', '', async () => { if (!del.dataset.armed){ del.dataset.armed = '1'; del.textContent = '消す？'; setTimeout(() => { delete del.dataset.armed; del.textContent = '✕'; }, 3000); return; }
+          await wdBusy('タンスから出しています…', () => wdRemoveItem(it.id)); });
+        del.setAttribute('aria-label', wdLabel(it) + 'をタンスから消す'); r.appendChild(del);
+        box.appendChild(r);
+      });
+    });
+    box.appendChild(el('div', 'tnNote', '引き出しは服の名前と、体のどこについて動くかで自動で決めています。ちがっていたら「引き出し」で直してね。VRoidの靴下やタイツは肌に描かれていることが多く、その場合は「肌テクスチャ」で移せます。'));
+  }
+  $('tansuFile').onchange = () => {
+    const f = $('tansuFile').files[0]; if (!f) return;
+    if (f.size > 60*1024*1024){ toast('ファイルが大きすぎるみたい…'); return; }
+    wdBusy('服を取り出しています…', async () => {
+      const name = f.name.replace(/\.(vrm|glb)$/i, '').slice(0, 14) || 'VRM';
+      let added; try { added = await wdStore(await f.arrayBuffer(), name); } catch(e){ if (e && e.message === 'notvrm') throw new Error('これはVRMファイルじゃないみたい'); throw e; }
+      toast(added.length ? added.length + '着しまったよ（' + [...new Set(added.map(x => wdCat(x.cat).name))].join('・') + '）' : 'もうタンスに入っているよ');
+    });
+  };
   $('closetSkinImport').onclick = () => { $('closetSkinFile').value = ''; $('closetSkinFile').click(); };
   $('closetSkinFile').onchange = async () => {
     const c = closetFor, f = $('closetSkinFile').files[0]; if (!c || !f) return;
