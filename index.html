@@ -2380,7 +2380,7 @@ body.zen .poseMoveBar{display:none !important}
     const props = (c.props || []).map(r => ({r, parent: r.obj.parent})); props.forEach(({r}) => r.obj.parent && r.obj.parent.remove(r.obj));
     const old = c.vrm; c.group.remove(old.scene); try { THREE_VRM.VRMUtils.deepDispose(old.scene); } catch(e){}
     c.group.add(v.scene); if (v.lookAt) v.lookAt.target = camera;
-    c.vrm = v; c.nodes = nodes; c.tongueMeshes = findTongues(v); c.wd = null; c.wdPatched = false; c._fit = null; c.hipsRestY = nodes.hips.position.y;
+    c.vrm = v; c.nodes = nodes; c.tongueMeshes = findTongues(v); c.wd = null; c.wdPatched = false; c._fit = null; c._mirrorMouthFit = null; c.lipsOffset = null; c.hipsRestY = nodes.hips.position.y;
     c.origTex = new Map(); c.texCache = new Map(); c.garmentVisibility = new Map(); c.skinTexs = []; c.skinTexByMat = new Map(); c.clothesOff = false; c.solidCache = new Map();
     try { analyzeClosetVRM(c); } catch(e) { console.warn('VRM analysis', e); }
     props.forEach(({r}) => { try { (r.target === 'world' ? c.group : (propTarget(c, r.target) || c.group)).add(r.obj); } catch(e){} });
@@ -6916,7 +6916,83 @@ body.zen .poseMoveBar{display:none !important}
       v.fromBufferAttribute(o.geometry.attributes.position, i); o.boneTransform(i, v); v.applyMatrix4(o.matrixWorld); head.worldToLocal(v);
       if (Math.abs(v.x) > 0.012 || v.y < -0.01 || v.y > 0.02) continue;
       if (!mouth || v.z*f > mouth.z*f) mouth = v.clone(); }
-    return c._fit = {legs, mouth: mouth || new THREE.Vector3(0, 0.01, 0.09*f)};
+    return c._fit = {legs, heads, mouth: mouth || new THREE.Vector3(0, 0.01, 0.09*f), faceSign:f};
+  }
+  // Per-avatar transparent-mirror calibration. Probe the actual VRM aa/oh
+  // expression morphs, measure the vertices they move around the lips, then
+  // use that measured mouth center/width/opening to fit the shared mirror tip.
+  // The probe is synchronous and restores every expression weight afterward.
+  const MIRROR_MOUTH_AUTO = {targetFill:0.82, minScaleX:0.68, maxScaleX:1.28, minScaleY:0.62, maxScaleY:1.18};
+  const _mmaV = new THREE.Vector3(), _mmaBase = new THREE.Vector3(), _mmaMorph = new THREE.Vector3();
+  function sampleMirrorHeadVertex(o, i, head, out){
+    const g = o.geometry, a = g.attributes.position, morphs = g.morphAttributes.position || [], inf = o.morphTargetInfluences || [];
+    out.fromBufferAttribute(a, i); _mmaBase.copy(out);
+    for (let j=0; j<morphs.length; j++){
+      const w = Number(inf[j]) || 0; if (Math.abs(w) < 1e-7) continue;
+      _mmaMorph.fromBufferAttribute(morphs[j], i);
+      if (g.morphTargetsRelative) out.addScaledVector(_mmaMorph, w);
+      else out.addScaledVector(_mmaMorph.sub(_mmaBase), w);
+    }
+    if (o.isSkinnedMesh && typeof o.boneTransform === 'function') o.boneTransform(i, out);
+    o.localToWorld(out); head.worldToLocal(out); return out;
+  }
+  function measureMirrorExpression(c, F, head, basePoints, expressionName){
+    const em = c.vrm.expressionManager;
+    em.setValue(expressionName, 1); em.update(); c.vrm.scene.updateMatrixWorld(true);
+    let minX=Infinity, maxX=-Infinity, minY=Infinity, maxY=-Infinity, sumX=0, sumY=0, sumZ=0, count=0;
+    for (const item of F.heads){
+      const o=item.o; if (!o.morphTargetInfluences || !(o.geometry.morphAttributes.position || []).length) continue;
+      for (const i of item.idx){
+        const key=o.uuid+':'+i, b=basePoints.get(key); if (!b) continue;
+        _mmaV.copy(sampleMirrorHeadVertex(o,i,head,_mmaV));
+        const dx=_mmaV.x-b.x, dy=_mmaV.y-b.y, dz=_mmaV.z-b.z;
+        if (dx*dx+dy*dy+dz*dz < 0.0000000225) continue; // ignore changes below 0.15 mm
+        if (Math.abs(b.y-F.mouth.y)>0.065 || Math.abs(b.x)>0.10 || b.z*F.faceSign < F.mouth.z*F.faceSign-0.055) continue;
+        minX=Math.min(minX,b.x); maxX=Math.max(maxX,b.x);
+        minY=Math.min(minY,_mmaV.y); maxY=Math.max(maxY,_mmaV.y);
+        sumX+=b.x; sumY+=b.y; sumZ+=b.z; count++;
+      }
+    }
+    if (count < 4) return null;
+    return {width:maxX-minX, height:maxY-minY, center:new THREE.Vector3(sumX/count,sumY/count,sumZ/count), count};
+  }
+  function calibrateMirrorMouth(c){
+    if (c._mirrorMouthFit) return c._mirrorMouthFit;
+    const F=fitCache(c), head=c.vrm.humanoid.getNormalizedBoneNode('head'), em=c.vrm.expressionManager;
+    const fallback={width:0.045,height:0.030,center:F.mouth.clone(),quality:'estimated'};
+    if (!em || !head || !F.heads || !F.heads.length){ c.lipsOffset=[F.mouth.y,Math.abs(F.mouth.z)]; c._mirrorMouthFit=fallback; return fallback; }
+    const names=['aa','oh','ou','ih','ee','happy','sad'];
+    const saved={}; names.forEach(n=>{ const v=em.getValue(n); if(v!=null) saved[n]=v; });
+    try {
+      names.forEach(n=>em.setValue(n,0)); em.update(); c.vrm.scene.updateMatrixWorld(true);
+      const basePoints=new Map();
+      for (const item of F.heads){ const o=item.o; if (!o.morphTargetInfluences) continue;
+        for (const i of item.idx){
+          const q=sampleMirrorHeadVertex(o,i,head,new THREE.Vector3());
+          if (Math.abs(q.y-F.mouth.y)<=0.065 && Math.abs(q.x)<=0.10 && q.z*F.faceSign>=F.mouth.z*F.faceSign-0.055)
+            basePoints.set(o.uuid+':'+i,q.clone());
+        }
+      }
+      const aa=em.getExpression('aa') ? measureMirrorExpression(c,F,head,basePoints,'aa') : null;
+      names.forEach(n=>em.setValue(n,0)); em.update(); c.vrm.scene.updateMatrixWorld(true);
+      const oh=em.getExpression('oh') ? measureMirrorExpression(c,F,head,basePoints,'oh') : null;
+      const candidates=[aa,oh].filter(x=>x && x.width>0.008 && x.height>0.0015);
+      if (candidates.length){
+        const width=Math.max(...candidates.map(x=>x.width));
+        const height=Math.max(...candidates.map(x=>x.height));
+        const center=candidates.reduce((a,x)=>a.add(x.center),new THREE.Vector3()).multiplyScalar(1/candidates.length);
+        const result={width:THREE.MathUtils.clamp(width,0.018,0.085),height:THREE.MathUtils.clamp(height,0.006,0.055),center,quality:'measured',aa,oh};
+        F.mouth.copy(center); c.lipsOffset=[center.y,Math.abs(center.z)];
+        c._mirrorMouthFit=result; return result;
+      }
+    } catch(e){ console.warn('ミラー口元の自動計測に失敗:',e); }
+    finally { names.forEach(n=>{ if(Object.prototype.hasOwnProperty.call(saved,n)) em.setValue(n,saved[n]); }); em.update(); c.vrm.scene.updateMatrixWorld(true); }
+    c.lipsOffset=[F.mouth.y,Math.abs(F.mouth.z)];
+    c._mirrorMouthFit=fallback; return fallback;
+  }
+  function mirrorMouthShape(c){
+    const m=calibrateMirrorMouth(c), gain=THREE.MathUtils.clamp(0.030/Math.max(0.006,m.height),0.82,1.22);
+    return {aa:THREE.MathUtils.clamp(0.58*gain,0.42,0.82),ih:0,ou:0.42,ee:0,oh:THREE.MathUtils.clamp(0.92*gain,0.68,1)};
   }
   function measureKneel(c, F){   // hips -> lowest leg point, hips -> mouth (character-local, metres)
     const v = new THREE.Vector3(), hips = c.nodes.hips.getWorldPosition(new THREE.Vector3()); c.group.worldToLocal(hips);
@@ -6979,18 +7055,29 @@ body.zen .poseMoveBar{display:none !important}
     idx = ((idx || 0) % list.length + list.length) % list.length;
     let pose = list[idx];
     stopAnim(c); if (c.mode === 'sit') standUp(c);
+    if (p.id === 'mirror') calibrateMirrorMouth(c);  // measure this VRM before solving its fitted pose
     const fit = pose.fit === 'mirror' ? fitMirrorPose(c, pose) : null;   // fitted to this character's body
     if (fit) pose = fit.pose;
     // Transparent mirror has first priority while in use. Measure only its
     // purple glass stem/tip, not the large transparent panel or pink frame.
     if (c.propUse && c.propUse.id === 'mirror') {
       const previousRoot = specialPropRoots.get('mirror');
-      if (previousRoot && previousRoot.userData.mouthTarget) unmakeMouthable(previousRoot.userData.mouthTarget);
+      if (previousRoot && previousRoot.userData.mouthTarget) {
+        unmakeMouthable(previousRoot.userData.mouthTarget);
+        previousRoot.userData.mouthTarget.scale.set(1,1,1);
+        delete previousRoot.userData.mouthTarget.userData.autoFit;
+      }
     }
     if (p.id === 'mirror') {
       const mirrorRoot = specialPropRoots.get('mirror');
       if (mirrorRoot && mirrorRoot.userData.mouthTarget) {
-        makeMouthable(mirrorRoot.userData.mouthTarget, {mode:'hold', only:c, reach:0.18, scale:1.12, shape:{aa:0.58, ih:0, ou:0.42, ee:0, oh:0.92}, priority:100});
+        const target=mirrorRoot.userData.mouthTarget, auto=calibrateMirrorMouth(c), flex=target.userData.flex;
+        const diameter=Math.max(0.001,(flex && flex.radius ? flex.radius : 0.016)*2);
+        const sx=THREE.MathUtils.clamp(auto.width*MIRROR_MOUTH_AUTO.targetFill/diameter,MIRROR_MOUTH_AUTO.minScaleX,MIRROR_MOUTH_AUTO.maxScaleX);
+        const sy=THREE.MathUtils.clamp(auto.height*MIRROR_MOUTH_AUTO.targetFill/diameter,MIRROR_MOUTH_AUTO.minScaleY,MIRROR_MOUTH_AUTO.maxScaleY);
+        target.scale.set(sx,sy,1);
+        target.userData.autoFit={characterId:c.id,scaleX:sx,scaleY:sy,width:auto.width,height:auto.height,quality:auto.quality};
+        makeMouthable(target, {mode:'hold', only:c, reach:0.18, scale:1.12, shape:mirrorMouthShape(c), priority:100});
       } else console.warn('透明ミラーの口元判定ターゲットが見つかりません');
     }
     const yaw = p.yaw + (pose.yaw || 0), h = pose.hips || [0, 0, 0], cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
@@ -7015,7 +7102,11 @@ body.zen .poseMoveBar{display:none !important}
       c.transparentMirrorActive = false;
       delete c.propFaceMouth;
       const mirrorRoot = specialPropRoots.get('mirror');
-      if (mirrorRoot && mirrorRoot.userData.mouthTarget) unmakeMouthable(mirrorRoot.userData.mouthTarget);
+      if (mirrorRoot && mirrorRoot.userData.mouthTarget) {
+        unmakeMouthable(mirrorRoot.userData.mouthTarget);
+        mirrorRoot.userData.mouthTarget.scale.set(1,1,1);
+        delete mirrorRoot.userData.mouthTarget.userData.autoFit;
+      }
     }
     c.propUse = null; if (c.mode === 'propuse') c.mode = 'idle';
     if (c.ik && ((c.ik.right && c.ik.right.keep) || (c.ik.left && c.ik.left.keep))) c.ik = null;   // let go of the mirror frame
