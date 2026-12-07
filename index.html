@@ -6777,13 +6777,17 @@ body.zen .poseMoveBar{display:none !important}
       for (const frame of motion.v) {
         if (!Array.isArray(frame)) continue;
         if (ix['head.nod'] >= 0 && typeof frame[ix['head.nod']] === 'number') {
-          frame[ix['head.nod']] = THREE.MathUtils.clamp(frame[ix['head.nod']] * 1.35 + 30, -10, 58);
+          // head.nod is inverted in setVal: negative values lower the face,
+          // positive values make the character look upward.
+          frame[ix['head.nod']] = THREE.MathUtils.clamp(frame[ix['head.nod']] * 0.8 - 28, -40, -14);
         }
         if (ix['neck.nod'] >= 0 && typeof frame[ix['neck.nod']] === 'number') {
-          frame[ix['neck.nod']] = THREE.MathUtils.clamp(frame[ix['neck.nod']] * 1.35 + 20, -5, 48);
+          // Negative neck.nod bends the neck forward; avoid the previous backward tilt.
+          frame[ix['neck.nod']] = THREE.MathUtils.clamp(frame[ix['neck.nod']] * 0.8 - 12, -30, -5);
         }
         if (ix['body.bend'] >= 0 && typeof frame[ix['body.bend']] === 'number') {
-          frame[ix['body.bend']] = THREE.MathUtils.clamp(Math.abs(frame[ix['body.bend']]) * 1.5 + 12, 0, 32);
+          // Positive body.bend is the forward-lean direction for this rig.
+          frame[ix['body.bend']] = THREE.MathUtils.clamp(Math.abs(frame[ix['body.bend']]) * 1.2 + 15, 15, 34);
         }
       }
     }
