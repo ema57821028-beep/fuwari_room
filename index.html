@@ -959,44 +959,6 @@ body.zen .poseMoveBar{display:none !important}
   })();
 
 
-
-  // ---------- toilet room: a real, independently navigable room ----------
-  const TOILET = makeArea(-2.0, 2.0, -2.0, 2.0, 0xf2f7f1, 0xe5f0e8, tileFloor('#e7f2eb', '#dcebe2'));
-  (() => {
-    const {group:g, box, obs} = TOILET, Z0 = -2.0, onBack = c => c.z > Z0;
-    const W = (m, test) => { g.add(m); walls.push({m, test}); return m; };
-    // Soft green lower wall panels and a narrow decorative rail.
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 0.82), lam(0xc8e2d2));
-    panel.position.set(0, 0.41, Z0 + 0.006); W(panel, onBack);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.035, 0.025), lam(0xffffff));
-    rail.position.set(0, 0.84, Z0 + 0.018); W(rail, onBack);
-    // Compact toilet against the back-left wall.
-    box(-0.95, 0.48, -1.25, 0.62, 0.92, 0.62, lam(0xffffff), true);
-    box(-0.95, 0.96, -1.25, 0.58, 0.10, 0.58, lam(0xfafcff));
-    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.24, 0.18, 24), lam(0xffffff));
-    bowl.position.set(-0.95, 0.56, -0.82); g.add(bowl);
-    const seat = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 8, 24), lam(0xe9f2ef));
-    seat.rotation.x = Math.PI/2; seat.position.set(-0.95, 0.67, -0.82); g.add(seat);
-    // Small hand-wash basin on the right.
-    box(1.05, 0.42, -1.45, 0.72, 0.84, 0.42, lam(0xffffff), true);
-    const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.17, 0.10, 24), lam(0xeaf7f4));
-    basin.position.set(1.05, 0.88, -1.40); g.add(basin);
-    const mirrorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.82, 0.045), lam(0xffffff));
-    mirrorFrame.position.set(1.05, 1.55, -1.96); W(mirrorFrame, onBack);
-    const mirror = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.72), lam(0xcde8ef));
-    mirror.position.set(1.05, 1.55, -1.93); W(mirror, onBack);
-    // A small wall shelf and plant make the room read as a finished interior.
-    box(0.05, 1.25, -1.88, 0.48, 0.06, 0.22, lam(0xffffff));
-    const plantPot = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.16, 12), lam(0xd7c5a8));
-    plantPot.position.set(0.05, 1.36, -1.88); g.add(plantPot);
-    const leaves = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), lam(0x83b994));
-    leaves.scale.set(1, 1.2, 0.8); leaves.position.set(0.05, 1.53, -1.88); g.add(leaves);
-    makeDoor(TOILET, 'hall', {x:0, z:2.0, ry:Math.PI, color:0xc4ead9, label:'ろうか', go:'廊下に戻る', to:'hall', toDoor:'toilet', test:c => c.z < 2.0, stand:[0, 1.55], arrive:[0, 1.35, Math.PI]});
-    TOILET.bounds = {x0:-1.7, x1:1.7, z0:-1.7, z1:1.7};
-    TOILET.label = '🚽 トイレ';
-  })();
-
-
   // ---------- master bedroom: small, dim, king-size bed in the middle ----------
   const MASTER = makeArea(-2.6, 2.6, -2.2, 2.2, 0x5f4a6b, 0x54425f, pastelFloor('#7a5a4a', '#6f5243', '#5e4538'));
   MASTER.dim = true;
@@ -1266,6 +1228,81 @@ body.zen .poseMoveBar{display:none !important}
     BATH.tub = {x:TB.x + 0.38, z:TB.z, y:0.1, access:{x:1.2, z:-0.4}, by:null};
   })();
 
+
+  // ---------- toilet room ----------
+  const TOILET = makeArea(-1.1, 1.1, -1.3, 1.3, 0xeef8f3, 0xe6f4ee, tileFloor('#d5efe4', '#fff6ee'));
+  TOILET.bounds = {x0:-0.8, x1:0.8, z0:-1.0, z1:1.0};
+  (() => {
+    const {group:g, box, obs} = TOILET, Z0 = -1.3, onBack = c => c.z > Z0, onLeft = c => c.x > -1.1, onRight = c => c.x < 1.1;
+    const W = (m, test) => { g.add(m); walls.push({m, test}); return m; };
+    const white = lam(0xffffff), porcelain = lam(0xfbfdff), chrome = lam(0xdfe6ea);
+    // mint tiles up to the rail on three walls
+    const tw = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.0), lam(0xc4ead9)); tw.position.set(0, 0.5, Z0 + 0.004); W(tw, onBack);
+    const tl = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.0), lam(0xc4ead9)); tl.position.set(-1.096, 0.5, 0); tl.rotation.y = Math.PI/2; W(tl, onLeft);
+    const tr = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.0), lam(0xc4ead9)); tr.position.set(1.096, 0.5, 0); tr.rotation.y = -Math.PI/2; W(tr, onRight);
+    const rb = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.04, 0.02), white); rb.position.set(0, 1.0, Z0 + 0.012); W(rb, onBack);
+    // the toilet: tank on the back wall, pedestal, bowl, seat and an open lid
+    const TX = 0, TZ = -0.82;
+    box(TX, 0.72, Z0 + 0.13, 0.46, 0.4, 0.2, porcelain);
+    box(TX, 0.935, Z0 + 0.13, 0.5, 0.03, 0.24, white);
+    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.02), chrome); lever.position.set(TX - 0.17, 0.85, Z0 + 0.24); g.add(lever);
+    box(TX, 0.48, Z0 + 0.2, 0.2, 0.1, 0.1, porcelain);
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.34, 24), porcelain); ped.scale.z = 1.25; ped.position.set(TX, 0.17, TZ - 0.03); ped.castShadow = ped.receiveShadow = true; g.add(ped);
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.08, 28), porcelain); bowl.scale.z = 1.3; bowl.position.set(TX, 0.37, TZ); bowl.castShadow = true; g.add(bowl);
+    const wat = new THREE.Mesh(new THREE.CircleGeometry(0.13, 24), new THREE.MeshLambertMaterial({color:0xaee3f2})); wat.rotation.x = -Math.PI/2; wat.scale.y = 1.3; wat.position.set(TX, 0.405, TZ); g.add(wat);
+    TOILET.water = wat;
+    const seatMat = lam(0xffd6e0);
+    const seat = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.035, 10, 28), seatMat); seat.rotation.x = Math.PI/2; seat.scale.y = 1.3; seat.position.set(TX, 0.425, TZ); seat.castShadow = true; g.add(seat);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.025, 28), seatMat); lid.scale.z = 1.25; lid.rotation.x = Math.PI/2 - 0.14; lid.position.set(TX, 0.66, Z0 + 0.26); lid.castShadow = true; g.add(lid);
+    obs.push({x0:-0.45, x1:0.45, z0:Z0, z1:TZ + 0.45});
+    // shelf over the tank: spare rolls, a little plant and a diffuser
+    box(0, 1.55, Z0 + 0.1, 0.9, 0.03, 0.2, lam(0xfffaf3));
+    const rollMat = lam(0xffffff);
+    [-0.32, -0.2].forEach(x => { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.1, 16), rollMat); r.position.set(x, 1.62, Z0 + 0.1); g.add(r); });
+    { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.1, 16), rollMat); r.position.set(-0.26, 1.72, Z0 + 0.1); g.add(r); }
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.08, 12), lam(0xffd6e0)); pot.position.set(0.1, 1.605, Z0 + 0.1); g.add(pot);
+    [[0,0.08,0],[0.03,0.06,0.02],[-0.03,0.06,-0.01]].forEach(([x, y, z]) => { const lf = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), lam(0x9fd8a8)); lf.position.set(0.1 + x, 1.6 + y, Z0 + 0.1 + z); g.add(lf); });
+    const dif = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.1, 12), lam(0xd9c9f2)); dif.position.set(0.3, 1.615, Z0 + 0.1); g.add(dif);
+    [-0.012, 0.012].forEach(dx => { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.16, 5), lam(0x8a6448)); st.position.set(0.3 + dx, 1.72, Z0 + 0.1); st.rotation.z = dx*8; g.add(st); });
+    // little framed picture on the back wall
+    const pf = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.02), white); pf.position.set(0, 2.0, Z0 + 0.01); W(pf, onBack);
+    const pc = document.createElement('canvas'); pc.width = 128; pc.height = 96; { const x = pc.getContext('2d'); x.fillStyle = '#fff1c4'; x.fillRect(0, 0, 128, 96);
+      x.fillStyle = '#ffb3c6'; [[40,52],[64,40],[88,56]].forEach(([a, b]) => { x.beginPath(); x.arc(a, b, 14, 0, Math.PI*2); x.fill(); });
+      x.fillStyle = '#9fd8a8'; x.fillRect(38, 64, 4, 26); x.fillRect(62, 52, 4, 38); x.fillRect(86, 68, 4, 22); }
+    const pt = new THREE.CanvasTexture(pc); pt.encoding = THREE.sRGBEncoding;
+    const pic = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.2), new THREE.MeshBasicMaterial({map:pt})); pic.position.set(0, 2.0, Z0 + 0.022); W(pic, onBack);
+    // paper holder on the right wall
+    box(1.07, 0.72, -0.72, 0.04, 0.03, 0.2, chrome);
+    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.11, 18), rollMat); roll.rotation.x = Math.PI/2; roll.position.set(1.0, 0.66, -0.72); g.add(roll);
+    box(0.94, 0.58, -0.72, 0.005, 0.12, 0.1, rollMat);
+    // brush and a bin in the back-left corner
+    const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.26, 16), lam(0xbfe0f5)); bin.position.set(-0.85, 0.13, -1.1); bin.castShadow = true; g.add(bin);
+    const bh = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.16, 12), white); bh.position.set(0.82, 0.08, -1.12); g.add(bh);
+    const bs = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.3, 6), lam(0xffb3c6)); bs.position.set(0.82, 0.25, -1.12); g.add(bs);
+    obs.push({x0:-1.1, x1:-0.6, z0:Z0, z1:-0.85}, {x0:0.6, x1:1.1, z0:Z0, z1:-0.85});
+    // small hand-wash basin on the left wall, with mirror, soap and towel
+    const BX = -0.9, BZ = 0.4;
+    box(BX + 0.02, 0.8, BZ, 0.3, 0.06, 0.46, white);
+    box(BX - 0.02, 0.55, BZ, 0.16, 0.44, 0.16, porcelain);
+    const sb = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.1, 0.07, 20), lam(0xf4fbff)); sb.position.set(BX + 0.04, 0.85, BZ); g.add(sb);
+    box(BX - 0.1, 0.92, BZ, 0.03, 0.1, 0.03, chrome); box(BX - 0.05, 0.96, BZ, 0.1, 0.025, 0.025, chrome);
+    const soap = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.09, 10), lam(0xffb3c6)); soap.position.set(BX - 0.08, 0.875, BZ + 0.17); g.add(soap);
+    const mir = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.4), lam(0xdff3fd)); mir.rotation.y = Math.PI/2; mir.position.set(-1.085, 1.45, BZ); W(mir, onLeft);
+    const mfr = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.48, 0.58), white); mfr.position.set(-1.095, 1.45, BZ); W(mfr, onLeft);
+    box(-1.07, 1.12, BZ + 0.48, 0.03, 0.03, 0.3, lam(0xe8c66a));
+    box(-1.05, 0.95, BZ + 0.48, 0.03, 0.32, 0.26, lam(0xffd6e0));
+    obs.push({x0:-1.1, x1:-0.6, z0:BZ - 0.32, z1:BZ + 0.32});
+    // U-shaped mat in front of the toilet, slippers by the door
+    const mc = document.createElement('canvas'); mc.width = mc.height = 128; { const x = mc.getContext('2d'); x.fillStyle = '#ffc9d9'; x.beginPath(); x.moveTo(8, 120); x.lineTo(8, 30); x.quadraticCurveTo(8, 8, 30, 8); x.lineTo(98, 8); x.quadraticCurveTo(120, 8, 120, 30); x.lineTo(120, 120); x.lineTo(86, 120); x.lineTo(86, 44); x.quadraticCurveTo(64, 24, 42, 44); x.lineTo(42, 120); x.closePath(); x.fill();
+      x.fillStyle = '#ffffff'; [[24, 60], [104, 60], [64, 18], [24, 100], [104, 100]].forEach(([a, b]) => { x.beginPath(); x.arc(a, b, 5, 0, Math.PI*2); x.fill(); }); }
+    const mt = new THREE.CanvasTexture(mc); mt.encoding = THREE.sRGBEncoding;
+    const mat = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), new THREE.MeshLambertMaterial({map:mt, transparent:true})); mat.rotation.x = -Math.PI/2; mat.rotation.z = Math.PI; mat.position.set(TX, 0.006, TZ + 0.12); g.add(mat);
+    [[0.55, 0.98], [0.72, 0.98]].forEach(([x, z]) => { box(x, 0.025, z, 0.11, 0.05, 0.26, lam(0xd9c9f2)); box(x, 0.06, z - 0.04, 0.11, 0.03, 0.1, lam(0xffffff)); });
+    const pl = new THREE.PointLight(0xfff6ea, 0, 4); pl.position.set(0, 2.4, 0); g.add(pl); houseLamps.push(pl);
+    makeDoor(TOILET, 'hall', {x:0, z:1.3, ry:Math.PI, color:0xc4ead9, label:'ろうか', go:'廊下に出る', to:'hall', toDoor:'toilet', test:c => c.z < 1.3, stand:[0, 0.85], arrive:[0, 0.7, Math.PI]});
+    TOILET.seat = {x:TX, z:TZ + 0.02, access:{x:TX, z:-0.3}, by:null};
+    TOILET.basin = {x:-0.52, z:BZ, by:null};
+  })();
 
   // ---------- entrance (genkan) ----------
   const GENKAN = makeArea(-2, 2, -1.5, 1.5, 0xfdf4ec, 0xfbeadf, pastelFloor('#f1d7bc', '#ecd0b2', '#ddbf9e'));
@@ -2014,10 +2051,10 @@ body.zen .poseMoveBar{display:none !important}
   const PLACES = {
     living: Object.assign(LIV, {label:'🏠 リビング', entry:'hall'}),
     hall: Object.assign(HALL, {label:'🚪 ろうか', entry:'living'}),
-    toilet: Object.assign(TOILET, {label:'🚽 トイレ', entry:'hall'}),
     master: Object.assign(MASTER, {label:'🌙 しんしつ', entry:'hall'}),
     special: Object.assign(SPECIAL, {label:'🌹 特別室', entry:'hall'}),
     bath: Object.assign(BATH, {label:'🛁 おふろ', entry:'hall'}),
+    toilet: Object.assign(TOILET, {label:'🚽 トイレ', entry:'hall'}),
     room: {group:room, obs:roomObs, bounds:ROOM_BOUNDS, label:'🛏 じぶんのへや', entry:'hall', seats:SEATS, window:{x:0.6, z:-2.1, spread:1.2},
       doors:{hall:{stand:[ROOM_DOOR.x, ROOM_DOOR.z], label:'ろうか', go:'廊下に出る', to:'hall', toDoor:'bedroom', arrive:[ROOM_DOOR.x, 2.0, Math.PI]}}},
     genkan: Object.assign(GENKAN, {label:'👟 げんかん', entry:'hall'}),
@@ -2031,7 +2068,7 @@ body.zen .poseMoveBar{display:none !important}
   const placeMenu = $('placeMenu');
   function renderPlaceMenu(){
     placeMenu.innerHTML = '';
-    [['living','🏠 リビング'],['hall','🚪 ろうか'],['toilet','🚽 トイレ'],['room','🛏 じぶんのへや'],['master','🌙 しんしつ'],['special','🌹 特別室'],['bath','🛁 おふろ・せんめんじょ'],['street','🛍️ 商店街にお出かけ']].forEach(([k, label]) => {
+    [['living','🏠 リビング'],['hall','🚪 ろうか'],['room','🛏 じぶんのへや'],['master','🌙 しんしつ'],['special','🌹 特別室'],['bath','🛁 おふろ・せんめんじょ'],['toilet','🚽 トイレ'],['street','🛍️ 商店街にお出かけ']].forEach(([k, label]) => {
       const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
       if (!PLACES[k]) b.disabled = true; else if (k === place) b.setAttribute('aria-current', 'true');
       b.onclick = () => { placeMenu.hidden = true; if (PLACES[k] && k !== place) goTo(k); };
@@ -2223,8 +2260,20 @@ body.zen .poseMoveBar{display:none !important}
     c.group.visible = true; c.mode = 'idle';
     if (!quiet){ d.openUntil = clock.elapsedTime + 0.8; c.pos.set(d.stand[0], 0, d.stand[1] + 0.15); c.heading = 0; say(Math.random() < 0.5 ? 'おまたせ〜' : 'ふぅ', 1500, c); }
   }
-  function goToilet(c){ const d = HALL.doors.toilet; if (place !== 'hall' || HALL.toiletBy) return false;
-    walkTo(c, d.stand[0], d.stand[1], () => { if (c === sel) goTo('toilet', 'toilet'); else { c.place = 'toilet'; c.off = {act:'toilet', emoji:'🚽', label:'トイレ', until:clock.elapsedTime + 8}; c.group.visible = false; } }); return true; }
+  function goToilet(c){ if (place !== 'hall' || toiletBusy(c)) return false; return goLeave(c, 'toilet'); }
+  const toiletBusy = c => chars.some(o => o !== c && o.place === 'toilet' && !o.hiding);
+  const WC_LINES = ['ふぅ〜', 'おちつく〜', 'ちょっと待っててね'];
+  function startWc(c){ const S = TOILET.seat; if (S.by && S.by !== c){ say('いま使ってるみたい', 1600, c); return; }
+    S.by = c; c.mode = 'wc'; c.pos.set(S.x, 0, S.z); c.heading = 0; c.modeUntil = clock.elapsedTime + 8 + Math.random()*6; say(pickLine(WC_LINES), 1800, c); }
+  function endWc(c, quiet){ const S = TOILET.seat; if (S.by === c) S.by = null; c.pos.set(S.access.x, 0, S.access.z); c.mode = 'idle'; c.heading = 0;
+    TOILET.flushUntil = clock.elapsedTime + 2.2; if (!quiet){ say(Math.random() < 0.5 ? 'ジャー…すっきり！' : 'ながしたよ〜', 1700, c); c.washDue = true; } }
+  function goWc(c){ const S = TOILET.seat; if (place !== 'toilet' || (S.by && S.by !== c)) return false;
+    walkTo(c, S.access.x, S.access.z, () => { if (!S.by || S.by === c) startWc(c); }); S.by = c; return true; }
+  function startWash(c){ const B = TOILET.basin; if (B.by && B.by !== c) return;
+    B.by = c; c.washDue = false; c.mode = 'wash'; c.pos.set(B.x, 0, B.z); c.heading = -Math.PI/2; c.modeUntil = clock.elapsedTime + 3.5 + Math.random()*2; say('てあらい、てあらい♪', 1600, c); }
+  function endWash(c){ if (TOILET.basin.by === c) TOILET.basin.by = null; c.mode = 'idle'; c.heading = Math.PI/2; c.happyUntil = clock.elapsedTime + 1.5; }
+  function goWash(c){ const B = TOILET.basin; if (place !== 'toilet' || (B.by && B.by !== c)) return false;
+    walkTo(c, B.x, B.z, () => { if (!B.by || B.by === c) startWash(c); }); B.by = c; return true; }
 
   // ---------- life in other rooms (off-screen) ----------
   const OFF_ACTS = {
@@ -2233,11 +2282,11 @@ body.zen .poseMoveBar{display:none !important}
     master:[['sleep','💤','すやすや',50,90,1.5],['relax','🌙','ベッドでのんびり',20,40,2]],
     special:[['sofa','🛋','ソファでくつろぎ中',20,40,3],['relax','🌹','特別室でのんびり',15,30,1.5],['prop','⛓','小道具で遊んでる',20,40,3]],
     bath:[['bath','🛁','お風呂',25,45,3],['brush','🪥','歯みがき中',8,14,1.5]],
-    hall:[['walk','🚶','ろうかをおさんぽ中',6,12,1],['toilet','🚽','トイレ',6,10,1]],
-    toilet:[['toilet','🚽','トイレを使ってる',6,10,1]],
+    hall:[['walk','🚶','ろうかをおさんぽ中',6,12,1]],
+    toilet:[['toilet','🚽','トイレ中',8,14,3],['wash','🧼','手をあらってる',3,5,0.5]],
     genkan:[['shoes','👟','くつをそろえてる',6,12,1]],
   };
-  const HALL_DOOR_OF = {living:'living', room:'bedroom', master:'master', special:'special', bath:'bath', toilet:'toilet', genkan:'entrance'};
+  const HALL_DOOR_OF = {living:'living', room:'bedroom', master:'master', special:'special', bath:'bath', genkan:'entrance', toilet:'toilet'};
   let notifyOn = store.get('notify', true);
   const placeName = k => PLACES[k] ? PLACES[k].label.replace(/^\S+\s/, '') : k;
   function notify(c, kind, where){
@@ -2255,7 +2304,7 @@ body.zen .poseMoveBar{display:none !important}
   function deriveOff(c){
     const t = clock.elapsedTime, m = c.mode, L = OFF_ACTS[c.place]; if (!L) return null;
     const act = m === 'sit' ? (c.place === 'living' ? 'tv' : 'sofa') : m === 'cook' ? 'cook' : m === 'lie' ? (c.sleeping ? 'sleep' : 'relax')
-      : (m === 'bedsit' || m === 'bedmove') ? 'relax' : m === 'bath' ? 'bath' : m === 'brush' ? 'brush' : m === 'away' ? 'toilet' : m === 'window' ? 'window' : m === 'propuse' ? 'prop' : null;
+      : (m === 'bedsit' || m === 'bedmove') ? 'relax' : m === 'bath' ? 'bath' : m === 'brush' ? 'brush' : (m === 'away' || m === 'wc') ? 'toilet' : m === 'wash' ? 'wash' : m === 'window' ? 'window' : m === 'propuse' ? 'prop' : null;
     const a = act && L.find(x => x[0] === act); if (!a) return pickOffAct(c);
     return {act, emoji:a[1], label:a[2], until:Math.max(t + 8, c.modeUntil || 0)};
   }
@@ -2273,15 +2322,16 @@ body.zen .poseMoveBar{display:none !important}
     else if ((o.act === 'sleep' || o.act === 'relax') && P.bed){ const sl = P.bed.slots.find(x => !x.by); if (sl){ sl.by = c; c.bedSlot = sl; lieDown(c); c.sleeping = o.act === 'sleep'; ok = true; } }
     else if (o.act === 'bath' && place === 'bath' && !BATH.tub.by){ startBath(c); ok = true; }
     else if (o.act === 'brush' && place === 'bath' && !BATH.sink.by){ startBrush(c); ok = true; }
-    else if (o.act === 'toilet' && place === 'hall' && !HALL.toiletBy){ const d = HALL.doors.toilet; c.pos.set(d.stand[0], 0, d.stand[1]); enterToilet(c); ok = true; }
+    else if (o.act === 'toilet' && place === 'toilet' && !TOILET.seat.by){ startWc(c); ok = true; }
+    else if (o.act === 'wash' && place === 'toilet' && !TOILET.basin.by){ startWash(c); ok = true; }
     else if (o.act === 'prop' && place === 'special'){ const fp = freeProps(c); if (fp.length){ ok = beginAutoProp(c, pickRand(fp), t); if (ok) c.propUse.autoEnd = Math.max(o.until, t + 15); } }
     else if (o.act === 'window' && P.window){ c.pos.set(P.window.x, 0, P.window.z); c.mode = 'window'; c.heading = Math.PI; ok = true; }
     if (ok) c.modeUntil = Math.max(o.until, t + 5);
     c.nextIdea = t + 2 + Math.random()*3;
   }
   function pickDest(from){
-    const night = sky(hour()).name === 'night', W = {living:3, room:night ? 3 : 2, bath:1.2, toilet:0.7, master:night ? 2.5 : 1, special:night ? 1.5 : 1, hall:0.4, genkan:0.15};
-    delete W[from]; let tot = 0; for (const k in W) tot += W[k];
+    const night = sky(hour()).name === 'night', W = {living:3, room:night ? 3 : 2, bath:1.2, master:night ? 2.5 : 1, special:night ? 1.5 : 1, hall:0.4, genkan:0.15, toilet:0.6};
+    delete W[from]; if (chars.some(o => o.place === 'toilet' && !o.hiding)) delete W.toilet; let tot = 0; for (const k in W) tot += W[k];
     let r = Math.random()*tot; for (const k in W){ r -= W[k]; if (r < 0) return k; } return 'living';
   }
   // someone comes in through the door that leads from `from`
@@ -2305,7 +2355,7 @@ body.zen .poseMoveBar{display:none !important}
     if (c.hiding || c.poseActive || place === 'street' || c.place === 'street' || (c.holdUntil && t < c.holdUntil)) return;
     if (!c.off) c.off = pickOffAct(c);
     if (t < c.off.until) return;
-    if (Math.random() < 0.55) moveOff(c); else c.off = pickOffAct(c);
+    if (c.place === 'toilet' || Math.random() < 0.55) moveOff(c); else c.off = pickOffAct(c);
   }
   // walk out through a door (on screen) and carry on in another room
   function goLeave(c, dest){
@@ -2332,10 +2382,10 @@ body.zen .poseMoveBar{display:none !important}
     if (c.anim) return '💃 モーション中'; if (c.poseActive) return '📸 ポーズ中';
     const m = c.mode;
     return m === 'sit' ? (place === 'living' ? '📺 テレビを見てる' : '🛋 ソファでくつろぎ中') : m === 'cook' ? '🍳 料理中' : m === 'lie' ? (c.sleeping ? '💤 すやすや' : '🛏 ごろごろ')
-      : (m === 'bedsit' || m === 'bedmove' || m === 'onbed') ? '🛏 ベッドでのんびり' : m === 'bath' ? '🛁 お風呂' : m === 'brush' ? '🪥 歯みがき中' : m === 'away' ? '🚽 トイレ'
+      : (m === 'bedsit' || m === 'bedmove' || m === 'onbed') ? '🛏 ベッドでのんびり' : m === 'bath' ? '🛁 お風呂' : m === 'brush' ? '🪥 歯みがき中' : (m === 'away' || m === 'wc') ? '🚽 トイレ中' : m === 'wash' ? '🧼 手洗い中'
       : m === 'hug' ? '🤗 ハグ中' : m === 'window' ? '🪟 窓の外を見てる' : c.faceTo ? '💬 おしゃべり中' : m === 'walk' ? '🚶 おさんぽ中' : '☺ のんびり';
   }
-  const whereOf = c => (c.place === 'hall' && (c.mode === 'away' || (c.off && c.off.act === 'toilet'))) ? 'toilet' : c.place;
+  const whereOf = c => c.place;
   function renderMap(){
     placeMenu.innerHTML = '';
     const grid = document.createElement('div'); grid.className = 'hmap';
@@ -4174,7 +4224,7 @@ body.zen .poseMoveBar{display:none !important}
   const SOFA_LINES = [['ねえねえ、聞いて！','なになに？'],['このソファ、ふかふかだね','ずっと座ってたい〜'],['今度いっしょにお出かけしよ','いいね、どこ行く？'],
     ['最近ハマってることある？','えっとね…ひみつ！'],['ふふっ、なんか眠くなってきた','わたしも〜'],['その髪型、似合ってるね','ほんと？うれしい']];
   const HUG_LINES = [['ぎゅ〜っ！','えへへ、あったかい'],['会いたかった〜！','わたしも！'],['ぎゅってしていい？','もちろん！']];
-  const STATIC_MODES = new Set(['ride','propuse','dine','sit','bedsit','lie','hug','cook','bedmove','bath','brush','away','hide','onbed']);
+  const STATIC_MODES = new Set(['ride','propuse','dine','sit','bedsit','lie','hug','cook','bedmove','bath','brush','away','hide','onbed','wc','wash']);
 
   // ---------- navigation: grid A* around furniture ----------
   const NAV = {};
@@ -4257,6 +4307,9 @@ body.zen .poseMoveBar{display:none !important}
   function leaveBed(c){
     if (c.mode === 'cook' || c.mode === 'brush') c.mode = 'idle';
     if (c.mode === 'away') exitToilet(c, true);
+    if (c.mode === 'wc') endWc(c, true);
+    if (c.mode === 'wash') c.mode = 'idle';
+    if (TOILET.seat.by === c) TOILET.seat.by = null; if (TOILET.basin.by === c) TOILET.basin.by = null;
     if (c.mode === 'bath'){ const T = BATH.tub; c.pos.set(T.access.x, 0, T.access.z); c.mode = 'idle'; }
     if (BATH.tub.by === c) BATH.tub.by = null; if (BATH.sink.by === c) BATH.sink.by = null;
     if ((c.mode === 'bedmove' || c.mode === 'onbed' || (c.mode === 'lie' && c.onBed && !c.bedSlot)) && c.onBed){ const A = c.onBed.access; c.pos.set(A.x, 0, A.z); c.mode = 'idle'; }
@@ -5640,9 +5693,9 @@ body.zen .poseMoveBar{display:none !important}
     }
     if (c.poseActive){ setPoseMode(true); setCollapsed(false); renderSliders(); showPoseView(poseView); return; }
     c.target = null; c.after = null; c.path = null; endSocial(c);
-    const bedB = ['bath','brush','away'].includes(c.mode) ? null : bedUnder(c);
+    const bedB = ['bath','brush','away','wc','wash'].includes(c.mode) ? null : bedUnder(c);
     if (bedB) holdOnBed(c, bedB);
-    else if (['bedsit','lie','bedmove','bath','brush','away'].includes(c.mode)){ if (c.bedSlot) c.bedSlot.by = null; c.bedSlot = null; leaveBed(c); c.pos.y = 0; c.mode = 'idle'; c.sleeping = false; }
+    else if (['bedsit','lie','bedmove','bath','brush','away','wc','wash'].includes(c.mode)){ if (c.bedSlot) c.bedSlot.by = null; c.bedSlot = null; leaveBed(c); c.pos.y = 0; c.mode = 'idle'; c.sleeping = false; }
     setPoseMode(true); setCollapsed(false);
     if (c.mode === 'sit') restore({v:PRESETS[1].v}); else if (c.mode === 'onbed') restore({v:PRESETS[2].v});
     else if (usingProp(c)) { renderSliders(); }   // on a prop: keep its pose and edit it (face, tongue, angles)
@@ -6075,8 +6128,8 @@ body.zen .poseMoveBar{display:none !important}
   // line genres for the voice-settings list (lines not listed here fall into そのほか)
   const LINE_GENRES = [["greet","あいさつ",["やっほー！わたしの声、どうかな？", "おはよう！今日もいい日になるといいね", "こんにちは！来てくれてうれしいな", "おかえり！今日もおつかれさま", "まだ起きてるの？無理しないでね", "はじめまして！これからよろしくね", "おじゃましまーす！はじめまして！", "またいつでも呼んでね", "ただいま〜", "きたよ！", "おまたせ〜", "あ、いたいた！", "なにしてるの？"]],["room","じぶんのへや",["ただいま、わたしのおへや〜", "やっぱり自分のおへやが落ち着くね", "ちょっとごろごろしようかな"]],["bed","寝室・ベッド",["しんしつ、しずかで落ち着くね…", "そろそろおやすみの時間かな", "ベッド、ふかふかで気持ちよさそう", "ごろーん", "ふかふか〜", "ちょっと横になろうかな", "ベッドふかふか〜", "すやすや…", "となりおいでよ〜", "ふわぁ…よく寝た"]],["special","特別室",["特別室だ…ちょっとドキドキするね", "ここ、なんだか特別な感じがする", "なにして遊ぼうかな"]],["bath","おふろ・洗面所",["おふろ、わかそっか", "さっぱりしたいな〜", "はみがきもしなきゃね", "いいお湯〜♪", "ぽかぽか〜", "アヒルさんかわいい", "あったまる〜", "いま入ってるみたい", "さっぱりした！", "ぽっかぽか〜", "じゅんばんこね", "しゃかしゃか♪", "ピカピカ！", "いま使ってるみたい"]],["living","リビング・おしゃべり",["ソファがいっぱいだ〜", "ねえねえ、聞いて！", "なになに？", "このソファ、ふかふかだね", "ずっと座ってたい〜", "今度いっしょにお出かけしよ", "いいね、どこ行く？", "いっしょに座ろ？", "うん！", "えへへ、なあに？", "呼んだ？", "今日はなにしてたの？", "このおへや、気に入ってるんだ", "いっしょにいると楽しいな", "次はどこに行く？", "やっほー！", "今日なにしてた？", "その服かわいいね", "えへへ、ありがと", "おなかすいたね", "ぎゅ〜っ！", "えへへ、あったかい", "会いたかった〜！", "わたしも！", "ぎゅってしていい？", "もちろん！"]],["cook","料理",["なに作ろうかな〜", "とんとんとん♪", "いいにおいしてきた！", "できた〜！", "おいしくできたよ", "味見してみる？"]],["view","窓・景色",["星がきれい…", "夕焼け、きれいだね", "朝の光って気持ちいいね", "いい天気〜", "ここには窓がないみたい"]],["dress","着替え・お買い物",["やっぱりいつもの服が落ち着くね", "着替えたよ！", "コインが足りないみたい…街で集めてこよう", "これかわいい！買っちゃった♪", "この服は商店街のようふく屋さんで買えるよ", "いま着てるよ〜", "クローゼットの前まで来てね", "いらっしゃいませ〜って感じ？"]],["town","おでかけ",["夜の商店街ってわくわくするね", "お出かけだ〜！", "どこに行こうかな？", "パン屋さん行く？", "コインみっけ！"]],["play","あそび",["かくれんぼはおうちでやろうよ！", "かくれんぼしよ！10かぞえてね", "みつかっちゃった〜！", "え〜、もう見つかった！", "あはは、バレた〜", "くすくす…", "ふふっ", "（しーっ…）", "わたしの番？", "もう1人呼んでね"]],["misc","そのほか",["考え中…", "うーん、こうかな…？", "こんな感じ？", "ちょっと待ってからもう一回お願い！", "うまくわからなかった…言い方を変えてみて", "これ以上はおへやに入りきらないよ", "よいしょっと", "ちょっと休憩〜", "ふぅ"]]];
   LINE_GENRES.splice(LINE_GENRES.findIndex(g => g[0] === 'special') + 1, 0, ['propmo', '特別室のモーション', PROP_VOICE.flatMap(x => x[2])]);
-  const PLACE_GENRES = {room:['room','bed','dress','view'], master:['bed'], special:['special','propmo'], bath:['bath'], living:['living','cook','view'], street:['town','dress'], hall:['greet','play'], genkan:['greet','town']};
-  const ENTER_LINES = {"room": ["ただいま、わたしのおへや〜", "やっぱり自分のおへやが落ち着くね", "ちょっとごろごろしようかな"], "master": ["しんしつ、しずかで落ち着くね…", "そろそろおやすみの時間かな", "ベッド、ふかふかで気持ちよさそう"], "special": ["特別室だ…ちょっとドキドキするね", "ここ、なんだか特別な感じがする", "なにして遊ぼうかな"], "bath": ["おふろ、わかそっか", "さっぱりしたいな〜", "はみがきもしなきゃね"]};
+  const PLACE_GENRES = {room:['room','bed','dress','view'], master:['bed'], special:['special','propmo'], bath:['bath'], living:['living','cook','view'], street:['town','dress'], hall:['greet','play'], genkan:['greet','town'], toilet:['greet']};
+  const ENTER_LINES = {"room": ["ただいま、わたしのおへや〜", "やっぱり自分のおへやが落ち着くね", "ちょっとごろごろしようかな"], "master": ["しんしつ、しずかで落ち着くね…", "そろそろおやすみの時間かな", "ベッド、ふかふかで気持ちよさそう"], "special": ["特別室だ…ちょっとドキドキするね", "ここ、なんだか特別な感じがする", "なにして遊ぼうかな"], "bath": ["おふろ、わかそっか", "さっぱりしたいな〜", "はみがきもしなきゃね"], "toilet": ["ちょっとおトイレ〜", "ここ、せまいけど落ち着くね", "きれいに使おうね"]};
   // ---- added / unused lines ----
   // Lines that are picked at random from a group share one "situation"; any other line is its own situation.
   // When a line is about to be spoken, it is swapped for a random one among: that situation's lines still in use + lines the player added.
@@ -6677,7 +6730,7 @@ body.zen .poseMoveBar{display:none !important}
     const m = c.mode;
     if (c.off && c.off.label) return c.off.label;
     return m === 'sit' ? 'ソファに座っている' : m === 'cook' ? '料理中' : m === 'lie' ? (c.sleeping ? '眠っている' : 'ベッドでごろごろしている') : (m === 'bedsit' || m === 'bedmove') ? 'ベッドでのんびりしている'
-      : m === 'bath' ? 'お風呂に入っている' : m === 'brush' ? '歯みがき中' : m === 'window' ? '窓の外を見ている' : m === 'walk' ? '歩いている' : c.poseActive ? 'ポーズをとっている' : 'のんびり立っている';
+      : m === 'bath' ? 'お風呂に入っている' : m === 'brush' ? '歯みがき中' : m === 'wc' ? 'トイレに入っている' : m === 'wash' ? '手を洗っている' : m === 'window' ? '窓の外を見ている' : m === 'walk' ? '歩いている' : c.poseActive ? 'ポーズをとっている' : 'のんびり立っている';
   }
   function talkSystem(c){
     const h = hour(), hh = Math.floor(h), mm = Math.floor((h - hh)*60);
@@ -7517,9 +7570,9 @@ body.zen .poseMoveBar{display:none !important}
   }
   function playMotion(c, key, m, loop){
     stopAnim(c); if (c.mode === 'sit') standUp(c);
-    const bedB = ['bath','brush','away'].includes(c.mode) ? null : bedUnder(c);
+    const bedB = ['bath','brush','away','wc','wash'].includes(c.mode) ? null : bedUnder(c);
     if (bedB){ holdOnBed(c, bedB); c.pos.y = bedB.box.top + 0.06; }
-    else { if (['bedsit','lie','bedmove','cook','brush','bath'].includes(c.mode)) leaveBed(c); c.mode = 'idle'; c.pos.y = 0; }
+    else { if (['bedsit','lie','bedmove','cook','brush','bath','wc','wash'].includes(c.mode)) leaveBed(c); c.mode = 'idle'; c.pos.y = 0; }
     c.target = null; c.after = null;
     c.clips = c.clips || {}; if (!c.clips[key]) c.clips[key] = buildClip(c, m);
     c.mixer = c.mixer || new THREE.AnimationMixer(c.vrm.scene);
@@ -7986,6 +8039,10 @@ body.zen .poseMoveBar{display:none !important}
     if (c.mode === 'bath'){ if (t > c.modeUntil){ endBath(c); c.nextIdea = t + 2 + Math.random()*3; } return false; }
     if (c.mode === 'brush'){ if (t > c.modeUntil){ endBrush(c); c.nextIdea = t + 2 + Math.random()*3; } return false; }
     if (c.mode === 'away') return false;
+    if (c.mode === 'wc'){ if (t > c.modeUntil){ endWc(c); c.nextIdea = t + 1.2; } return false; }
+    if (c.mode === 'wash'){ if (t > c.modeUntil){ endWash(c); c.nextIdea = t + 1 + Math.random()*2; c.leaveSoon = true; } return false; }
+    if (c.washDue && c.mode === 'idle' && place === 'toilet' && t > c.nextIdea){ c.washDue = false; if (goWash(c)) return false; }
+    if (c.leaveSoon && c.mode === 'idle' && t > c.nextIdea){ c.leaveSoon = false; if (place === 'toilet' && goLeave(c)) return false; }
     if (c.mode === 'bedmove' && t > (c.modeUntil || 0)){ leaveBed(c); c.nextIdea = t + 1 + Math.random()*2; return false; }
     if (c.mode === 'onbed'){ if (c.onBed) sitOnBedFree(c, c.onBed); else c.mode = 'idle'; return false; }
     if (c.transit && c.mode === 'idle' && t > c.nextIdea){ const to = c.transit; c.transit = null; if (goLeave(c, to)) return false; }
@@ -8002,7 +8059,8 @@ body.zen .poseMoveBar{display:none !important}
         if (P.bed) opts.push(['bed', place === 'master' ? 2.5 : 1]);
         if (place === 'room') opts.push(['closet', 0.6]);
         if (place === 'bath'){ opts.push(['bath', 2]); opts.push(['brush', 1.2]); }
-        if (place === 'hall') opts.push(['toilet', 0.5]);
+        if (place === 'hall' && !toiletBusy(c)) opts.push(['toilet', 0.5]);
+        if (place === 'toilet'){ opts.push(['wc', 4]); opts.push(['leave', 2]); }
         if (P.stove) opts.push(['cook', 1.2]);
         if (P.window) opts.push(['window', 0.8]);
         if (place === 'special' && freeProps(c).length) opts.push(['prop', 3]);
@@ -8023,6 +8081,7 @@ body.zen .poseMoveBar{display:none !important}
         else if (pick === 'bath'){ if (!goBath(c)) wander(); }
         else if (pick === 'brush'){ if (!goBrush(c)) wander(); }
         else if (pick === 'toilet'){ if (!goToilet(c)) wander(); }
+        else if (pick === 'wc'){ if (!goWc(c)) wander(); }
         else if (pick === 'cook'){ if (!goCook(c)) wander(); }
         else if (pick === 'window'){ if (!lookWindow(c)) wander(); }
         else if (pick === 'prop'){ if (!goProp(c)) wander(); }
@@ -8186,10 +8245,13 @@ body.zen .poseMoveBar{display:none !important}
     updateTransparentMirrorFlex(c);
     updatePistonLink(c);
     if (onProp) applyPropFace(c, ps); else if (c.propFaceMouth !== undefined){ delete c.propFaceMouth; }
-    let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'hide' ? crouchTargets(t) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : (c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : (c.mode === 'ride' && c.ride) ? VEH.targets(c, t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
+    let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'hide' ? crouchTargets(t) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : (c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'wc') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : (c.mode === 'ride' && c.ride) ? VEH.targets(c, t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
     if (!posing && c.mode === 'brush'){ const w = Math.sin(t*14);
       Object.assign(T, {rightUpperArm:[0,62,58], rightLowerArm:[0,135 + w*6,0], leftUpperArm:[0,-30,-60], leftLowerArm:[0,-70,0], head:[-4,0,0]});
       SHAPES.hashi = SHAPES.hashi || {label:'はし', c:[40, 40, 55, 80, 85]}; Object.assign(T, fingerTargets('right', 'hashi')); }   // grip the toothbrush
+    if (!posing && c.mode === 'wc') Object.assign(T, {leftUpperArm:[0,-62,-30], rightUpperArm:[0,62,30], leftLowerArm:[0,-40,0], rightLowerArm:[0,40,0], head:[6,0,0]});
+    if (!posing && c.mode === 'wash'){ const w = Math.sin(t*12);
+      Object.assign(T, {leftUpperArm:[0,-50,-48 + w*5], rightUpperArm:[0,50,48 + w*5], leftLowerArm:[0,-85 + w*8,0], rightLowerArm:[0,85 + w*8,0], spine:[10,0,0], head:[10,0,0]}); }
     if (!posing && c.mode === 'cook'){ const w = Math.sin(t*7);
       Object.assign(T, {leftUpperArm:[0,-48,-52], rightUpperArm:[0,52 + w*6,50], leftLowerArm:[0,-78,0], rightLowerArm:[0,80 + w*10,0], spine:[5,0,0]}); }
     if (!posing && c.mode === 'hug' && c.social && c.social.phase === 'hold'){
@@ -8221,7 +8283,7 @@ body.zen .poseMoveBar{display:none !important}
     const k = (onProp && c.propUse.motion) ? 1 : 1 - Math.pow(0.002, dt);   // prop motions are already smooth; follow them exactly so the rings stay put
     for (const n in N){ const b = N[n], q = T[n] || [0,0,0];
       b.rotation.x += (-q[0]*D - b.rotation.x)*k; b.rotation.y += (q[1]*D - b.rotation.y)*k; b.rotation.z += (-q[2]*D - b.rotation.z)*k; }
-    const drop = (posing || c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'hide') ? legDropOf(N) : c.mode === 'lie' ? 0 : -(T._bob || 0);
+    const drop = (posing || c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'hide' || c.mode === 'wc') ? legDropOf(N) : c.mode === 'lie' ? 0 : -(T._bob || 0);
     const postureDrop = posing ? (ps.postureDrop || 0) : 0;
     N.hips.position.y += (c.hipsRestY - drop - postureDrop - N.hips.position.y)*k;
     if (c.ik) for (const side of ['right','left']){ const ik = c.ik[side]; if (!ik) continue;
@@ -8372,6 +8434,7 @@ body.zen .poseMoveBar{display:none !important}
       if (c.mode === 'away' && t > c.modeUntil) exitToilet(c);
       if (c.mode === 'brush' && c === sel && canMove() && t > c.modeUntil) endBrush(c);
       if (c.mode === 'bath' && c === sel && canMove() && t > c.modeUntil + 30) endBath(c);
+      if (c.mode === 'wash' && c === sel && canMove() && t > c.modeUntil) endWash(c);
       if (c.anim){ if (c === sel && canMove() && Math.hypot(mv.x, mv.y) > 0.3) stopAnim(c); }
       else if (c.poseActive){ if (!poseMode && c === sel && canMove() && Math.hypot(mv.x, mv.y) > 0.3) releasePose(c); }
       else if (usingProp(c)){ /* stays on the prop until its button is pressed; auto play swaps / ends by its timer */
@@ -8384,6 +8447,8 @@ body.zen .poseMoveBar{display:none !important}
         else if ((c.mode === 'bedsit' || c.mode === 'lie') && c.bedSlot && Math.hypot(mv.x, mv.y) > 0.2){ const B = c.bedSlot.bed; c.bedSlot.by = null; c.bedSlot = null; sitOnBedFree(c, B); }
         else if ((c.mode === 'cook' || c.mode === 'brush') && Math.hypot(mv.x, mv.y) > 0.2) leaveBed(c);
         else if (c.mode === 'bath' && Math.hypot(mv.x, mv.y) > 0.2) endBath(c);
+        else if (c.mode === 'wc' && Math.hypot(mv.x, mv.y) > 0.2) endWc(c);
+        else if (c.mode === 'wash' && Math.hypot(mv.x, mv.y) > 0.2) endWash(c);
         if (c.mode === 'bedmove') bedMoveTick(c, dt);
         if (c.social) endSocial(c);
         const mag = Math.min(1, Math.hypot(mv.x, mv.y));
@@ -8447,12 +8512,15 @@ body.zen .poseMoveBar{display:none !important}
         else if (!act && (c.mode === 'bedsit' || c.mode === 'lie') && c.bedSlot){ act = () => { const B = c.bedSlot.bed; c.bedSlot.by = null; c.bedSlot = null; sitOnBedFree(c, B); }; label = 'ベッドの上でうごく'; }
         else if (!act && c.mode === 'bath'){ act = () => endBath(c); label = 'おふろからあがる'; }
         else if (!act && c.mode === 'away'){ act = null; }
+        else if (!act && c.mode === 'wc'){ act = () => endWc(c); label = 'ながして立つ'; }
+        else if (!act && place === 'toilet' && c.mode !== 'wash' && Math.hypot(c.pos.x - TOILET.seat.access.x, c.pos.z - TOILET.seat.access.z) < 0.6){ act = () => startWc(c); label = 'トイレにすわる'; }
+        else if (!act && place === 'toilet' && c.mode !== 'wash' && Math.hypot(c.pos.x - TOILET.basin.x, c.pos.z - TOILET.basin.z) < 0.5){ act = () => startWash(c); label = '手をあらう'; }
         else if (!act && c.mode !== 'sit' && dBed < 0.55 && dBed <= dSeat && !door){ act = () => { sitOnBedFree(c, P.bed); say('よいしょっと', 1200, c); }; label = 'ベッドにすわる'; }
         else if (!act && place === 'bath' && Math.hypot(c.pos.x - BATH.tub.access.x, c.pos.z - BATH.tub.access.z) < 0.8){ act = () => startBath(c); label = 'おふろに入る'; }
         else if (!act && place === 'bath' && Math.hypot(c.pos.x - BATH.sink.x, c.pos.z - BATH.sink.z) < 0.8 && c.mode !== 'brush'){ act = () => startBrush(c); label = 'はみがきする'; }
         else if (!act && door){ const [id, d] = door;
           if (d.locked){ act = () => say('ここはまだ準備中みたい', 1800, c); label = d.label + '（準備中）'; }
-          else if (d.toilet){ act = () => enterToilet(c); label = HALL.toiletBy ? 'トイレ（使用中）' : 'トイレに入る'; }
+          else if (d.to === 'toilet' && toiletBusy(c)){ act = () => say('いま使ってるみたい', 1600, c); label = 'トイレ（使用中）'; }
           else { act = () => goTo(d.to, id); label = d.to === 'street' ? (chars.length > 1 ? 'みんなで出かける' : '外に出かける') : d.go; } }
         else if (!act && c.mode !== 'sit' && nearSeat){ act = () => sitDown(c); label = 'ソファにすわる'; }
         else if (!act && c.mode === 'sit'){ act = () => standUp(c); label = '立ち上がる'; }
@@ -8503,7 +8571,8 @@ body.zen .poseMoveBar{display:none !important}
     for (const B of [ROOM_BED, MASTER.bed]){ const lier = chars.find(x => x.onBed === B && x.mode === 'lie' && !x.bedSlot);
       if (!B.freeBlanket){ B.freeBlanket = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.12, 1.3), lam(B === MASTER.bed ? 0x9a6a8c : 0xffc6da)); B.freeBlanket.castShadow = true; (B === MASTER.bed ? MASTER.group : room).add(B.freeBlanket); }
       B.freeBlanket.visible = !!lier; if (lier) B.freeBlanket.position.set(lier.pos.x, B.box.top + 0.14, lier.pos.z + 0.5); }
-    if (place === 'hall') HALL.toiletLamp.color.setHex(HALL.toiletBy ? 0xff8fb1 : 0xd8f3e8);
+    if (place === 'hall') HALL.toiletLamp.color.setHex(chars.some(o => o.place === 'toilet' && !o.hiding) ? 0xff8fb1 : 0xd8f3e8);
+    if (place === 'toilet'){ const f = Math.max(0, (TOILET.flushUntil || 0) - t); TOILET.water.rotation.z = f > 0 ? t*9 : 0; TOILET.water.material.color.setHex(f > 0 ? 0x7fd0ea : 0xaee3f2); }
     if (place === 'bath'){ const on = !!(BATH.tub.by && BATH.tub.by.mode === 'bath');
       BATH.steam.forEach((st, i) => { const ph = (t*0.35 + i/6)%1; st.position.y = 0.6 + ph*1.0; st.scale.setScalar(0.6 + ph); st.material.opacity = on ? 0.28*(1 - ph) : 0; });
       BATH.foam.forEach((f, i) => { f.position.y = 0.53 + Math.sin(t*1.5 + i)*0.008 + (on ? 0.04 : 0); }); }
