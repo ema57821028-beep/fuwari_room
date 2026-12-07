@@ -476,6 +476,7 @@ body.zen .poseMoveBar{display:none !important}
     <div class="row"><button id="elCheck" type="button">接続を確認</button></div>
     <p class="vnote" id="elStatus" style="white-space:pre-line"></p>
     <div class="vrow"><span>声</span><select id="elVoiceSel" aria-label="ElevenLabsの声"></select></div>
+    <div class="row"><button id="elHide" type="button">🗑 この声を一覧から消す</button><button id="elUnhide" type="button" hidden>消した声を戻す</button></div>
     <div class="vrow"><span>声のID</span><input id="elVoice" placeholder="使わない（声のIDを貼り付け）" autocomplete="off" spellcheck="false"></div>
     <div class="vrow"><span>モデル</span><select id="elModel" aria-label="モデル">
       <option value="eleven_v4">最新 v4（ボイスデザインと同じ・おすすめ）</option>
@@ -5806,10 +5807,13 @@ body.zen .poseMoveBar{display:none !important}
     const sl = $('elVoiceSel'); if (!sl) return; const c = sel, cur = c ? elOf(c).voice : '', curA = c ? elAcctOf(c) : 0;
     const vs = store.get('elVoices', []).map(v => Object.assign({acct: 0}, v)); sl.innerHTML = '';
     const multi = elMulti() || vs.some(v => v.acct);
+    // voices the user removed from the list (kept hidden even after "接続を確認"); the one in use still shows
+    const hid = store.get('elHidden', []), nHid = vs.filter(v => hid.includes(v.acct + '|' + v.id)).length;
+    const ub = $('elUnhide'); if (ub){ ub.hidden = !nHid; ub.textContent = '消した声を戻す（' + nHid + '個）'; }
     const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sl.appendChild(o); };
     add('', vs.length ? '使わない' : '（「接続を確認」で一覧が出るよ）');
     // own voices first, then the premade ones
-    vs.slice().sort((x, y) => (x.cat === 'premade') - (y.cat === 'premade') || x.acct - y.acct)
+    vs.filter(v => !hid.includes(v.acct + '|' + v.id) || (v.id === cur && v.acct === curA)).sort((x, y) => (x.cat === 'premade') - (y.cat === 'premade') || x.acct - y.acct)
       .forEach(v => add(v.acct + '|' + v.id, (multi ? EL_LABEL[v.acct] + '：' : '') + v.name + (v.cat === 'premade' ? '' : ' ★')));
     if (cur && !vs.some(v => v.id === cur && v.acct === curA)) add(curA + '|' + cur, (multi ? EL_LABEL[curA] + '：' : '') + 'ID：' + cur.slice(0, 10) + '…');
     sl.value = cur ? curA + '|' + cur : '';
@@ -5930,7 +5934,7 @@ body.zen .poseMoveBar{display:none !important}
     $('elWho').textContent = c ? 'ElevenLabsの声（' + c.name + '）' : 'ElevenLabsの声';
     document.querySelectorAll('.elKeyIn').forEach(inp => { inp.value = elKeys[+inp.dataset.i] || ''; }); $('elModel').value = elModel; $('elVoice').value = c ? elOf(c).voice : ''; fillElVoices();
     const spd = c ? (+store.get('speed:' + c.key, 1) || 1) : 1; $('clipSpeed').value = Math.round(spd * 100); $('clipSpeedV').textContent = spd.toFixed(2) + '倍';
-    ['elVoiceSel','elVoice','elTest','clipSpeed'].forEach(id => { $(id).disabled = !c; });
+    ['elVoiceSel','elVoice','elTest','clipSpeed','elHide'].forEach(id => { $(id).disabled = !c; });
     $('gemWho').textContent = c ? 'Geminiの声（' + c.name + '）' : 'Geminiの声';
     $('gemKey').value = gemKey; $('gemVoice').value = g.voice; $('gemStyle').value = g.style;
     fillGemVoices();
@@ -6164,6 +6168,12 @@ body.zen .poseMoveBar{display:none !important}
   $('clipSpeed').onchange = () => { const c = sel; if (!c) return; if (VS){ VS.cancel(); speakQ = 0; } speak(c, 'やっほー！わたしの声、どうかな？', true); };
   $('elVoiceSel').onchange = () => { const v = $('elVoiceSel').value, k = v.indexOf('|'); $('elVoice').value = k >= 0 ? v.slice(k + 1) : v; saveEl(k >= 0 ? +v.slice(0, k) : 0); };
   $('elVoice').onchange = $('elVoice').oninput = () => { saveEl(); };
+  $('elHide').onclick = () => { const sl = $('elVoiceSel'), v = sl.value; if (!v){ elStatus('消したい声を上の「声」から選んでね'); return; }
+    const name = (sl.options[sl.selectedIndex] || {}).textContent || '';
+    const hid = store.get('elHidden', []); if (!hid.includes(v)) hid.push(v); store.set('elHidden', hid);
+    const c = sel; if (c){ $('elVoice').value = ''; saveEl(); }   // this character stops using it
+    fillElVoices(); elStatus('「' + name.replace(/ ★$/, '') + '」を一覧から消したよ（ElevenLabsのアカウントからは消えないよ）'); };
+  $('elUnhide').onclick = () => { store.set('elHidden', []); fillElVoices(); elStatus('消した声を一覧に戻したよ'); };
   $('elModel').onchange = () => { elModel = $('elModel').value; store.set('elModel', elModel); };
   $('elTest').onclick = () => { const c = sel; if (!c) return; readElKeys(); saveEl(); if (!elOf(c).voice){ elStatus('声を選ぶか、声のIDを貼り付けてね'); return; }
     if (!elKeyFor(c)){ elStatus('この声はアカウント' + EL_LABEL[elAcctOf(c)] + 'のものだよ。キー' + EL_LABEL[elAcctOf(c)] + 'を入れてね'); return; }
