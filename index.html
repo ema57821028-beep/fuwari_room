@@ -1109,10 +1109,18 @@ body.zen .poseMoveBar{display:none !important}
         thickness:0.018, ior:1.42, side:THREE.DoubleSide,
         depthWrite:false
       });
+      // Keep the protruding glass as a dedicated target. The frame and pane are
+      // deliberately excluded: only the small rounded glass tip should drive
+      // the character's mouth-shape measurement while this mirror is in use.
+      const mouthTarget = new THREE.Group();
+      mouthTarget.name = 'transparentMirrorMouthTarget';
+      mouthTarget.position.set(0, TIP_Y, 0.004);
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(TIP_R, TIP_R, TIP_LEN, 28), purpleGlass);
-      stem.rotation.x = Math.PI / 2; stem.position.set(0, TIP_Y, 0.004 + TIP_LEN/2); stem.castShadow = false; stand.add(stem);
+      stem.rotation.x = Math.PI / 2; stem.position.set(0, 0, TIP_LEN/2); stem.castShadow = false; mouthTarget.add(stem);
       const tip = new THREE.Mesh(new THREE.SphereGeometry(TIP_R, 24, 16), purpleGlass);
-      tip.position.set(0, TIP_Y, 0.004 + TIP_LEN); tip.scale.set(1, 1, 0.72); stand.add(tip);
+      tip.position.set(0, 0, TIP_LEN); tip.scale.set(1, 1, 0.72); mouthTarget.add(tip);
+      stand.add(mouthTarget);
+      stand.userData.mouthTarget = mouthTarget;
       stand.userData.kind = 'transparent-floor-mirror-stand';
       SPECIAL.mirrorTipY = TIP_Y; SPECIAL.transparentMirrorStand = stand;
       // Keep normal walking clear of the stand's small footprint.
@@ -4953,14 +4961,12 @@ body.zen .poseMoveBar{display:none !important}
   //   shape ({aa, ih, ou, ee, oh} to override the automatic shape), scale (multiplies the opening), chew (s of chewing after a bite).
   // The shape is measured every frame from the object's real size and orientation as seen from that character's face:
   //   wide & flat → 'え' + 'あ', round → 'お', tall → 'あ' + 'お', thin (straw-like) → 'う'; bigger objects open wider.
-  // Runs for every character every frame, including procedural actions and imported VRMA/FBX motions.
-  // Object fit overrides motion-authored mouth expressions; active speech/lip-sync has priority.
-  // Per-model lip position: c.lipsOffset = [up, forward] in metres.
+  // Speech still wins over the fit (the mouth lip-syncs while talking). Per-model lip position: c.lipsOffset = [up, forward] in metres.
   const MOUTHABLES = new Set();
   const MOUTH_VOWELS = ['aa','ih','ou','ee','oh'];
   function makeMouthable(obj, opts){
     const meshes = []; obj.traverse(o => { if (o.isMesh && o.geometry){ if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); meshes.push(o); } });
-    obj.userData.mouth = Object.assign({mode: 'bite', reach: 0.12, scale: 1, chew: 1.6}, opts || {}, {meshes});
+    obj.userData.mouth = Object.assign({mode: 'bite', reach: 0.12, scale: 1, chew: 1.6, priority: 0}, opts || {}, {meshes});
     MOUTHABLES.add(obj); return obj;
   }
   function unmakeMouthable(obj){ MOUTHABLES.delete(obj); if (obj && obj.userData) delete obj.userData.mouth; }
@@ -5010,7 +5016,8 @@ body.zen .poseMoveBar{display:none !important}
         if (!liveInScene(o)){ if (!o.parent) MOUTHABLES.delete(o); continue; }
         const m = measureAtLips(o, L); if (!m) continue;
         const near = 1 - Math.max(0, Math.min(1, m.dist/M.reach));
-        if (near > 0 && (!best || near > best.near)) best = {o, M, m, near};
+        const priority = M.priority || 0;
+        if (near > 0 && (!best || priority > best.priority || (priority === best.priority && near > best.near))) best = {o, M, m, near, priority};
       }
     }
     // a bite that vanished at the lips → close and chew
@@ -6926,6 +6933,18 @@ body.zen .poseMoveBar{display:none !important}
     stopAnim(c); if (c.mode === 'sit') standUp(c);
     const fit = pose.fit === 'mirror' ? fitMirrorPose(c, pose) : null;   // fitted to this character's body
     if (fit) pose = fit.pose;
+    // Transparent mirror has first priority while in use. Measure only its
+    // purple glass stem/tip, not the large transparent panel or pink frame.
+    if (c.propUse && c.propUse.id === 'mirror') {
+      const previousRoot = specialPropRoots.get('mirror');
+      if (previousRoot && previousRoot.userData.mouthTarget) unmakeMouthable(previousRoot.userData.mouthTarget);
+    }
+    if (p.id === 'mirror') {
+      const mirrorRoot = specialPropRoots.get('mirror');
+      if (mirrorRoot && mirrorRoot.userData.mouthTarget) {
+        makeMouthable(mirrorRoot.userData.mouthTarget, {mode:'hold', only:c, reach:0.14, scale:1, priority:100});
+      } else console.warn('透明ミラーの口元判定ターゲットが見つかりません');
+    }
     const yaw = p.yaw + (pose.yaw || 0), h = pose.hips || [0, 0, 0], cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
     c.pos.set(p.x + h[0]*cy + h[2]*sy, 0, p.z - h[0]*sy + h[2]*cy);
     c.heading = yaw;
@@ -6944,6 +6963,10 @@ body.zen .poseMoveBar{display:none !important}
     if (!c || !c.propUse) return;
     const p = SPECIAL_PROPS.find(x => x.id === c.propUse.id);
     const prev = c.propUse.prevPose;
+    if (c.propUse.id === 'mirror') {
+      const mirrorRoot = specialPropRoots.get('mirror');
+      if (mirrorRoot && mirrorRoot.userData.mouthTarget) unmakeMouthable(mirrorRoot.userData.mouthTarget);
+    }
     c.propUse = null; if (c.mode === 'propuse') c.mode = 'idle';
     if (c.ik && ((c.ik.right && c.ik.right.keep) || (c.ik.left && c.ik.left.keep))) c.ik = null;   // let go of the mirror frame
     c.poseData = prev || null;   // give back the pose the character had before
@@ -6955,10 +6978,12 @@ body.zen .poseMoveBar{display:none !important}
   // ---------- fixed face while on a prop: mouth "お", eyes up/down -14, tongue out 100%, tongue tip -100% ----------
   const PROP_FACE = {mouth:'oh', eyesV:-14, tongueOut:100, tongueCurl:-100};
   function applyPropFace(c, ps){
-    // a pose may override parts of the fixed face (e.g. the mirror keeps the eyes / tongue tip of its pose)
+    // Keep the prop's preset mouth as a fallback only. The shared MOUTH FIT
+    // layer runs later in animate() and takes priority whenever an object is
+    // actually at the lips. This makes every special-room prop motion use the
+    // same shape-aware mouth system as eating, brushing and ordinary motions.
     const F = Object.assign({}, PROP_FACE, (c.propUse && c.propUse.pose && c.propUse.pose.face) || {});
-    if (c.propMouthPrev === undefined) c.propMouthPrev = c.mouthVowel || 'neutral';
-    c.mouthVowel = F.mouth;
+    c.propFaceMouth = F.mouth || PROP_FACE.mouth;
     ps.gaze = 'manual';
     setVal('eyes', 'vertical', F.eyesV, ps);
     setVal('tongue', 'out', F.tongueOut, ps);
@@ -7293,14 +7318,12 @@ body.zen .poseMoveBar{display:none !important}
       }
       const vowel = c.mouthVowel || 'neutral', talk = c.talking ? 0.25 + 0.6*Math.abs(Math.sin(t*15 + Math.sin(t*4.3)*2)) : 0;
       const fitM = mouthFitTick(c, t, dt), useFit = fitM && !talk;
-      // Mouth-fit is a final facial layer: it must also override vowel tracks
-      // embedded in VRMA/FBX motions. Speech remains the highest-priority layer.
-      // Without this exception, `free(n)` rejected the fit whenever a motion
-      // explicitly animated a mouth expression, so the object never shaped the lips.
       ['aa','ih','ou','ee','oh'].forEach(n => {
-        if (useFit || talk || free(n)) try {
-          em.setValue(n, useFit
-            ? Math.min(1, fitM[n] || 0)
+        // Physical object contact has priority over VRMA-authored vowel keys.
+        // Otherwise a motion that animates its own mouth could hide the shape-fit
+        // even though the prop is already touching the lips.
+        if (useFit || free(n)) try {
+          em.setValue(n, useFit ? Math.min(1, fitM[n] || 0)
             : (talk && vowel === 'neutral') ? (n === 'aa' ? talk : n === 'oh' ? talk*0.3 : 0)
             : (vowel === n ? 1 : 0));
         } catch(e){}
@@ -7843,7 +7866,7 @@ body.zen .poseMoveBar{display:none !important}
     const ps = poseStateFor(c);
     if (onProp && c.propUse.motion) propMotionTick(c, t, ps);
     updatePistonLink(c);
-    if (onProp) applyPropFace(c, ps); else if (c.propMouthPrev !== undefined){ c.mouthVowel = c.propMouthPrev; delete c.propMouthPrev; }
+    if (onProp) applyPropFace(c, ps); else if (c.propFaceMouth !== undefined){ delete c.propFaceMouth; }
     let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'hide' ? crouchTargets(t) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : (c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : (c.mode === 'ride' && c.ride) ? VEH.targets(c, t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
     if (!posing && c.mode === 'brush'){ const w = Math.sin(t*14);
       Object.assign(T, {rightUpperArm:[0,62,58], rightLowerArm:[0,135 + w*6,0], leftUpperArm:[0,-30,-60], leftLowerArm:[0,-70,0], head:[-4,0,0]});
@@ -7895,10 +7918,19 @@ body.zen .poseMoveBar{display:none !important}
       let bl = 0; if (t > c.blinkAt){ const d = t - c.blinkAt; bl = d < 0.08 ? d/0.08 : d < 0.16 ? 1-(d-0.08)/0.08 : 0; if (d >= 0.16) c.blinkAt = t + 2 + Math.random()*3; }
       em.setValue('blink', (c.mode === 'lie' && c.sleeping) ? 1 : bl*(1 - Math.min(1, c.faceW.happy + c.faceW.relaxed)*0.9));
       // Keep the selected Japanese vowel shape active while other face controls animate.
-      const vowel = c.mouthVowel || 'neutral', talk = c.talking ? 0.25 + 0.6*Math.abs(Math.sin(t*15 + Math.sin(t*4.3)*2)) : 0;
-      // mouth fit: something at the lips shapes the mouth (see MOUTH FIT); speech still takes over while talking
+      const vowel = c.propFaceMouth || c.mouthVowel || 'neutral', talk = c.talking ? 0.25 + 0.6*Math.abs(Math.sin(t*15 + Math.sin(t*4.3)*2)) : 0;
+      // One shared priority for every room and motion:
+      // speech > measured object shape at the lips > the current preset/manual vowel.
+      // Special-room prop faces are only the fallback; they no longer lock the
+      // mouth to 'お' and suppress the measured shape.
       const fitM = mouthFitTick(c, t, dt), useFit = fitM && !talk;
-      ['aa','ih','ou','ee','oh'].forEach(n => { try { em.setValue(n, useFit ? Math.min(1, fitM[n] || 0) : (talk && vowel === 'neutral') ? (n === 'aa' ? talk : n === 'oh' ? talk*0.3 : 0) : (vowel === n ? 1 : 0)); } catch(e){} });
+      ['aa','ih','ou','ee','oh'].forEach(n => {
+        try {
+          em.setValue(n, useFit ? Math.min(1, fitM[n] || 0)
+            : (talk && vowel === 'neutral') ? (n === 'aa' ? talk : n === 'oh' ? talk*0.3 : 0)
+            : (vowel === n ? 1 : 0));
+        } catch(e){}
+      });
     }
     setTongueExpressions(c, ps, dt, posing);
     // Manual eye sliders take control during pose editing; restore camera tracking outside pose mode.
