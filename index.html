@@ -1100,25 +1100,48 @@ body.zen .poseMoveBar{display:none !important}
         stand.add(bar);
       }
 
-      // Purple translucent glass is applied only to the central protrusion.
-      // 3.2 cm diameter, 15 cm projection (long enough to go into the mouth of a kneeling character).
+      // Semi-rigid translucent protrusion: it keeps its thickness and root
+      // stability, while a segmented shaft permits a controlled, elastic bend.
       const TIP_R = 0.016, TIP_LEN = 0.15;
       const purpleGlass = new THREE.MeshPhysicalMaterial({
-        color:0x9b62e8, metalness:0.08, roughness:0.16,
-        transmission:0.42, transparent:true, opacity:0.72,
-        thickness:0.018, ior:1.42, side:THREE.DoubleSide,
-        depthWrite:false
+        color:0xa477df, metalness:0.025, roughness:0.30,
+        transmission:0.22, transparent:true, opacity:0.82,
+        thickness:0.015, ior:1.38, clearcoat:0.20, clearcoatRoughness:0.32,
+        side:THREE.DoubleSide, depthWrite:false
       });
-      // Keep the protruding glass as a dedicated target. The frame and pane are
-      // deliberately excluded: only the small rounded glass tip should drive
-      // the character's mouth-shape measurement while this mirror is in use.
+      const FLEX_RINGS = 24, FLEX_SIDES = 28;
+      const stemGeometry = new THREE.BufferGeometry();
+      const stemPositions = new Float32Array((FLEX_RINGS + 1) * (FLEX_SIDES + 1) * 3);
+      const stemIndices = [];
+      for (let ri = 0; ri <= FLEX_RINGS; ri++) {
+        const z = TIP_LEN * ri / FLEX_RINGS;
+        for (let si = 0; si <= FLEX_SIDES; si++) {
+          const a = si / FLEX_SIDES * Math.PI * 2;
+          const k = (ri * (FLEX_SIDES + 1) + si) * 3;
+          stemPositions[k] = TIP_R * 0.96 * Math.cos(a);
+          stemPositions[k + 1] = TIP_R * Math.sin(a);
+          stemPositions[k + 2] = z;
+        }
+      }
+      for (let ri = 0; ri < FLEX_RINGS; ri++) for (let si = 0; si < FLEX_SIDES; si++) {
+        const a = ri * (FLEX_SIDES + 1) + si, b = a + FLEX_SIDES + 1;
+        stemIndices.push(a, a + 1, b, b, a + 1, b + 1);
+      }
+      stemGeometry.setAttribute('position', new THREE.BufferAttribute(stemPositions, 3));
+      stemGeometry.setIndex(stemIndices);
+      stemGeometry.computeVertexNormals();
+      // A fixed envelope includes the maximum elastic deflection and keeps
+      // the mouth-distance test stable as the shaft deforms.
+      stemGeometry.boundingBox = new THREE.Box3(new THREE.Vector3(-0.029, -0.026, 0), new THREE.Vector3(0.029, 0.026, TIP_LEN));
+      stemGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, TIP_LEN / 2), TIP_LEN / 2 + 0.035);
       const mouthTarget = new THREE.Group();
       mouthTarget.name = 'transparentMirrorMouthTarget';
       mouthTarget.position.set(0, TIP_Y, 0.004);
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(TIP_R, TIP_R, TIP_LEN, 28), purpleGlass);
-      stem.rotation.x = Math.PI / 2; stem.position.set(0, 0, TIP_LEN/2); stem.castShadow = false; mouthTarget.add(stem);
+      const stem = new THREE.Mesh(stemGeometry, purpleGlass);
+      stem.castShadow = false; stem.receiveShadow = false; mouthTarget.add(stem);
       const tip = new THREE.Mesh(new THREE.SphereGeometry(TIP_R, 24, 16), purpleGlass);
       tip.position.set(0, 0, TIP_LEN); tip.scale.set(1, 1, 0.72); mouthTarget.add(tip);
+      mouthTarget.userData.flex = {stem, tip, rings:FLEX_RINGS, sides:FLEX_SIDES, length:TIP_LEN, radius:TIP_R, rest:stemPositions.slice(), bent:false};
       stand.add(mouthTarget);
       stand.userData.mouthTarget = mouthTarget;
       stand.userData.kind = 'transparent-floor-mirror-stand';
@@ -6967,7 +6990,7 @@ body.zen .poseMoveBar{display:none !important}
     if (p.id === 'mirror') {
       const mirrorRoot = specialPropRoots.get('mirror');
       if (mirrorRoot && mirrorRoot.userData.mouthTarget) {
-        makeMouthable(mirrorRoot.userData.mouthTarget, {mode:'hold', only:c, reach:0.18, scale:1, priority:100});
+        makeMouthable(mirrorRoot.userData.mouthTarget, {mode:'hold', only:c, reach:0.18, scale:1.12, shape:{aa:0.58, ih:0, ou:0.42, ee:0, oh:0.92}, priority:100});
       } else console.warn('透明ミラーの口元判定ターゲットが見つかりません');
     }
     const yaw = p.yaw + (pose.yaw || 0), h = pose.hips || [0, 0, 0], cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
@@ -7874,6 +7897,66 @@ body.zen .poseMoveBar{display:none !important}
     }
   }
 
+  // Elastic deformation for the transparent mirror's semi-rigid protrusion.
+  // The root is clamped; displacement increases smoothly toward the rounded tip.
+  // Only the character currently using the mirror drives this shared prop mesh.
+  function updateTransparentMirrorFlex(c){
+    const root = specialPropRoots.get('mirror');
+    const target = root && root.userData && root.userData.mouthTarget;
+    const flex = target && target.userData && target.userData.flex;
+    if (!flex) return;
+    const owner = chars.find(cc => cc && cc.transparentMirrorActive && cc.propUse && cc.propUse.id === 'mirror' && cc.propUse.motion);
+    if (!owner) {
+      if (flex.bent) {
+        const pos = flex.stem.geometry.attributes.position;
+        pos.array.set(flex.rest);
+        pos.needsUpdate = true;
+        flex.stem.geometry.computeVertexNormals();
+        flex.tip.position.set(0, 0, flex.length);
+        flex.tip.rotation.set(0, 0, 0);
+        flex.bent = false;
+      }
+      return;
+    }
+    if (c !== owner) return;
+    const profile = PROP_MOTIONS.mirror && PROP_MOTIONS.mirror[c.propUse.motion.kind];
+    const fps = profile && profile.fps ? profile.fps : 13;
+    const frame = Number(c.propUse.motion.f) || 0;
+    const phase = frame * Math.PI * 2 * 1.65 / fps;
+    const ps = poseStateFor(c);
+    const bend = Math.max(-1, Math.min(1, (Number(ps.values['body.bend']) || 0) / 45));
+    const side = Math.max(-1, Math.min(1, (Number(ps.values['body.side']) || 0) / 25));
+    // About 9 mm side travel and 7 mm vertical travel at the tip: visible,
+    // but restrained enough to retain a firm, semi-rigid character.
+    const ampX = 0.009 * Math.sin(phase) + 0.0018 * side;
+    const ampY = 0.007 * Math.sin(phase * 0.82 + 0.9) + 0.0018 * bend;
+    const pos = flex.stem.geometry.attributes.position;
+    let v = 0;
+    for (let ri = 0; ri <= flex.rings; ri++) {
+      const u = ri / flex.rings;
+      const curve = u * u; // fixed root, progressively larger deflection toward the tip
+      const cx = ampX * curve, cy = ampY * curve;
+      const pulse = Math.sin(phase * 1.25 - u * 1.15);
+      const radius = flex.radius * (1 - 0.025 * u * (0.5 + 0.5 * pulse));
+      const twist = phase * 0.12 * u;
+      const ct = Math.cos(twist), st = Math.sin(twist);
+      for (let si = 0; si <= flex.sides; si++) {
+        const a = si / flex.sides * Math.PI * 2;
+        const rx = radius * 0.96 * Math.cos(a), ry = radius * Math.sin(a);
+        pos.array[v++] = cx + rx * ct - ry * st;
+        pos.array[v++] = cy + rx * st + ry * ct;
+        pos.array[v++] = flex.length * u;
+      }
+    }
+    pos.needsUpdate = true;
+    flex.stem.geometry.computeVertexNormals();
+    flex.tip.position.set(ampX, ampY, flex.length);
+    // Align the rounded tip with the shaft's end tangent, avoiding a visibly
+    // disconnected ball at the end of the bend.
+    flex.tip.rotation.set(-Math.atan2(2 * ampY, flex.length), Math.atan2(2 * ampX, flex.length), 0);
+    flex.bent = true;
+  }
+
   function updatePistonLink(c){
     const machine = window.__pistonMachine;
     const rod = machine && machine.userData.pistonAnimatedNode;
@@ -7899,6 +7982,7 @@ body.zen .poseMoveBar{display:none !important}
     const N = c.nodes, posing = editing || onProp;
     const ps = poseStateFor(c);
     if (onProp && c.propUse.motion) propMotionTick(c, t, ps);
+    updateTransparentMirrorFlex(c);
     updatePistonLink(c);
     if (onProp) applyPropFace(c, ps); else if (c.propFaceMouth !== undefined){ delete c.propFaceMouth; }
     let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'hide' ? crouchTargets(t) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : (c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : (c.mode === 'ride' && c.ride) ? VEH.targets(c, t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
