@@ -7370,7 +7370,12 @@ body.zen .poseMoveBar{display:none !important}
         let bl = 0; if (t > c.blinkAt){ const d = t - c.blinkAt; bl = d < 0.08 ? d/0.08 : d < 0.16 ? 1-(d-0.08)/0.08 : 0; if (d >= 0.16) c.blinkAt = t + 2 + Math.random()*3; }
         try { em.setValue('blink', bl*(1 - Math.min(1, c.faceW.happy + c.faceW.relaxed)*0.9)); } catch(e){}
       }
-      const vowel = c.mouthVowel || 'neutral', talk = c.talking ? 0.25 + 0.6*Math.abs(Math.sin(t*15 + Math.sin(t*4.3)*2)) : 0;
+      const vowel = c.mouthVowel || 'neutral';
+      // During a transparent-mirror prop motion, keep the mouth controlled by
+      // the prop/contact fit. Speech audio continues, but speech lip-sync must
+      // not override the mouth shape required by the active motion.
+      const mirrorMouthPriority = !!(c.transparentMirrorActive && c.propUse && c.propUse.id === 'mirror' && c.propUse.motion);
+      const talk = c.talking && !mirrorMouthPriority ? 0.25 + 0.6*Math.abs(Math.sin(t*15 + Math.sin(t*4.3)*2)) : 0;
       const fitM = mouthFitTick(c, t, dt), useFit = fitM && !talk;
       ['aa','ih','ou','ee','oh'].forEach(n => {
         // Physical object contact has priority over VRMA-authored vowel keys.
@@ -8036,11 +8041,11 @@ body.zen .poseMoveBar{display:none !important}
       let bl = 0; if (t > c.blinkAt){ const d = t - c.blinkAt; bl = d < 0.08 ? d/0.08 : d < 0.16 ? 1-(d-0.08)/0.08 : 0; if (d >= 0.16) c.blinkAt = t + 2 + Math.random()*3; }
       em.setValue('blink', (c.mode === 'lie' && c.sleeping) ? 1 : bl*(1 - Math.min(1, c.faceW.happy + c.faceW.relaxed)*0.9));
       // Keep the selected Japanese vowel shape active while other face controls animate.
-      const vowel = c.propFaceMouth || c.mouthVowel || 'neutral', talk = c.talking ? 0.25 + 0.6*Math.abs(Math.sin(t*15 + Math.sin(t*4.3)*2)) : 0;
-      // One shared priority for every room and motion:
-      // speech > measured object shape at the lips > the current preset/manual vowel.
-      // Special-room prop faces are only the fallback; they no longer lock the
-      // mouth to 'お' and suppress the measured shape.
+      const vowel = c.propFaceMouth || c.mouthVowel || 'neutral';
+      // Priority: transparent-mirror motion/contact > speech lip-sync > measured
+      // prop fit > preset/manual vowel. Audio remains enabled during the motion.
+      const mirrorMouthPriority = !!(c.transparentMirrorActive && c.propUse && c.propUse.id === 'mirror' && c.propUse.motion);
+      const talk = c.talking && !mirrorMouthPriority ? 0.25 + 0.6*Math.abs(Math.sin(t*15 + Math.sin(t*4.3)*2)) : 0;
       const fitM = mouthFitTick(c, t, dt), useFit = fitM && !talk;
       ['aa','ih','ou','ee','oh'].forEach(n => {
         try {
