@@ -4588,16 +4588,19 @@ body.zen .poseMoveBar{display:none !important}
   const bump = (ph, ce, w) => Math.exp(-Math.pow(wrap(ph - ce)/w, 2));
   function legGait(ph){ return { front: 20*Math.cos(ph) + 3, knee: 4 + 14*bump(ph, 0.25*Math.PI, 0.35) + 58*bump(ph, 1.45*Math.PI, 0.5),
     foot: 16*bump(ph, 1.1*Math.PI, 0.3) - 10*bump(ph, 1.6*Math.PI, 0.35) - 6*bump(ph, 0, 0.3) }; }
-  // ---------- natural gait ----------
+  // ---------- natural gait (girlish) ----------
   // Joint angles over one gait cycle (0 = left heel strike), sampled every 10 %, after normative
-  // clinical gait data (hip/knee flexion +, ankle dorsiflexion +). Running uses its own curves.
+  // clinical gait data (hip/knee flexion +, ankle dorsiflexion +), tuned toward a light, girlish step:
+  // shorter stride, knees never locked, a soft jog instead of a sprint.
   // The stance-phase hip samples are solved so the planted foot travels back at an even pace (no foot skating);
   // one cycle then covers GAIT_STRIDE leg lengths.
   const GAIT = {
-    walk:{hip:[30, 26.3, 17.9, 4.7, -6.4, -9.4, -10, 0, 17, 28], knee:[3, 15, 17, 9, 5, 18, 40, 61, 44, 11], ank:[-1, -5, 3, 8, 10, 5, -15, -9, 1, 2]},
-    run: {hip:[34, 28, 14, 0, -10, -4, 18, 36, 44, 42], knee:[20, 38, 30, 16, 22, 62, 98, 102, 70, 34], ank:[4, 14, 8, -14, -20, -6, 8, 10, 6, 4]}
+    walk:{hip:[25, 22, 15.1, 3.7, -5.6, -8.3, -8.2, 0, 14, 23], knee:[7, 17, 19, 12, 9, 20, 40, 58, 42, 13], ank:[-1, -4, 3, 7, 9, 4, -14, -8, 1, 2],
+          toe:[0, 0, 0, 0, 6, 22, 18, 0, 0, 0]},
+    run: {hip:[26, 22.6, 10, -4.4, -10, -4, 12, 26, 32, 30], knee:[16, 30, 26, 18, 30, 72, 95, 88, 56, 26], ank:[4, 10, 6, -12, -16, -4, 6, 8, 5, 4],
+          toe:[0, 0, 8, 24, 10, 0, 0, 0, 0, 0]}
   };
-  const GAIT_STRIDE = {walk:1.58, run:1.9};
+  const GAIT_STRIDE = {walk:1.35, run:2.0};
   function gaitAt(arr, p){   // periodic Catmull-Rom through the 10 samples
     const n = arr.length, x = ((p % 1) + 1) % 1 * n, i = Math.floor(x), f = x - i, g = k => arr[((i + k) % n + n) % n];
     const a = g(-1), b = g(0), c = g(1), d = g(2);
@@ -4606,54 +4609,75 @@ body.zen .poseMoveBar{display:none !important}
   // Which way each joint turns differs between models (VRM0 / VRM1, rig axes), so measure it once per model.
   function gaitSigns(c){
     if (c._gs && c._gs.vrm === c.vrm) return c._gs;
-    const N = c.nodes, f = fwdOf(c), up = new THREE.Vector3(0, 1, 0), left = new THREE.Vector3().crossVectors(up, f), down = up.clone().negate();
+    const N = c.nodes, f = fwdOf(c), up = new THREE.Vector3(0, 1, 0), left = new THREE.Vector3().crossVectors(up, f), down = up.clone().negate(), right = left.clone().negate();
     const pq = n => n && n.parent ? n.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
     const ax = (n, x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(pq(n));
-    const yaw = n => Math.sign(new THREE.Vector3().crossVectors(ax(n, 0, 1, 0), left).dot(f)) || 1;        // + y turns the left side forward
-    const roll = n => Math.sign(new THREE.Vector3().crossVectors(ax(n, 0, 0, 1), left).y) || 1;           // rotation.z > 0 lifts the left side
-    const arm = n => Math.sign(new THREE.Vector3().crossVectors(ax(n, 1, 0, 0), down).dot(f)) || 1;       // rotation.x > 0 swings a hanging arm forward
+    const cr = (a, b) => new THREE.Vector3().crossVectors(a, b);
+    const sg = v => Math.sign(v) || 1;
+    const yaw = n => sg(cr(ax(n, 0, 1, 0), left).dot(f));          // + y turns the left side forward
+    const roll = n => sg(cr(ax(n, 0, 0, 1), left).y);              // rotation.z > 0 lifts the left side
+    const arm = n => sg(cr(ax(n, 1, 0, 0), down).dot(f));          // rotation.x > 0 swings a hanging arm forward
+    const twist = (n, toward) => sg(cr(ax(n, 0, 1, 0), f).dot(toward));   // rotation.y > 0 turns the front of a limb toward `toward`
+    const side = n => sg(cr(ax(n, 0, 0, 1), down).dot(left));     // rotation.z > 0 moves the end of a hanging limb to the left
     const wd = (a, b) => a && b ? a.getWorldPosition(new THREE.Vector3()).distanceTo(b.getWorldPosition(new THREE.Vector3())) : 0;
     const legLen = (wd(N.leftUpperLeg, N.leftLowerLeg) + wd(N.leftLowerLeg, N.leftFoot)) || 0.75;
     const leftLocal = N.hips && N.hips.parent ? left.clone().applyQuaternion(pq(N.hips).invert()).setY(0).normalize() : new THREE.Vector3(1, 0, 0);
-    const foot = Math.sign(new THREE.Vector3().crossVectors(ax(N.leftUpperLeg, 0, 0, 1), down).dot(left)) || 1;   // rotation.z > 0 moves a foot to the left
     c.gaitLen = legLen; c._swayOff = 0;
-    return c._gs = {vrm:c.vrm, legLen, leftLocal, foot, yaw:{hips:yaw(N.hips), spine:yaw(N.spine), chest:yaw(N.chest), head:yaw(N.head)},
-      roll:{hips:roll(N.hips), spine:roll(N.spine), chest:roll(N.chest), head:roll(N.head)}, arm:{left:arm(N.leftUpperArm), right:arm(N.rightUpperArm)}};
+    return c._gs = {vrm:c.vrm, legLen, leftLocal, foot:side(N.leftUpperLeg),
+      th:N.leftLowerLeg ? N.leftLowerLeg.position.length() : 0.4, sh:N.leftFoot ? N.leftFoot.position.length() : 0.4,
+      yaw:{hips:yaw(N.hips), spine:yaw(N.spine), chest:yaw(N.chest), head:yaw(N.head)},
+      roll:{hips:roll(N.hips), spine:roll(N.spine), chest:roll(N.chest), head:roll(N.head)}, arm:{left:arm(N.leftUpperArm), right:arm(N.rightUpperArm)},
+      legIn:{left:twist(N.leftUpperLeg, right), right:twist(N.rightUpperLeg, left)}, footIn:{left:twist(N.leftFoot, right), right:twist(N.rightFoot, left)},
+      legSide:{left:side(N.leftUpperLeg), right:side(N.rightUpperLeg)}, shinSide:{left:side(N.leftLowerLeg), right:side(N.rightLowerLeg)},
+      armOut:{left:twist(N.leftUpperArm, left), right:twist(N.rightUpperArm, right)}};
   }
   function walkTargets(ph, amt, t, c){
     const T = {}, set = (n,x,y,z) => { T[n] = [x,y,z]; };
-    const G = c ? gaitSigns(c) : {foot:1, legLen:0.75, yaw:{hips:1,spine:1,chest:1,head:1}, roll:{hips:1,spine:1,chest:1,head:1}, arm:{left:1,right:1}};
-    const r = c ? Math.max(0, Math.min(1, (c.speed - 1)/0.22)) : 0, mix = (k, p) => gaitAt(GAIT.walk[k], p)*(1 - r) + gaitAt(GAIT.run[k], p)*r;
-    const p = ((ph/(Math.PI*2)) % 1 + 1) % 1, pr = (p + 0.5) % 1, C = Math.cos(2*Math.PI*p), S = Math.sin(2*Math.PI*p);
+    const G = c ? gaitSigns(c) : null; if (!G) return {};
+    const r = Math.max(0, Math.min(1, (c.speed - 1)/0.22)), mix = (k, p) => gaitAt(GAIT.walk[k], p)*(1 - r) + gaitAt(GAIT.run[k], p)*r;
+    const p = ((ph/(Math.PI*2)) % 1 + 1) % 1, pr = (p + 0.5) % 1, C = Math.cos(2*Math.PI*p), S = Math.sin(2*Math.PI*p), TAU = Math.PI*2;
     const idle = 1 - amt, shift = Math.sin(t*0.45);
-    // legs
-    set('leftUpperLeg', -mix('hip', p)*amt, 0, 0); set('rightUpperLeg', -mix('hip', pr)*amt, 0, 0);
-    set('leftLowerLeg', mix('knee', p)*amt + idle*(shift > 0 ? 6*shift : 0) + 2*idle, 0, 0); set('rightLowerLeg', mix('knee', pr)*amt + idle*(shift < 0 ? -6*shift : 0) + 2*idle, 0, 0);
+    // legs (sagittal)
+    const hipL = mix('hip', p)*amt, hipR = mix('hip', pr)*amt;
+    const kneeL = mix('knee', p)*amt + idle*(4 + (shift > 0 ? 6*shift : 0)), kneeR = mix('knee', pr)*amt + idle*(4 + (shift < 0 ? -6*shift : 0));
+    set('leftUpperLeg', -hipL, 0, 0); set('rightUpperLeg', -hipR, 0, 0);
+    set('leftLowerLeg', kneeL, 0, 0); set('rightLowerLeg', kneeR, 0, 0);
     set('leftFoot', -mix('ank', p)*amt, 0, 0); set('rightFoot', -mix('ank', pr)*amt, 0, 0);
-    // pelvis: turns with the leading leg, drops on the swing side, sways over the stance foot
-    const yawP = 5*(1 + 0.5*r)*C*amt;                                                    // + = left hip forward
-    const list = (4*(bump(p*2*Math.PI, 0.16*2*Math.PI, 0.7) - bump(p*2*Math.PI, 0.66*2*Math.PI, 0.7)))*amt*(1 - 0.4*r);   // + = left side up
+    set('leftToes', -mix('toe', p)*amt, 0, 0); set('rightToes', -mix('toe', pr)*amt, 0, 0);
+    // knock-kneed (内股): thighs turned in and drawn together, shins back out so the feet stay under the hips, toes a little in.
+    // When jogging the thigh turns in more during the swing, which flicks the heel outward.
+    const swingIn = q => 14*r*Math.sin(Math.PI*Math.min(1, Math.max(0, (q - 0.42)/0.5)));
+    const inL = 7 + 3*idle + swingIn(p), inR = 7 + 3*idle + swingIn(pr), add = 3.5 - r, shin = 2.5;
+    // pelvis: turns with the leading leg, drops on the swing side, sways over the stance foot (a little more than a man's)
+    const yawP = 6*(1 + 0.2*r)*C*amt;
+    const list = (5*(bump(p*TAU, 0.16*TAU, 0.7) - bump(p*TAU, 0.66*TAU, 0.7)))*amt*(1 - 0.3*r);
     const idleRoll = idle*shift*2.5;
     set('hips', 0, G.yaw.hips*yawP, -G.roll.hips*(list + idleRoll));
-    // keep the feet under the body: undo the pelvic drop and the sideways sway at the hip joints
-    const L0 = G.legLen, sway = Math.sin(2*Math.PI*p)*L0*0.028*(1 - 0.6*r)*amt, legZ = G.roll.hips*list + (sway/L0)*(180/Math.PI)/G.foot;
-    T.leftUpperLeg[2] = legZ; T.rightUpperLeg[2] = legZ;
-    // trunk counter-rotates so the shoulders turn against the hips and the head stays level and forward
-    set('spine', 3*amt + 7*r + Math.sin(t*1.6)*0.8*idle, G.yaw.spine*(-0.9*yawP), -G.roll.spine*(-0.7*list - idle*shift*1.5 - idleRoll*0.4));
-    set('chest', 1.5*amt + Math.sin(4*Math.PI*p)*0.8*amt, G.yaw.chest*(-0.6*yawP), -G.roll.chest*(-0.2*list));
-    set('head', -2*amt - 2*r - Math.sin(4*Math.PI*p)*0.8*amt, G.yaw.head*(0.5*yawP) + idle*Math.sin(t*0.3)*8, -G.roll.head*(-0.1*list) - idle*shift*1.5);
-    // arms swing from the shoulder, opposite to the legs; the elbow bends more on the forward swing
-    const amp = (13 + 27*r)*amt, swL = -C*amp + 2*amt, swR = C*amp + 2*amt;           // + = forward
-    const lag = Math.sin(2*Math.PI*p - 0.5);   // arms trail the legs a little
-    const swL2 = -lag*amp*0.15 + swL, swR2 = lag*amp*0.15 + swR;
-    set('leftUpperArm', -G.arm.left*swL2, 0, -71 - 3*r + idle*Math.sin(t*0.6)*1.5); set('rightUpperArm', -G.arm.right*swR2, 0, 71 + 3*r - idle*Math.sin(t*0.6)*1.5);
-    const elb = s => 10 + Math.max(0, s)*0.55 + amt*6 + r*72;
-    set('leftLowerArm', 0, -elb(swL2), 0); set('rightLowerArm', 0, elb(swR2), 0);
-    set('leftHand', 0, 0, 4 + 6*r); set('rightHand', 0, 0, -4 - 6*r);
-    Object.assign(T, fingerTargets('left', r > 0.5 ? 'fist' : 'relax'), fingerTargets('right', r > 0.5 ? 'fist' : 'relax'));
-    // centre of mass: highest over each stance foot, lowest at double support; sideways over the stance foot
-    const L = G.legLen;
-    T._lift = r*amt*L*0.03*(0.5 + 0.5*Math.cos(4*Math.PI*(p - 0.45)));   // airborne moments when running
+    const L0 = G.legLen, sway = S*L0*0.032*(1 - 0.5*r)*amt, legZ = G.roll.hips*list + (sway/L0)*(180/Math.PI)/G.foot;
+    T.leftUpperLeg[1] = G.legIn.left*inL; T.rightUpperLeg[1] = G.legIn.right*inR;
+    T.leftUpperLeg[2] = legZ + add*G.legSide.left; T.rightUpperLeg[2] = legZ - add*G.legSide.right;
+    T.leftLowerLeg[2] = -shin*G.shinSide.left; T.rightLowerLeg[2] = shin*G.shinSide.right;
+    T.leftFoot[1] = G.footIn.left*(4 - 2*r); T.rightFoot[1] = G.footIn.right*(4 - 2*r);
+    // trunk counter-rotates gently; upright, head steady and forward
+    set('spine', 2*amt + 2*r + Math.sin(t*1.6)*0.8*idle, G.yaw.spine*(-0.75*yawP), -G.roll.spine*(-0.7*list - idle*shift*1.5 - idleRoll*0.4));
+    set('chest', 1*amt, G.yaw.chest*(-0.5*yawP), -G.roll.chest*(-0.2*list));
+    set('head', -1*amt, G.yaw.head*(0.25*yawP) + idle*Math.sin(t*0.3)*8, -G.roll.head*(-0.1*list) - idle*shift*1.5);
+    // arms: small swing close to the body with soft elbows; jogging bends the elbows and opens the forearms out (女の子走り)
+    const amp = (9 + 3*r)*amt, lag = Math.sin(TAU*p - 0.5);
+    const swL = -C*amp - lag*amp*0.15 + 1.5*amt, swR = C*amp + lag*amp*0.15 + 1.5*amt;
+    const flap = r*Math.sin(2*TAU*p)*6;
+    set('leftUpperArm', -G.arm.left*(swL - 6*r), G.armOut.left*((6 + 24*r)*amt + flap), -72 - 4*amt - 4*r + idle*Math.sin(t*0.6)*1.5);
+    set('rightUpperArm', -G.arm.right*(swR - 6*r), G.armOut.right*((6 + 24*r)*amt - flap), 72 + 4*amt + 4*r - idle*Math.sin(t*0.6)*1.5);
+    const elb = s => 14 + Math.max(0, s)*0.6 + amt*8 + r*66;
+    set('leftLowerArm', 0, -elb(swL), 0); set('rightLowerArm', 0, elb(swR), 0);
+    set('leftHand', 0, 0, 5 + 8*r); set('rightHand', 0, 0, -5 - 8*r);
+    Object.assign(T, fingerTargets('left', 'relax'), fingerTargets('right', 'relax'));
+    // body height: follows the legs, but only part of the geometric dip (heel and toe rocking keep real walkers higher)
+    const hgt = (h, k) => G.th*Math.cos(h*Math.PI/180) + G.sh*Math.cos((h - k)*Math.PI/180);
+    const dropAt = q => (G.th + G.sh) - Math.max(hgt(mix('hip', q)*amt, mix('knee', q)*amt), hgt(mix('hip', (q + 0.5) % 1)*amt, mix('knee', (q + 0.5) % 1)*amt));
+    const dNow = (G.th + G.sh) - Math.max(hgt(hipL, kneeL), hgt(hipR, kneeR)), dRef = Math.min(dropAt(0.3), dropAt(0.8));
+    T._drop = dRef + 0.35*(dNow - dRef);
+    T._lift = r*amt*L0*0.012*(0.5 + 0.5*Math.cos(4*Math.PI*(p - 0.45)));
     T._sway = sway;
     return T;
   }
@@ -8393,7 +8417,7 @@ body.zen .poseMoveBar{display:none !important}
     const gaitW = (!posing && T._sway !== undefined) ? Math.min(1, c.speed) : 0, k = k0 + (1 - k0)*gaitW*0.85;   // prop motions are already smooth; follow them exactly so the rings stay put
     for (const n in N){ const b = N[n], q = T[n] || [0,0,0];
       b.rotation.x += (-q[0]*D - b.rotation.x)*k; b.rotation.y += (q[1]*D - b.rotation.y)*k; b.rotation.z += (-q[2]*D - b.rotation.z)*k; }
-    const drop = (posing || c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'hide' || c.mode === 'wc') ? legDropOf(N) : c.mode === 'lie' ? 0 : T._sway !== undefined ? legDropOf(N) - (T._lift || 0) : -(T._bob || 0);
+    const drop = (posing || c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'hide' || c.mode === 'wc') ? legDropOf(N) : c.mode === 'lie' ? 0 : T._sway !== undefined ? (T._drop !== undefined ? T._drop : legDropOf(N)) - (T._lift || 0) : -(T._bob || 0);
     const postureDrop = posing ? (ps.postureDrop || 0) : 0;
     N.hips.position.y += (c.hipsRestY - drop - postureDrop - N.hips.position.y)*k;
     { const G = c._gs && c._gs.vrm === c.vrm ? c._gs : null, want = (G && T._sway !== undefined && !posing) ? T._sway : 0, cur = c._swayOff || 0, nx = cur + (want - cur)*k;
