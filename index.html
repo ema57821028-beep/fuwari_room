@@ -6779,6 +6779,17 @@ body.zen .poseMoveBar{display:none !important}
       }
     }
   }
+  // Keep the mouth aligned with the mirror throughout motion: move the active
+  // motion root 3.5 cm toward the mirror (local +Z). The still/base pose is
+  // deliberately untouched, and hand IK continues to hold the frame.
+  {
+    for (const motion of Object.values(PROP_MOTIONS.mirror || {})) {
+      if (!motion || !Array.isArray(motion.h)) continue;
+      for (const frame of motion.h) {
+        if (Array.isArray(frame) && typeof frame[2] === 'number') frame[2] += 0.035;
+      }
+    }
+  }
   const PROP_MOTION_LABELS = [[null,'じっとする'],['normal','通常'],['intense','激しく'],['exhaust','力尽きる'],['tremble','ふるえる'],['special','']];
   const SPECIAL_LABEL = {bench:'前後に揺れる', table:'前後に揺れる', pole:'腰をふる', x:'腰をふる', mirror:'首を前後に', deliveryBed:'腰をくねらせる'};
   let propLoop = true, propSpeed = 1;
@@ -6955,7 +6966,7 @@ body.zen .poseMoveBar{display:none !important}
     if (p.id === 'mirror') {
       const mirrorRoot = specialPropRoots.get('mirror');
       if (mirrorRoot && mirrorRoot.userData.mouthTarget) {
-        makeMouthable(mirrorRoot.userData.mouthTarget, {mode:'hold', only:c, reach:0.14, scale:1, priority:100});
+        makeMouthable(mirrorRoot.userData.mouthTarget, {mode:'hold', only:c, reach:0.18, scale:1, priority:100});
       } else console.warn('透明ミラーの口元判定ターゲットが見つかりません');
     }
     const yaw = p.yaw + (pose.yaw || 0), h = pose.hips || [0, 0, 0], cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
