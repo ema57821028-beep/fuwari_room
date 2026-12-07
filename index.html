@@ -4588,21 +4588,74 @@ body.zen .poseMoveBar{display:none !important}
   const bump = (ph, ce, w) => Math.exp(-Math.pow(wrap(ph - ce)/w, 2));
   function legGait(ph){ return { front: 20*Math.cos(ph) + 3, knee: 4 + 14*bump(ph, 0.25*Math.PI, 0.35) + 58*bump(ph, 1.45*Math.PI, 0.5),
     foot: 16*bump(ph, 1.1*Math.PI, 0.3) - 10*bump(ph, 1.6*Math.PI, 0.35) - 6*bump(ph, 0, 0.3) }; }
-  function walkTargets(ph, amt, t){
-    const T = {}, set = (n,x,y,z) => { T[n] = [x,y,z]; }; const L = legGait(ph), R = legGait(ph + Math.PI);
+  // ---------- natural gait ----------
+  // Joint angles over one gait cycle (0 = left heel strike), sampled every 10 %, after normative
+  // clinical gait data (hip/knee flexion +, ankle dorsiflexion +). Running uses its own curves.
+  // The stance-phase hip samples are solved so the planted foot travels back at an even pace (no foot skating);
+  // one cycle then covers GAIT_STRIDE leg lengths.
+  const GAIT = {
+    walk:{hip:[30, 26.3, 17.9, 4.7, -6.4, -9.4, -10, 0, 17, 28], knee:[3, 15, 17, 9, 5, 18, 40, 61, 44, 11], ank:[-1, -5, 3, 8, 10, 5, -15, -9, 1, 2]},
+    run: {hip:[34, 28, 14, 0, -10, -4, 18, 36, 44, 42], knee:[20, 38, 30, 16, 22, 62, 98, 102, 70, 34], ank:[4, 14, 8, -14, -20, -6, 8, 10, 6, 4]}
+  };
+  const GAIT_STRIDE = {walk:1.58, run:1.9};
+  function gaitAt(arr, p){   // periodic Catmull-Rom through the 10 samples
+    const n = arr.length, x = ((p % 1) + 1) % 1 * n, i = Math.floor(x), f = x - i, g = k => arr[((i + k) % n + n) % n];
+    const a = g(-1), b = g(0), c = g(1), d = g(2);
+    return b + 0.5*f*(c - a + f*(2*a - 5*b + 4*c - d + f*(3*(b - c) + d - a)));
+  }
+  // Which way each joint turns differs between models (VRM0 / VRM1, rig axes), so measure it once per model.
+  function gaitSigns(c){
+    if (c._gs && c._gs.vrm === c.vrm) return c._gs;
+    const N = c.nodes, f = fwdOf(c), up = new THREE.Vector3(0, 1, 0), left = new THREE.Vector3().crossVectors(up, f), down = up.clone().negate();
+    const pq = n => n && n.parent ? n.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+    const ax = (n, x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(pq(n));
+    const yaw = n => Math.sign(new THREE.Vector3().crossVectors(ax(n, 0, 1, 0), left).dot(f)) || 1;        // + y turns the left side forward
+    const roll = n => Math.sign(new THREE.Vector3().crossVectors(ax(n, 0, 0, 1), left).y) || 1;           // rotation.z > 0 lifts the left side
+    const arm = n => Math.sign(new THREE.Vector3().crossVectors(ax(n, 1, 0, 0), down).dot(f)) || 1;       // rotation.x > 0 swings a hanging arm forward
+    const wd = (a, b) => a && b ? a.getWorldPosition(new THREE.Vector3()).distanceTo(b.getWorldPosition(new THREE.Vector3())) : 0;
+    const legLen = (wd(N.leftUpperLeg, N.leftLowerLeg) + wd(N.leftLowerLeg, N.leftFoot)) || 0.75;
+    const leftLocal = N.hips && N.hips.parent ? left.clone().applyQuaternion(pq(N.hips).invert()).setY(0).normalize() : new THREE.Vector3(1, 0, 0);
+    const foot = Math.sign(new THREE.Vector3().crossVectors(ax(N.leftUpperLeg, 0, 0, 1), down).dot(left)) || 1;   // rotation.z > 0 moves a foot to the left
+    c.gaitLen = legLen; c._swayOff = 0;
+    return c._gs = {vrm:c.vrm, legLen, leftLocal, foot, yaw:{hips:yaw(N.hips), spine:yaw(N.spine), chest:yaw(N.chest), head:yaw(N.head)},
+      roll:{hips:roll(N.hips), spine:roll(N.spine), chest:roll(N.chest), head:roll(N.head)}, arm:{left:arm(N.leftUpperArm), right:arm(N.rightUpperArm)}};
+  }
+  function walkTargets(ph, amt, t, c){
+    const T = {}, set = (n,x,y,z) => { T[n] = [x,y,z]; };
+    const G = c ? gaitSigns(c) : {foot:1, legLen:0.75, yaw:{hips:1,spine:1,chest:1,head:1}, roll:{hips:1,spine:1,chest:1,head:1}, arm:{left:1,right:1}};
+    const r = c ? Math.max(0, Math.min(1, (c.speed - 1)/0.22)) : 0, mix = (k, p) => gaitAt(GAIT.walk[k], p)*(1 - r) + gaitAt(GAIT.run[k], p)*r;
+    const p = ((ph/(Math.PI*2)) % 1 + 1) % 1, pr = (p + 0.5) % 1, C = Math.cos(2*Math.PI*p), S = Math.sin(2*Math.PI*p);
     const idle = 1 - amt, shift = Math.sin(t*0.45);
-    set('leftUpperLeg', -L.front*amt, 0, 0); set('rightUpperLeg', -R.front*amt, 0, 0);
-    set('leftLowerLeg', L.knee*amt + idle*(shift > 0 ? 6*shift : 0) + 2, 0, 0); set('rightLowerLeg', R.knee*amt + idle*(shift < 0 ? -6*shift : 0) + 2, 0, 0);
-    set('leftFoot', L.foot*amt, 0, 0); set('rightFoot', R.foot*amt, 0, 0);
-    set('hips', 0, -Math.sin(ph)*6*amt, Math.cos(ph)*3*amt + idle*shift*2.5);
-    set('spine', 3*amt + Math.sin(t*1.6)*0.8*idle, Math.sin(ph)*4*amt, -Math.cos(ph)*1.5*amt - idle*shift*1.5);
-    set('chest', 2*amt, Math.sin(ph)*5*amt, 0);
-    set('head', -2*amt, -Math.sin(ph)*3*amt + idle*Math.sin(t*0.3)*8, -idle*shift*1.5);
-    const la = -Math.cos(ph)*16*amt + 4*amt, ra = Math.cos(ph)*16*amt + 4*amt;
-    set('leftUpperArm', 0, -la, -71 + idle*Math.sin(t*0.6)*1.5); set('rightUpperArm', 0, ra, 71 - idle*Math.sin(t*0.6)*1.5);
-    set('leftLowerArm', 0, -(12 + Math.max(0, la)*0.9), 0); set('rightLowerArm', 0, 12 + Math.max(0, ra)*0.9, 0);
-    set('leftHand', 0, 0, 4); set('rightHand', 0, 0, -4);
-    T._bob = (-Math.cos(2*ph)*0.016 - 0.008)*amt; return T;
+    // legs
+    set('leftUpperLeg', -mix('hip', p)*amt, 0, 0); set('rightUpperLeg', -mix('hip', pr)*amt, 0, 0);
+    set('leftLowerLeg', mix('knee', p)*amt + idle*(shift > 0 ? 6*shift : 0) + 2*idle, 0, 0); set('rightLowerLeg', mix('knee', pr)*amt + idle*(shift < 0 ? -6*shift : 0) + 2*idle, 0, 0);
+    set('leftFoot', -mix('ank', p)*amt, 0, 0); set('rightFoot', -mix('ank', pr)*amt, 0, 0);
+    // pelvis: turns with the leading leg, drops on the swing side, sways over the stance foot
+    const yawP = 5*(1 + 0.5*r)*C*amt;                                                    // + = left hip forward
+    const list = (4*(bump(p*2*Math.PI, 0.16*2*Math.PI, 0.7) - bump(p*2*Math.PI, 0.66*2*Math.PI, 0.7)))*amt*(1 - 0.4*r);   // + = left side up
+    const idleRoll = idle*shift*2.5;
+    set('hips', 0, G.yaw.hips*yawP, -G.roll.hips*(list + idleRoll));
+    // keep the feet under the body: undo the pelvic drop and the sideways sway at the hip joints
+    const L0 = G.legLen, sway = Math.sin(2*Math.PI*p)*L0*0.028*(1 - 0.6*r)*amt, legZ = G.roll.hips*list + (sway/L0)*(180/Math.PI)/G.foot;
+    T.leftUpperLeg[2] = legZ; T.rightUpperLeg[2] = legZ;
+    // trunk counter-rotates so the shoulders turn against the hips and the head stays level and forward
+    set('spine', 3*amt + 7*r + Math.sin(t*1.6)*0.8*idle, G.yaw.spine*(-0.9*yawP), -G.roll.spine*(-0.7*list - idle*shift*1.5 - idleRoll*0.4));
+    set('chest', 1.5*amt + Math.sin(4*Math.PI*p)*0.8*amt, G.yaw.chest*(-0.6*yawP), -G.roll.chest*(-0.2*list));
+    set('head', -2*amt - 2*r - Math.sin(4*Math.PI*p)*0.8*amt, G.yaw.head*(0.5*yawP) + idle*Math.sin(t*0.3)*8, -G.roll.head*(-0.1*list) - idle*shift*1.5);
+    // arms swing from the shoulder, opposite to the legs; the elbow bends more on the forward swing
+    const amp = (13 + 27*r)*amt, swL = -C*amp + 2*amt, swR = C*amp + 2*amt;           // + = forward
+    const lag = Math.sin(2*Math.PI*p - 0.5);   // arms trail the legs a little
+    const swL2 = -lag*amp*0.15 + swL, swR2 = lag*amp*0.15 + swR;
+    set('leftUpperArm', -G.arm.left*swL2, 0, -71 - 3*r + idle*Math.sin(t*0.6)*1.5); set('rightUpperArm', -G.arm.right*swR2, 0, 71 + 3*r - idle*Math.sin(t*0.6)*1.5);
+    const elb = s => 10 + Math.max(0, s)*0.55 + amt*6 + r*72;
+    set('leftLowerArm', 0, -elb(swL2), 0); set('rightLowerArm', 0, elb(swR2), 0);
+    set('leftHand', 0, 0, 4 + 6*r); set('rightHand', 0, 0, -4 - 6*r);
+    Object.assign(T, fingerTargets('left', r > 0.5 ? 'fist' : 'relax'), fingerTargets('right', r > 0.5 ? 'fist' : 'relax'));
+    // centre of mass: highest over each stance foot, lowest at double support; sideways over the stance foot
+    const L = G.legLen;
+    T._lift = r*amt*L*0.03*(0.5 + 0.5*Math.cos(4*Math.PI*(p - 0.45)));   // airborne moments when running
+    T._sway = sway;
+    return T;
   }
   const lieTargets = t => ({hips:[LIE_HIPS,0,0], spine:[0,0,0], chest:[Math.sin(t*1.2)*1.2,0,0], head:[0,0,0],
     leftUpperArm:[0,-6,-72], rightUpperArm:[0,6,72], leftLowerArm:[0,-10,0], rightLowerArm:[0,10,0],
@@ -8095,7 +8148,7 @@ body.zen .poseMoveBar{display:none !important}
     if (inBounds(nx, nz) && !inObstacle(nx, nz)){ c.pos.x = nx; c.pos.z = nz; moved = true; }
     else if (inBounds(nx, c.pos.z) && !inObstacle(nx, c.pos.z)){ c.pos.x = nx; moved = true; }
     else if (inBounds(c.pos.x, nz) && !inObstacle(c.pos.x, nz)){ c.pos.z = nz; moved = true; }
-    if (moved) c.walkPhase += step/(sp > 1 ? 1.6 : 1.0)*Math.PI*2;
+    if (moved) c.walkPhase += step/((c.gaitLen || 0.75)*(sp > 1 ? GAIT_STRIDE.run : GAIT_STRIDE.walk))*Math.PI*2;
     return moved;
   }
   function autopilot(c, t, dt){
@@ -8308,7 +8361,7 @@ body.zen .poseMoveBar{display:none !important}
   }
 
   function animate(c, t, dt, moving, running){
-    if (c.anim){ runAnim(c, dt); applyMotionFace(c, t, dt); c.vrm.update(dt); applyMirrorMouthMorphBoost(c); applyTongueMeshMorphs(c); return; }
+    if (c.anim){ c._swayOff = 0; runAnim(c, dt); applyMotionFace(c, t, dt); c.vrm.update(dt); applyMirrorMouthMorphBoost(c); applyTongueMeshMorphs(c); return; }
     const editing = c.poseActive, onProp = usingProp(c);
     const N = c.nodes, posing = editing || onProp;
     const ps = poseStateFor(c);
@@ -8316,7 +8369,7 @@ body.zen .poseMoveBar{display:none !important}
     updateTransparentMirrorFlex(c);
     updatePistonLink(c);
     if (onProp) applyPropFace(c, ps); else if (c.propFaceMouth !== undefined){ delete c.propFaceMouth; }
-    let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'hide' ? crouchTargets(t) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : (c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'wc') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : (c.mode === 'ride' && c.ride) ? VEH.targets(c, t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t);
+    let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'hide' ? crouchTargets(t) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : (c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'wc') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : (c.mode === 'ride' && c.ride) ? VEH.targets(c, t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t, c);
     if (!posing && c.mode === 'brush'){ const w = Math.sin(t*14);
       Object.assign(T, {rightUpperArm:[0,62,58], rightLowerArm:[0,135 + w*6,0], leftUpperArm:[0,-30,-60], leftLowerArm:[0,-70,0], head:[-4,0,0]});
       SHAPES.hashi = SHAPES.hashi || {label:'はし', c:[40, 40, 55, 80, 85]}; Object.assign(T, fingerTargets('right', 'hashi')); }   // grip the toothbrush
@@ -8329,23 +8382,6 @@ body.zen .poseMoveBar{display:none !important}
       Object.assign(T, {leftUpperArm:[0,-48,-52], rightUpperArm:[0,52 + w*6,50], leftLowerArm:[0,-78,0], rightLowerArm:[0,80 + w*10,0], spine:[5,0,0]}); }
     if (!posing && c.mode === 'hug' && c.social && c.social.phase === 'hold'){
       Object.assign(T, {leftUpperArm:[0,-58,-32], rightUpperArm:[0,58,32], leftLowerArm:[0,-105,0], rightLowerArm:[0,105,0], spine:[6,0,0], chest:[4,0,0], head:[8,18,0]}); }
-    if (running && T.spine) {
-      // General-purpose energetic sprint accent: stronger counter-swing through the
-      // torso and arms, without changing the character's world-space anchor.
-      const sprintPhase = t * 11.5 + c.id * 0.7;
-      const sprint = Math.min(1, Math.max(0, (c.speed - 0.55) / 0.7));
-      T.spine[0] += 8 * sprint;
-      T.spine[1] += Math.sin(sprintPhase) * 5.5 * sprint;
-      T.spine[2] += Math.cos(sprintPhase) * 4.5 * sprint;
-      T.chest = T.chest || [0,0,0];
-      T.chest[1] += Math.sin(sprintPhase + Math.PI) * 3.5 * sprint;
-      T.head = T.head || [0,0,0];
-      T.head[2] += Math.sin(sprintPhase * 0.5) * 2.2 * sprint;
-      T.leftUpperArm = [0, -(Math.sin(sprintPhase) * 22 + 12) * sprint - 8, -78];
-      T.rightUpperArm = [0, (Math.sin(sprintPhase) * 22 + 12) * sprint + 8, 78];
-      T.leftLowerArm = [0, -75 - Math.max(0, Math.sin(sprintPhase)) * 22 * sprint, 0];
-      T.rightLowerArm = [0, 75 + Math.max(0, -Math.sin(sprintPhase)) * 22 * sprint, 0];
-    }
     if (!posing && c.mode !== 'sit' && c.speed < 0.3){ (T.chest = T.chest || [0,0,0])[0] += Math.sin(t*1.6 + c.id)*1.0; }
     if (!posing && c.kickAt && t < c.kickAt + 0.45){ const p = Math.max(0, Math.min(1, (t - c.kickAt)/0.45));
       const a = p < 0.35 ? 28*(p/0.35) : 28 - 95*((p - 0.35)/0.65)*(1 - Math.max(0, p - 0.8)*2.5), kn = p < 0.35 ? 55*(p/0.35) : 55*(1 - (p - 0.35)/0.65);
@@ -8353,12 +8389,15 @@ body.zen .poseMoveBar{display:none !important}
     if (!posing && c.mode === 'window'){ T.head = [-12,0,0]; T.leftUpperArm = [0,-40,-60]; T.rightUpperArm = [0,40,60]; T.leftLowerArm = [0,-70,0]; T.rightLowerArm = [0,70,0]; }
     if (!posing && t < c.happyUntil && c.mode !== 'sit' && c.speed < 0.3) T.head = [0, 0, Math.sin(t*6)*6];
     if (!posing && c.eating) eatTick(c, t, T);
-    const k = (onProp && c.propUse.motion) ? 1 : 1 - Math.pow(0.002, dt);   // prop motions are already smooth; follow them exactly so the rings stay put
+    const k0 = (onProp && c.propUse.motion) ? 1 : 1 - Math.pow(0.002, dt);
+    const gaitW = (!posing && T._sway !== undefined) ? Math.min(1, c.speed) : 0, k = k0 + (1 - k0)*gaitW*0.85;   // prop motions are already smooth; follow them exactly so the rings stay put
     for (const n in N){ const b = N[n], q = T[n] || [0,0,0];
       b.rotation.x += (-q[0]*D - b.rotation.x)*k; b.rotation.y += (q[1]*D - b.rotation.y)*k; b.rotation.z += (-q[2]*D - b.rotation.z)*k; }
-    const drop = (posing || c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'hide' || c.mode === 'wc') ? legDropOf(N) : c.mode === 'lie' ? 0 : -(T._bob || 0);
+    const drop = (posing || c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'hide' || c.mode === 'wc') ? legDropOf(N) : c.mode === 'lie' ? 0 : T._sway !== undefined ? legDropOf(N) - (T._lift || 0) : -(T._bob || 0);
     const postureDrop = posing ? (ps.postureDrop || 0) : 0;
     N.hips.position.y += (c.hipsRestY - drop - postureDrop - N.hips.position.y)*k;
+    { const G = c._gs && c._gs.vrm === c.vrm ? c._gs : null, want = (G && T._sway !== undefined && !posing) ? T._sway : 0, cur = c._swayOff || 0, nx = cur + (want - cur)*k;
+      if (G && nx !== cur){ N.hips.position.addScaledVector(G.leftLocal, nx - cur); } c._swayOff = G ? nx : 0; }
     if (c.ik) for (const side of ['right','left']){ const ik = c.ik[side]; if (!ik) continue;
       ik.w += ((ik.on === false ? 0 : 1) - ik.w) * Math.min(1, dt*7);
       if (ik.on === false && ik.w < 0.01){ delete c.ik[side]; continue; }
