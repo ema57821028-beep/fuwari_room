@@ -2380,7 +2380,7 @@ body.zen .poseMoveBar{display:none !important}
     const props = (c.props || []).map(r => ({r, parent: r.obj.parent})); props.forEach(({r}) => r.obj.parent && r.obj.parent.remove(r.obj));
     const old = c.vrm; c.group.remove(old.scene); try { THREE_VRM.VRMUtils.deepDispose(old.scene); } catch(e){}
     c.group.add(v.scene); if (v.lookAt) v.lookAt.target = camera;
-    c.vrm = v; c.nodes = nodes; c.tongueMeshes = findTongues(v); c.wd = null; c.wdPatched = false; c._fit = null; c.hipsRestY = nodes.hips.position.y;
+    c.vrm = v; c.nodes = nodes; c.tongueMeshes = findTongues(v); c.wd = null; c.wdPatched = false; c._fit = null; c._mirrorMouthAutoFit = null; c.hipsRestY = nodes.hips.position.y;
     c.origTex = new Map(); c.texCache = new Map(); c.garmentVisibility = new Map(); c.skinTexs = []; c.skinTexByMat = new Map(); c.clothesOff = false; c.solidCache = new Map();
     try { analyzeClosetVRM(c); } catch(e) { console.warn('VRM analysis', e); }
     props.forEach(({r}) => { try { (r.target === 'world' ? c.group : (propTarget(c, r.target) || c.group)).add(r.obj); } catch(e){} });
@@ -4993,6 +4993,59 @@ body.zen .poseMoveBar{display:none !important}
     MOUTHABLES.add(obj); return obj;
   }
   function unmakeMouthable(obj){ MOUTHABLES.delete(obj); if (obj && obj.userData) delete obj.userData.mouth; }
+
+  // Transparent-mirror mouth calibration is per VRM.  It measures the actual
+  // morph-target displacement behind each standard vowel expression, then
+  // compensates for unusually weak/strong morphs.  It never moves the avatar,
+  // changes the mirror, or changes the mouth reference position.
+  function mirrorMouthAutoGains(c){
+    if (c._mirrorMouthAutoFit && c._mirrorMouthAutoFit.vrm === c.vrm) return c._mirrorMouthAutoFit.gains;
+    const em = c.vrm && c.vrm.expressionManager, gains = {};
+    const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+    let headH = 0;
+    try {
+      const rawHead = c.vrm.humanoid.getRawBoneNode('head');
+      if (rawHead){
+        c.group.updateMatrixWorld(true); rawHead.updateWorldMatrix(true, true);
+        headH = new THREE.Box3().setFromObject(rawHead).getSize(new THREE.Vector3()).y;
+      }
+    } catch(e){}
+    // A normalized head-height reference keeps calibration proportional across
+    // differently sized avatars.  This is a morph-strength reference only.
+    const reference = Math.max(0.0035, (headH || 0.22) * 0.045);
+    for (const vowel of MOUTH_VOWELS){
+      let response = 0;
+      try {
+        const ex = em && em.getExpression(vowel), binds = ex && ex.binds || [];
+        for (const bind of binds){
+          const mesh = bind.mesh, g = mesh && mesh.geometry, idx = bind.index;
+          if (!g || !Number.isInteger(idx)) continue;
+          const base = g.attributes && g.attributes.position;
+          const targets = g.morphAttributes && g.morphAttributes.position;
+          const morph = targets && targets[idx];
+          if (!base || !morph) continue;
+          const count = Math.min(base.count, morph.count), step = Math.max(1, Math.floor(count / 1800));
+          let local = 0;
+          for (let i = 0; i < count; i += step){
+            const by = base.getY(i), my = morph.getY(i);
+            const dy = g.morphTargetsRelative ? my : my - by;
+            const bx = base.getX(i), mx = morph.getX(i);
+            const dx = g.morphTargetsRelative ? mx : mx - bx;
+            const bz = base.getZ(i), mz = morph.getZ(i);
+            const dz = g.morphTargetsRelative ? mz : mz - bz;
+            local = Math.max(local, Math.sqrt(dx*dx + dy*dy + dz*dz));
+          }
+          response = Math.max(response, local * Math.abs(bind.weight == null ? 1 : bind.weight));
+        }
+      } catch(e){}
+      // Missing morphs remain neutral; available morphs are normalized to the
+      // avatar's head scale, with conservative limits to avoid over-driving.
+      gains[vowel] = response > 1e-5 ? clamp(reference / response, 0.65, 1.8) : 1;
+    }
+    c._mirrorMouthAutoFit = {vrm:c.vrm, gains};
+    return gains;
+  }
+
   const _mfQ = new THREE.Quaternion(), _mfQ2 = new THREE.Quaternion(), _mfV = new THREE.Vector3(), _mfS = new THREE.Vector3();
   // lips in world space, following the head's tilt and turn
   function lipsFrame(c){
@@ -5049,7 +5102,8 @@ body.zen .poseMoveBar{display:none !important}
       st.last = null; }
     if (best){
       const sh = best.M.shape || shapeToVowels(best.m.w, best.m.h, best.M.mode), k = Math.pow(best.near, 0.7)*best.M.scale;
-      goal = {}; for (const v of MOUTH_VOWELS) goal[v] = Math.min(1, (sh[v] || 0)*k);
+      const autoGains = best.M.mirrorAutoFit ? mirrorMouthAutoGains(c) : null;
+      goal = {}; for (const v of MOUTH_VOWELS) goal[v] = Math.min(1, (sh[v] || 0)*k*(autoGains ? autoGains[v] : 1));
       st.last = best.o; st.lastM = best.M; st.lastNear = best.near; st.lastShape = sh;
     }
     else if (t < st.chewUntil && st.lastShape){
@@ -6990,7 +7044,10 @@ body.zen .poseMoveBar{display:none !important}
     if (p.id === 'mirror') {
       const mirrorRoot = specialPropRoots.get('mirror');
       if (mirrorRoot && mirrorRoot.userData.mouthTarget) {
-        makeMouthable(mirrorRoot.userData.mouthTarget, {mode:'hold', only:c, reach:0.18, scale:1.12, shape:{aa:0.58, ih:0, ou:0.42, ee:0, oh:0.92}, priority:100});
+        // Use the real dimensions of the purple stem/tip to derive the mouth
+        // shape.  Per-VRM morph calibration compensates expression strength;
+        // the prop geometry, position, scale and motion are deliberately untouched.
+        makeMouthable(mirrorRoot.userData.mouthTarget, {mode:'hold', only:c, reach:0.18, scale:1.12, mirrorAutoFit:true, priority:100});
       } else console.warn('透明ミラーの口元判定ターゲットが見つかりません');
     }
     const yaw = p.yaw + (pose.yaw || 0), h = pose.hips || [0, 0, 0], cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
