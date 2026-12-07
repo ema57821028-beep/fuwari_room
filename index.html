@@ -6964,6 +6964,8 @@ body.zen .poseMoveBar{display:none !important}
     const p = SPECIAL_PROPS.find(x => x.id === c.propUse.id);
     const prev = c.propUse.prevPose;
     if (c.propUse.id === 'mirror') {
+      c.transparentMirrorActive = false;
+      delete c.propFaceMouth;
       const mirrorRoot = specialPropRoots.get('mirror');
       if (mirrorRoot && mirrorRoot.userData.mouthTarget) unmakeMouthable(mirrorRoot.userData.mouthTarget);
     }
@@ -6982,8 +6984,12 @@ body.zen .poseMoveBar{display:none !important}
     // layer runs later in animate() and takes priority whenever an object is
     // actually at the lips. This makes every special-room prop motion use the
     // same shape-aware mouth system as eating, brushing and ordinary motions.
-    const F = Object.assign({}, PROP_FACE, (c.propUse && c.propUse.pose && c.propUse.pose.face) || {});
-    c.propFaceMouth = F.mouth || PROP_FACE.mouth;
+    const isTransparentMirror = !!(c.propUse && c.propUse.id === 'mirror');
+    const F = isTransparentMirror
+      ? {mouth:'neutral', eyesV:-14, tongueOut:0, tongueCurl:0}
+      : Object.assign({}, PROP_FACE, (c.propUse && c.propUse.pose && c.propUse.pose.face) || {});
+    c.propFaceMouth = F.mouth || (isTransparentMirror ? 'neutral' : PROP_FACE.mouth);
+    c.transparentMirrorActive = isTransparentMirror;
     ps.gaze = 'manual';
     setVal('eyes', 'vertical', F.eyesV, ps);
     setVal('tongue', 'out', F.tongueOut, ps);
@@ -7931,6 +7937,13 @@ body.zen .poseMoveBar{display:none !important}
             : (vowel === n ? 1 : 0));
         } catch(e){}
       });
+      if (c.transparentMirrorActive) {
+        const opening = fitM ? Math.max(fitM.aa || 0, fitM.oh || 0, fitM.ee || 0) : 0;
+        const roundness = fitM ? Math.max(fitM.oh || 0, fitM.ou || 0) : 0;
+        const extension = talk ? 0 : Math.max(0, Math.min(42, opening * 38));
+        const curl = talk ? 0 : Math.max(-35, Math.min(20, (roundness - (fitM ? (fitM.aa || 0) : 0)) * 32));
+        ps.tongue = Object.assign({}, ps.tongue || {}, {out:extension, curl});
+      }
     }
     setTongueExpressions(c, ps, dt, posing);
     // Manual eye sliders take control during pose editing; restore camera tracking outside pose mode.
