@@ -1830,7 +1830,7 @@ body.zen .poseMoveBar{display:none !important}
   // ================= CHARACTERS =================
   // the model that used to be built in now lives in IndexedDB like the others (model:default, else the first character's)
   async function decode(){
-    for (const k of ['default'].concat(chars.map(c => c.key))){ const r = await idb.get('model:' + k); if (r && r.buf) return r.buf.slice(0); }
+    const r = await idb.get('model:default'); if (r && r.buf) return r.buf.slice(0);
     throw new Error('nomodel'); }
   const loader = new THREE.GLTFLoader(); loader.register(p => new THREE_VRM.VRMLoaderPlugin(p));
   const BONES = (function(){ const n = ['hips','spine','chest','upperChest','neck','head','leftShoulder','rightShoulder','leftToes','rightToes','leftEye','rightEye','leftUpperArm','rightUpperArm','leftLowerArm','rightLowerArm','leftHand','rightHand','leftUpperLeg','rightUpperLeg','leftLowerLeg','rightLowerLeg','leftFoot','rightFoot'];
@@ -2628,11 +2628,13 @@ body.zen .poseMoveBar{display:none !important}
     const rec = await idb.get('bodyDonor');
     const key = rec && rec.buf ? (rec.id || 'custom') : 'builtin';
     if (bodyDonorCache && bodyDonorCache.key === key) return bodyDonorCache;
-    const raw = rec && rec.buf ? rec.buf.slice(0) : await decode();
+    let raw;
+    try { raw = rec && rec.buf ? rec.buf.slice(0) : await decode(); }
+    catch(e){ if (e && e.message === 'nomodel') throw new Error('素体VRMが登録されていないよ。クローゼットの「素体VRMを登録」で いつものあの子.vrm を選んでね'); throw e; }
     const v = await parseVRM(await unpackVRM(raw));
     v.scene.updateMatrixWorld(true);
     if (bodyDonorCache){ try { THREE_VRM.VRMUtils.deepDispose(bodyDonorCache.vrm.scene); } catch(e){} }
-    bodyDonorCache = {key, name: rec && rec.buf ? rec.name : '内蔵モデル', vrm:v};
+    bodyDonorCache = {key, name: rec && rec.buf ? rec.name : 'いつものあの子', vrm:v};
     return bodyDonorCache;
   }
   const isSkinMat = m => !!m && /(Body|Skin)/i.test(m.name || '') && !/Outline/i.test(m.name || '');
@@ -3522,14 +3524,16 @@ body.zen .poseMoveBar{display:none !important}
       renderCloset(); };
     const tt = document.createElement('span'); tt.textContent = '衣装を外したときに欠けた体を自動で補う'; tg.append(cb, tt); wrap.appendChild(tg);
     const donorLine = document.createElement('div'); donorLine.style.cssText = 'font-size:12px;opacity:.85;margin-bottom:6px'; donorLine.textContent = '素体：確認中…'; wrap.appendChild(donorLine);
-    idb.get('bodyDonor').then(r => { donorLine.textContent = '素体：' + (r && r.buf ? r.name : '内蔵モデル（標準）'); }).catch(() => { donorLine.textContent = '素体：内蔵モデル（標準）'; });
+    Promise.all([idb.get('bodyDonor'), idb.get('model:default')]).then(([r, d]) => {
+      donorLine.textContent = '素体：' + (r && r.buf ? r.name : d && d.buf ? 'いつものあの子（保存済み）' : '未登録（「素体VRMを登録」で いつものあの子.vrm を選んでね）');
+      reset.hidden = !(r && r.buf); }).catch(() => { donorLine.textContent = '素体：確認できなかったよ'; });
     const btns = document.createElement('div'); btns.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px';
     const add = document.createElement('button'); add.type = 'button'; add.className = 'small primary'; add.textContent = '素体VRMを登録'; add.disabled = swapping;
     add.onclick = () => { let inp = $('bodyDonorFile');
       if (!inp){ inp = document.createElement('input'); inp.type = 'file'; inp.id = 'bodyDonorFile'; inp.accept = '.vrm,.glb,application/octet-stream'; inp.hidden = true; document.body.appendChild(inp); inp.onchange = () => importBodyDonor(inp.files[0]); }
       inp.value = ''; inp.click(); };
-    const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'small'; reset.textContent = '内蔵モデルに戻す'; reset.disabled = swapping;
-    reset.onclick = async () => { await idb.del('bodyDonor'); toast('素体を内蔵モデルに戻したよ'); await refreshBodyPatch(); renderCloset(); };
+    const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'small'; reset.textContent = '素体の登録を解除'; reset.hidden = true; reset.disabled = swapping;
+    reset.onclick = async () => { await idb.del('bodyDonor'); toast('素体の登録を解除したよ'); await refreshBodyPatch(); renderCloset(); };
     btns.append(add, reset); wrap.appendChild(btns);
     const note = document.createElement('div'); note.style.cssText = 'font-size:11px;opacity:.7;line-height:1.45;margin-top:8px';
     note.textContent = '素体VRMには、VRoid Studioで「服で隠れる体のメッシュを削除」をオフにして書き出したVRM（服ありでもOK）が向いています。同じVRoid系の体なら肌のつながりが自然になります。';
