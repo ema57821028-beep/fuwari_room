@@ -4937,7 +4937,92 @@ body.zen .poseMoveBar{display:none !important}
     const rice = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), lam(0xfffaf0)); rice.scale.y = 0.7; rice.position.set(-0.03, 0.03, 0); f.add(rice);
     const omelet = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), lam(0xffd36e)); omelet.scale.set(1.2, 0.5, 0.8); omelet.position.set(0.03, 0.025, 0.01); f.add(omelet);
     const tom = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), lam(0xff6f7d)); tom.position.set(0.0, 0.03, -0.05); f.add(tom);
+    // each dish carries its bite shape: the piece that goes on the chopsticks, and the mouth shape that fits it
+    f.userData.items = [
+      {mesh: rice, left: 4, color: 0xfffaf0, piece: [0.016, 0.012, 0.016],          // small round mound → medium 'あ' with a little rounding
+        open: {aa: 0.55, oh: 0.25}, chew: {aa: 0.3, ou: 0.15}},
+      {mesh: omelet, left: 4, color: 0xffd36e, piece: [0.026, 0.009, 0.017],        // wide, flat slice → wide 'え'-ish opening
+        open: {aa: 0.4, ee: 0.55}, chew: {aa: 0.2, ee: 0.25}},
+      {mesh: tom, left: 2, color: 0xff6f7d, piece: [0.018, 0.018, 0.018],           // round ball → round 'お' opening
+        open: {oh: 0.8, aa: 0.15}, chew: {ou: 0.3, oh: 0.15}}];
     g.add(f); g.userData.food = f; }
+  // ---- eating at the table: chopsticks to the mouth, mouth shaped to fit each bite, then chewing ----
+  const EAT_DUR = 3.6;
+  const smooth01 = x => { x = Math.max(0, Math.min(1, x)); return x*x*(3 - 2*x); };
+  function startEating(c, plate){
+    stopEating(c);
+    const hashi = new THREE.Group(), stick = lam(0x9a5b3c);
+    [-0.006, 0.006].forEach(dx => { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0035, 0.2, 5), stick); s.position.set(dx, 0.1, 0); hashi.add(s); });
+    const piece = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), lam(0xffffff)); piece.visible = false;
+    const par = c.group.parent || scene; par.add(hashi); par.add(piece);
+    c.eating = {plate, hashi, piece, t0: clock.elapsedTime + Math.random()*1.2, n: -1, item: null, mouth: null, lift: 0};
+    // the right hand is placed by IK: just above the plate, or just in front of the mouth
+    c.ik = c.ik || {}; c.ik.right = {target: eatHandTarget, keep: true, w: 0, eat: true};
+  }
+  function eatHandTarget(c){
+    const e = c.eating; if (!e) return null; const N = c.nodes, fwd = fwdOf(c), right = rightOf(c);
+    const low = e.plate ? e.plate.getWorldPosition(new THREE.Vector3()) : N.hips.getWorldPosition(new THREE.Vector3()).addScaledVector(fwd, 0.35);
+    low.y += 0.16; low.addScaledVector(fwd, -0.2).addScaledVector(right, 0.06);
+    // below the chin and out in front, so the chopsticks (not the hand) reach the lips
+    const high = N.head.getWorldPosition(new THREE.Vector3()).addScaledVector(fwd, 0.25).addScaledVector(right, 0.1); high.y -= 0.1;
+    return low.lerp(high, e.lift || 0);
+  }
+  function stopEating(c){ const e = c.eating; if (!e) return; if (c.ik && c.ik.right && c.ik.right.eat) c.ik.right.on = false; [e.hashi, e.piece].forEach(o => o.parent && o.parent.remove(o)); c.eating = null; }
+  function nextBite(e){
+    const food = e.plate && e.plate.userData.food, items = food ? food.userData.items.filter(i => i.left > 0) : [];
+    if (!items.length) return null;
+    return items[e.n % items.length];
+  }
+  // arm + mouth for this frame; returns the phase info so the props can follow after the skeleton updates
+  function eatTick(c, t, T){
+    const e = c.eating, local = t - e.t0; if (local < 0) return;
+    const n = Math.floor(local / EAT_DUR), p = (local % EAT_DUR) / EAT_DUR;
+    if (n !== e.n){ e.n = n; e.item = nextBite(e); e.took = false; }
+    const it = e.item;
+    // hand: down at the plate → up to the mouth → back down
+    const lift = !it ? 0 : p < 0.16 ? 0 : p < 0.38 ? smooth01((p - 0.16)/0.22) : p < 0.47 ? 1 : p < 0.64 ? 1 - smooth01((p - 0.47)/0.17) : 0;
+    const scoop = it && p < 0.16 ? Math.sin(p/0.16*Math.PI) : 0;
+    e.lift = lift - scoop*0.04;
+    T.rightUpperArm = [0, 38, 62]; T.rightLowerArm = [0, 72, 0];
+    // hold the chopsticks: a loose grip instead of an open palm
+    SHAPES.hashi = SHAPES.hashi || {label:'はし', c:[40, 40, 55, 80, 85]};
+    Object.assign(T, fingerTargets('right', 'hashi'), fingerTargets('left', 'relax'));
+    T.head = [(-10 + lift*8) + scoop*4, 0, 0];
+    // the piece appears when picked up and disappears into the mouth
+    if (it && !e.took && p >= 0.12 && p < 0.44){ e.piece.visible = true; e.piece.material.color.setHex(it.color); e.piece.scale.set(...it.piece); }
+    if (it && !e.took && p >= 0.44){ e.took = true; e.piece.visible = false; it.left--; it.mesh.scale.multiplyScalar(0.86); if (it.left <= 0) it.mesh.visible = false; }
+    if (!it) e.piece.visible = false;
+    // mouth: opens to the bite's shape as it arrives, closes on it, then chews
+    const m = {}; e.mouth = m; if (!it) return;
+    const open = p < 0.28 ? 0 : p < 0.41 ? smooth01((p - 0.28)/0.13) : p < 0.47 ? 1 - smooth01((p - 0.41)/0.06) : 0;
+    for (const k in it.open) m[k] = (m[k] || 0) + it.open[k]*open;
+    if (p > 0.47 && p < 0.97){ const q = (p - 0.47)/0.5, env = Math.sin(q*Math.PI), chew = 0.5 - 0.5*Math.cos(q*EAT_DUR*0.5*Math.PI*2*3.2);
+      for (const k in it.chew) m[k] = (m[k] || 0) + it.chew[k]*chew*env;
+      T.head[0] += Math.sin(q*EAT_DUR*0.5*Math.PI*2*3.2)*1.2*env; }
+  }
+  const _eatH = new THREE.Vector3(), _eatT = new THREE.Vector3(), _eatM = new THREE.Vector3(), _eatP = new THREE.Vector3(), _eatD = new THREE.Vector3(), _eatUp = new THREE.Vector3(0, 1, 0), _eatQ = new THREE.Quaternion();
+  function eatProps(c){
+    const e = c.eating, N = c.nodes; if (!N.rightHand) return;
+    const par = e.hashi.parent; if (!par) return;
+    N.rightHand.getWorldPosition(_eatH);
+    // where the tip goes: the plate when low, the lips when lifted
+    if (e.plate) e.plate.getWorldPosition(_eatP).add(_eatD.set(0, 0.03, 0)); else _eatP.copy(_eatH).add(_eatD.set(0, -0.1, 0));
+    const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
+    if (N.head) N.head.getWorldPosition(_eatM); else _eatM.copy(_eatH);
+    _eatM.x += fx*0.075; _eatM.z += fz*0.075; _eatM.y += 0.025;
+    _eatT.copy(_eatP).lerp(_eatM, e.lift || 0);
+    _eatD.subVectors(_eatT, _eatH); let len = _eatD.length();
+    if (len < 0.04){ _eatD.set(fx, -0.3, fz); len = 0.04; }
+    _eatD.normalize(); len = Math.min(0.22, len);
+    // stick start a little inside the fingers, tip on the target
+    const base = _eatH.clone().addScaledVector(_eatD, 0.02), tip = _eatH.clone().addScaledVector(_eatD, len);
+    par.getWorldQuaternion(_eatQ); _eatQ.invert();
+    par.worldToLocal(base); par.worldToLocal(tip);
+    e.hashi.position.copy(base);
+    e.hashi.quaternion.setFromUnitVectors(_eatUp, _eatD.clone().applyQuaternion(_eatQ));
+    e.hashi.scale.set(1, Math.max(0.2, (len - 0.02)/0.2), 1);
+    e.piece.position.copy(tip);
+  }
   async function prepareLines(list, lines){
     if (typeof engineOf !== 'function') return;
     for (const c of list){ if (engineOf(c) !== 'el') continue;
@@ -5014,14 +5099,19 @@ body.zen .poseMoveBar{display:none !important}
       await Promise.race([prepShared, sleep(6000)]);
       await sleep(500);
       team.forEach(c => { say(COOKL.itadaki, 1800, c); c.happyUntil = clock.elapsedTime + 2; });
-      await sleep(2200);
-      for (const c of team.slice().sort(() => Math.random() - 0.5)){ say(pick(COOKL.eat), 1900, c); c.happyUntil = clock.elapsedTime + 2.5; await sleep(1500); }
-      await sleep(800);
+      await sleep(1600);
+      team.forEach((c, i) => startEating(c, groupCook.plates[i]));
+      const eatStart = performance.now();
+      await sleep(4500);
+      for (const c of team.slice().sort(() => Math.random() - 0.5)){ say(pick(COOKL.eat), 1900, c); c.happyUntil = clock.elapsedTime + 2.5; await sleep(2600); }
+      const left = 16000 - (performance.now() - eatStart); if (left > 0) await sleep(left);
+      team.forEach(stopEating);
+      await sleep(600);
       team.forEach(c => say(COOKL.gochi, 1800, c));
       await sleep(2000);
     } finally {
       (groupCook ? groupCook.objs : []).forEach(o => o.parent && o.parent.remove(o));
-      team.forEach(c => { c.busy = false; c.offstage = false; if (c.mode === 'dine' || c.mode === 'cook'){ c.mode = 'idle'; }
+      team.forEach(c => { stopEating(c); c.busy = false; c.offstage = false; if (c.mode === 'dine' || c.mode === 'cook'){ c.mode = 'idle'; }
         const out = c.pos.z < DINE.z ? -0.55 : 0.55; if (Math.abs(c.pos.x - DINE.x) < 1 && Math.abs(c.pos.z - DINE.z) < 1.2) c.pos.z = DINE.z + (c.pos.z < DINE.z ? -1.25 : 1.25);
         c.nextIdea = clock.elapsedTime + 2 + Math.random()*3; c.faceCamera = true; c.modeUntil = clock.elapsedTime + 2; });
       if (LIV.stove.by && team.includes(LIV.stove.by)) LIV.stove.by = null;
@@ -7664,6 +7754,7 @@ body.zen .poseMoveBar{display:none !important}
       T.rightUpperLeg = [a, 0, 0]; T.rightLowerLeg = [kn, 0, 0]; (T.spine = T.spine || [0,0,0])[0] -= 6*Math.sin(p*Math.PI); }
     if (!posing && c.mode === 'window'){ T.head = [-12,0,0]; T.leftUpperArm = [0,-40,-60]; T.rightUpperArm = [0,40,60]; T.leftLowerArm = [0,-70,0]; T.rightLowerArm = [0,70,0]; }
     if (!posing && t < c.happyUntil && c.mode !== 'sit' && c.speed < 0.3) T.head = [0, 0, Math.sin(t*6)*6];
+    if (!posing && c.eating) eatTick(c, t, T);
     const k = (onProp && c.propUse.motion) ? 1 : 1 - Math.pow(0.002, dt);   // prop motions are already smooth; follow them exactly so the rings stay put
     for (const n in N){ const b = N[n], q = T[n] || [0,0,0];
       b.rotation.x += (-q[0]*D - b.rotation.x)*k; b.rotation.y += (q[1]*D - b.rotation.y)*k; b.rotation.z += (-q[2]*D - b.rotation.z)*k; }
@@ -7684,13 +7775,16 @@ body.zen .poseMoveBar{display:none !important}
       em.setValue('blink', (c.mode === 'lie' && c.sleeping) ? 1 : bl*(1 - Math.min(1, c.faceW.happy + c.faceW.relaxed)*0.9));
       // Keep the selected Japanese vowel shape active while other face controls animate.
       const vowel = c.mouthVowel || 'neutral', talk = c.talking ? 0.25 + 0.6*Math.abs(Math.sin(t*15 + Math.sin(t*4.3)*2)) : 0;
-      ['aa','ih','ou','ee','oh'].forEach(n => { try { em.setValue(n, (talk && vowel === 'neutral') ? (n === 'aa' ? talk : n === 'oh' ? talk*0.3 : 0) : (vowel === n ? 1 : 0)); } catch(e){} });
+      // eating: the mouth follows the bite's shape (open → close → chew); speech still takes over while talking
+      const eatM = !posing && c.eating && !talk && vowel === 'neutral' ? c.eating.mouth : null;
+      ['aa','ih','ou','ee','oh'].forEach(n => { try { em.setValue(n, eatM ? Math.min(1, eatM[n] || 0) : (talk && vowel === 'neutral') ? (n === 'aa' ? talk : n === 'oh' ? talk*0.3 : 0) : (vowel === n ? 1 : 0)); } catch(e){} });
     }
     setTongueExpressions(c, ps, dt, posing);
     // Manual eye sliders take control during pose editing; restore camera tracking outside pose mode.
     if (c.vrm.lookAt) c.vrm.lookAt.target = posing ? (ps.gaze === 'camera' ? camera : null) : camera;
     c.vrm.update(dt);
     applyTongueMeshMorphs(c);
+    if (c.eating) eatProps(c);
     // Pose floor correction: Three.js r147's Box3 bounds do not follow
     // SkinnedMesh bone deformation. Measure the deformed vertices themselves.
     // This keeps the saved pose intact and moves only the character root.
