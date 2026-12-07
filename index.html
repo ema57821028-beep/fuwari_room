@@ -935,7 +935,7 @@ body.zen .poseMoveBar{display:none !important}
     const runner = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 0.7), new THREE.MeshLambertMaterial({map:rt})); runner.rotation.x = -Math.PI/2; runner.position.set(0, 0.005, 0.1); g.add(runner);
     makeDoor(HALL, 'living', {x:-5, z:0, ry:Math.PI/2, color:0xffc9d9, label:'リビング', go:'リビングに入る', to:'living', toDoor:'hall', test:c => c.x > -5, stand:[-4.45, 0], arrive:[-4.3, 0, Math.PI/2]});
     makeDoor(HALL, 'bedroom', {x:-3.0, z:-1, ry:0, color:0xd9c9f2, label:'じぶんのへや', go:'じぶんのへやに入る', to:'room', toDoor:'hall', test:onBack, stand:[-3.0, -0.45], arrive:[-3.0, -0.3, 0]});
-    makeDoor(HALL, 'toilet', {x:-0.6, z:-1, ry:0, color:0xc4ead9, label:'トイレ', toilet:true, test:onBack, stand:[-0.6, -0.45]});
+    makeDoor(HALL, 'toilet', {x:-0.6, z:-1, ry:0, color:0xc4ead9, label:'トイレ', go:'トイレに入る', to:'toilet', toDoor:'hall', test:onBack, stand:[-0.6, -0.45], arrive:[-0.6, -0.3, 0]});
     HALL.toiletLamp = new THREE.MeshBasicMaterial({color:0xd8f3e8}); { const tl = new THREE.Mesh(new THREE.CircleGeometry(0.045, 16), HALL.toiletLamp); tl.position.set(0.08, 1.5, -0.99); W(tl, onBack); }
     makeDoor(HALL, 'bath', {x:2.6, z:-1, ry:0, color:0xbfe0f5, label:'おふろ', go:'おふろ・せんめんじょに入る', to:'bath', toDoor:'hall', test:onBack, stand:[2.6, -0.45], arrive:[2.6, -0.3, 0]});
     makeDoor(HALL, 'entrance', {x:5, z:0, ry:-Math.PI/2, color:0xffe7a3, label:'げんかん', go:'げんかんに行く', to:'genkan', toDoor:'hall', test:c => c.x < 5, stand:[4.45, 0], arrive:[4.3, 0, -Math.PI/2]});
@@ -956,6 +956,44 @@ body.zen .poseMoveBar{display:none !important}
     makeDoor(HALL, 'special', {x:0.6, z:1, ry:Math.PI, color:0x7a1f3d, label:'特別室', go:'特別室に入る', to:'special', toDoor:'hall', test:c => c.z < 1, stand:[0.6, 0.45], arrive:[0.6, 0.3, Math.PI]});
     { const sm = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.4), lam(0x6a1a3a)); sm.rotation.x = -Math.PI/2; sm.position.set(0.6, 0.008, 0.75); g.add(sm);
       [0.0, 1.2].forEach(x => { const sc = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), new THREE.MeshBasicMaterial({color:0xc040ff})); sc.position.set(x, 2.0, 0.93); W(sc, c => c.z < 1); }); }
+  })();
+
+
+
+  // ---------- toilet room: a real, independently navigable room ----------
+  const TOILET = makeArea(-2.0, 2.0, -2.0, 2.0, 0xf2f7f1, 0xe5f0e8, tileFloor('#e7f2eb', '#dcebe2'));
+  (() => {
+    const {group:g, box, obs} = TOILET, Z0 = -2.0, onBack = c => c.z > Z0;
+    const W = (m, test) => { g.add(m); walls.push({m, test}); return m; };
+    // Soft green lower wall panels and a narrow decorative rail.
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 0.82), lam(0xc8e2d2));
+    panel.position.set(0, 0.41, Z0 + 0.006); W(panel, onBack);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.035, 0.025), lam(0xffffff));
+    rail.position.set(0, 0.84, Z0 + 0.018); W(rail, onBack);
+    // Compact toilet against the back-left wall.
+    box(-0.95, 0.48, -1.25, 0.62, 0.92, 0.62, lam(0xffffff), true);
+    box(-0.95, 0.96, -1.25, 0.58, 0.10, 0.58, lam(0xfafcff));
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.24, 0.18, 24), lam(0xffffff));
+    bowl.position.set(-0.95, 0.56, -0.82); g.add(bowl);
+    const seat = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 8, 24), lam(0xe9f2ef));
+    seat.rotation.x = Math.PI/2; seat.position.set(-0.95, 0.67, -0.82); g.add(seat);
+    // Small hand-wash basin on the right.
+    box(1.05, 0.42, -1.45, 0.72, 0.84, 0.42, lam(0xffffff), true);
+    const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.17, 0.10, 24), lam(0xeaf7f4));
+    basin.position.set(1.05, 0.88, -1.40); g.add(basin);
+    const mirrorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.82, 0.045), lam(0xffffff));
+    mirrorFrame.position.set(1.05, 1.55, -1.96); W(mirrorFrame, onBack);
+    const mirror = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.72), lam(0xcde8ef));
+    mirror.position.set(1.05, 1.55, -1.93); W(mirror, onBack);
+    // A small wall shelf and plant make the room read as a finished interior.
+    box(0.05, 1.25, -1.88, 0.48, 0.06, 0.22, lam(0xffffff));
+    const plantPot = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.16, 12), lam(0xd7c5a8));
+    plantPot.position.set(0.05, 1.36, -1.88); g.add(plantPot);
+    const leaves = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), lam(0x83b994));
+    leaves.scale.set(1, 1.2, 0.8); leaves.position.set(0.05, 1.53, -1.88); g.add(leaves);
+    makeDoor(TOILET, 'hall', {x:0, z:2.0, ry:Math.PI, color:0xc4ead9, label:'ろうか', go:'廊下に戻る', to:'hall', toDoor:'toilet', test:c => c.z < 2.0, stand:[0, 1.55], arrive:[0, 1.35, Math.PI]});
+    TOILET.bounds = {x0:-1.7, x1:1.7, z0:-1.7, z1:1.7};
+    TOILET.label = '🚽 トイレ';
   })();
 
 
@@ -1976,6 +2014,7 @@ body.zen .poseMoveBar{display:none !important}
   const PLACES = {
     living: Object.assign(LIV, {label:'🏠 リビング', entry:'hall'}),
     hall: Object.assign(HALL, {label:'🚪 ろうか', entry:'living'}),
+    toilet: Object.assign(TOILET, {label:'🚽 トイレ', entry:'hall'}),
     master: Object.assign(MASTER, {label:'🌙 しんしつ', entry:'hall'}),
     special: Object.assign(SPECIAL, {label:'🌹 特別室', entry:'hall'}),
     bath: Object.assign(BATH, {label:'🛁 おふろ', entry:'hall'}),
@@ -1992,7 +2031,7 @@ body.zen .poseMoveBar{display:none !important}
   const placeMenu = $('placeMenu');
   function renderPlaceMenu(){
     placeMenu.innerHTML = '';
-    [['living','🏠 リビング'],['hall','🚪 ろうか'],['room','🛏 じぶんのへや'],['master','🌙 しんしつ'],['special','🌹 特別室'],['bath','🛁 おふろ・せんめんじょ'],['street','🛍️ 商店街にお出かけ']].forEach(([k, label]) => {
+    [['living','🏠 リビング'],['hall','🚪 ろうか'],['toilet','🚽 トイレ'],['room','🛏 じぶんのへや'],['master','🌙 しんしつ'],['special','🌹 特別室'],['bath','🛁 おふろ・せんめんじょ'],['street','🛍️ 商店街にお出かけ']].forEach(([k, label]) => {
       const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
       if (!PLACES[k]) b.disabled = true; else if (k === place) b.setAttribute('aria-current', 'true');
       b.onclick = () => { placeMenu.hidden = true; if (PLACES[k] && k !== place) goTo(k); };
@@ -2185,7 +2224,7 @@ body.zen .poseMoveBar{display:none !important}
     if (!quiet){ d.openUntil = clock.elapsedTime + 0.8; c.pos.set(d.stand[0], 0, d.stand[1] + 0.15); c.heading = 0; say(Math.random() < 0.5 ? 'おまたせ〜' : 'ふぅ', 1500, c); }
   }
   function goToilet(c){ const d = HALL.doors.toilet; if (place !== 'hall' || HALL.toiletBy) return false;
-    walkTo(c, d.stand[0], d.stand[1], () => enterToilet(c)); return true; }
+    walkTo(c, d.stand[0], d.stand[1], () => { if (c === sel) goTo('toilet', 'toilet'); else { c.place = 'toilet'; c.off = {act:'toilet', emoji:'🚽', label:'トイレ', until:clock.elapsedTime + 8}; c.group.visible = false; } }); return true; }
 
   // ---------- life in other rooms (off-screen) ----------
   const OFF_ACTS = {
@@ -2195,9 +2234,10 @@ body.zen .poseMoveBar{display:none !important}
     special:[['sofa','🛋','ソファでくつろぎ中',20,40,3],['relax','🌹','特別室でのんびり',15,30,1.5],['prop','⛓','小道具で遊んでる',20,40,3]],
     bath:[['bath','🛁','お風呂',25,45,3],['brush','🪥','歯みがき中',8,14,1.5]],
     hall:[['walk','🚶','ろうかをおさんぽ中',6,12,1],['toilet','🚽','トイレ',6,10,1]],
+    toilet:[['toilet','🚽','トイレを使ってる',6,10,1]],
     genkan:[['shoes','👟','くつをそろえてる',6,12,1]],
   };
-  const HALL_DOOR_OF = {living:'living', room:'bedroom', master:'master', special:'special', bath:'bath', genkan:'entrance'};
+  const HALL_DOOR_OF = {living:'living', room:'bedroom', master:'master', special:'special', bath:'bath', toilet:'toilet', genkan:'entrance'};
   let notifyOn = store.get('notify', true);
   const placeName = k => PLACES[k] ? PLACES[k].label.replace(/^\S+\s/, '') : k;
   function notify(c, kind, where){
@@ -2240,7 +2280,7 @@ body.zen .poseMoveBar{display:none !important}
     c.nextIdea = t + 2 + Math.random()*3;
   }
   function pickDest(from){
-    const night = sky(hour()).name === 'night', W = {living:3, room:night ? 3 : 2, bath:1.2, master:night ? 2.5 : 1, special:night ? 1.5 : 1, hall:0.4, genkan:0.15};
+    const night = sky(hour()).name === 'night', W = {living:3, room:night ? 3 : 2, bath:1.2, toilet:0.7, master:night ? 2.5 : 1, special:night ? 1.5 : 1, hall:0.4, genkan:0.15};
     delete W[from]; let tot = 0; for (const k in W) tot += W[k];
     let r = Math.random()*tot; for (const k in W){ r -= W[k]; if (r < 0) return k; } return 'living';
   }
@@ -2300,7 +2340,7 @@ body.zen .poseMoveBar{display:none !important}
     placeMenu.innerHTML = '';
     const grid = document.createElement('div'); grid.className = 'hmap';
     MAP_ROOMS.forEach(([k, em, nm]) => {
-      const target = k === 'toilet' ? 'hall' : k;
+      const target = k;
       const cell = document.createElement('div'); cell.className = 'hroom' + (target === place ? ' here' : ''); cell.style.gridArea = k;
       const head = document.createElement('button'); head.type = 'button'; head.className = 'hname'; head.textContent = em + ' ' + nm;
       head.onclick = () => { placeMenu.hidden = true; if (target !== place) goTo(target); };
