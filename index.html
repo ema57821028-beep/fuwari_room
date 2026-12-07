@@ -4994,56 +4994,81 @@ body.zen .poseMoveBar{display:none !important}
   }
   function unmakeMouthable(obj){ MOUTHABLES.delete(obj); if (obj && obj.userData) delete obj.userData.mouth; }
 
-  // Transparent-mirror mouth calibration is per VRM.  It measures the actual
-  // morph-target displacement behind each standard vowel expression, then
-  // compensates for unusually weak/strong morphs.  It never moves the avatar,
-  // changes the mirror, or changes the mouth reference position.
-  function mirrorMouthAutoGains(c){
-    if (c._mirrorMouthAutoFit && c._mirrorMouthAutoFit.vrm === c.vrm) return c._mirrorMouthAutoFit.gains;
-    const em = c.vrm && c.vrm.expressionManager, gains = {};
-    const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-    let headH = 0;
-    try {
-      const rawHead = c.vrm.humanoid.getRawBoneNode('head');
-      if (rawHead){
-        c.group.updateMatrixWorld(true); rawHead.updateWorldMatrix(true, true);
-        headH = new THREE.Box3().setFromObject(rawHead).getSize(new THREE.Vector3()).y;
-      }
-    } catch(e){}
-    // A normalized head-height reference keeps calibration proportional across
-    // differently sized avatars.  This is a morph-strength reference only.
-    const reference = Math.max(0.0035, (headH || 0.22) * 0.045);
-    for (const vowel of MOUTH_VOWELS){
-      let response = 0;
-      try {
-        const ex = em && em.getExpression(vowel), binds = ex && ex.binds || [];
-        for (const bind of binds){
-          const mesh = bind.mesh, g = mesh && mesh.geometry, idx = bind.index;
-          if (!g || !Number.isInteger(idx)) continue;
-          const base = g.attributes && g.attributes.position;
-          const targets = g.morphAttributes && g.morphAttributes.position;
-          const morph = targets && targets[idx];
-          if (!base || !morph) continue;
-          const count = Math.min(base.count, morph.count), step = Math.max(1, Math.floor(count / 1800));
-          let local = 0;
-          for (let i = 0; i < count; i += step){
-            const by = base.getY(i), my = morph.getY(i);
-            const dy = g.morphTargetsRelative ? my : my - by;
-            const bx = base.getX(i), mx = morph.getX(i);
-            const dx = g.morphTargetsRelative ? mx : mx - bx;
-            const bz = base.getZ(i), mz = morph.getZ(i);
-            const dz = g.morphTargetsRelative ? mz : mz - bz;
-            local = Math.max(local, Math.sqrt(dx*dx + dy*dy + dz*dz));
+  // Transparent-mirror mouth calibration is per VRM. Measure the actual
+  // world-space downward deformation of the lower face for the rounded O
+  // mouth first (the prop is cylindrical), then calculate a per-avatar gain.
+  // Apply the gain to morph influences after VRM.update(), because the VRM
+  // expression API clamps expression values to [0, 1].
+  function mirrorMouthAutoGains(c, targetGap){
+    const cached = c._mirrorMouthAutoFit;
+    if (!cached || cached.vrm !== c.vrm){
+      const em = c.vrm && c.vrm.expressionManager;
+      const candidates = ['oh','aa','ou','ih','ee'];
+      let selected = null;
+      for (const vowel of candidates){
+        let response = 0;
+        const binds = [];
+        try {
+          const ex = em && em.getExpression(vowel), exBinds = ex && ex.binds || [];
+          for (const bind of exBinds){
+            const mesh = bind.mesh, g = mesh && mesh.geometry, idx = bind.index;
+            if (!g || !Number.isInteger(idx) || !mesh.morphTargetInfluences) continue;
+            const base = g.attributes && g.attributes.position;
+            const targets = g.morphAttributes && g.morphAttributes.position;
+            const morph = targets && targets[idx];
+            if (!base || !morph) continue;
+            if (!g.boundingBox) g.computeBoundingBox();
+            const bb = g.boundingBox, h = bb ? bb.max.y - bb.min.y : 0;
+            if (!(h > 1e-5)) continue;
+            mesh.updateWorldMatrix(true, false);
+            const e = mesh.matrixWorld.elements;
+            const lowerLimit = bb.min.y + h * 0.68;
+            const count = Math.min(base.count, morph.count), step = Math.max(1, Math.floor(count / 5000));
+            const downward = [];
+            for (let i=0; i<count; i+=step){
+              if (base.getY(i) > lowerLimit) continue;
+              const x = morph.getX(i), y = morph.getY(i), z = morph.getZ(i);
+              const dx = g.morphTargetsRelative ? x : x-base.getX(i);
+              const dy = g.morphTargetsRelative ? y : y-base.getY(i);
+              const dz = g.morphTargetsRelative ? z : z-base.getZ(i);
+              const worldDy = e[1]*dx + e[5]*dy + e[9]*dz;
+              if (worldDy < -1e-5) downward.push(-worldDy);
+            }
+            if (downward.length){
+              downward.sort((a,b)=>a-b);
+              const q = downward[Math.min(downward.length-1, Math.floor((downward.length-1)*0.85))];
+              const weight = Math.abs(bind.weight == null ? 1 : bind.weight);
+              response = Math.max(response, q * weight);
+              binds.push(bind);
+            }
           }
-          response = Math.max(response, local * Math.abs(bind.weight == null ? 1 : bind.weight));
-        }
-      } catch(e){}
-      // Missing morphs remain neutral; available morphs are normalized to the
-      // avatar's head scale, with conservative limits to avoid over-driving.
-      gains[vowel] = response > 1e-5 ? clamp(reference / response, 0.65, 1.8) : 1;
+        } catch(e){}
+        // Prefer a valid rounded O morph. Fall back only if it has no
+        // measurable downward movement on this particular avatar.
+        if (response > 1e-5 && binds.length){ selected = {vowel, response, binds}; break; }
+      }
+      c._mirrorMouthAutoFit = {vrm:c.vrm, selected};
     }
-    c._mirrorMouthAutoFit = {vrm:c.vrm, gains};
-    return gains;
+    const selected = c._mirrorMouthAutoFit.selected;
+    if (!selected) return null;
+    // The actual shaft diameter is 32 mm. The flexible envelope is wider
+    // than the shaft and must not be mistaken for the mouth-opening target.
+    const desired = Math.max(0.008, Math.min(0.032, (targetGap || 0.032) * 0.62));
+    const gain = THREE.MathUtils.clamp(desired / selected.response, 0.55, 3.2);
+    return {vowel:selected.vowel, gain, binds:selected.binds};
+  }
+
+  // Called immediately after vrm.update(): Three.js supports morph weights
+  // above 1, while VRMExpressionManager clamps its own expression values.
+  function applyMirrorMouthMorphBoost(c){
+    const st = c && c.mouthFit, fit = st && st.mirrorFit;
+    if (!fit || !st.active || !(c.propUse && c.propUse.id === 'mirror' && c.propUse.motion)) return;
+    for (const bind of fit.binds || []){
+      const mesh = bind.mesh, influences = mesh && mesh.morphTargetInfluences, idx = bind.index;
+      if (!influences || !Number.isInteger(idx) || idx < 0 || idx >= influences.length) continue;
+      const current = Number(influences[idx]) || 0;
+      if (current > 1e-5) influences[idx] = Math.min(3.2, current * fit.gain);
+    }
   }
 
   const _mfQ = new THREE.Quaternion(), _mfQ2 = new THREE.Quaternion(), _mfV = new THREE.Vector3(), _mfS = new THREE.Vector3();
@@ -5091,7 +5116,11 @@ body.zen .poseMoveBar{display:none !important}
         if (M.only && M.only !== c) continue;
         if (!liveInScene(o)){ if (!o.parent) MOUTHABLES.delete(o); continue; }
         const m = measureAtLips(o, L); if (!m) continue;
-        const near = 1 - Math.max(0, Math.min(1, m.dist/M.reach));
+        // The transparent mirror is already explicitly assigned to this one
+        // avatar.  Do not let a model-specific lip offset suppress the fit;
+        // activate it only while a mirror motion is actually running.
+        if (M.mirrorAutoFit && !(c.propUse && c.propUse.id === 'mirror' && c.propUse.motion)) continue;
+        const near = M.mirrorAutoFit ? 1 : 1 - Math.max(0, Math.min(1, m.dist/M.reach));
         const priority = M.priority || 0;
         if (near > 0 && (!best || priority > best.priority || (priority === best.priority && near > best.near))) best = {o, M, m, near, priority};
       }
@@ -5101,12 +5130,27 @@ body.zen .poseMoveBar{display:none !important}
       const M = st.lastM; if (M && M.mode === 'bite' && st.lastNear > 0.6){ st.chewFrom = t; st.chewUntil = t + M.chew; }
       st.last = null; }
     if (best){
-      const sh = best.M.shape || shapeToVowels(best.m.w, best.m.h, best.M.mode), k = Math.pow(best.near, 0.7)*best.M.scale;
-      const autoGains = best.M.mirrorAutoFit ? mirrorMouthAutoGains(c) : null;
-      goal = {}; for (const v of MOUTH_VOWELS) goal[v] = Math.min(1, (sh[v] || 0)*k*(autoGains ? autoGains[v] : 1));
+      const k = Math.pow(best.near, 0.7)*best.M.scale;
+      let sh;
+      if (best.M.mirrorAutoFit){
+        // A single jaw-opening vowel avoids conflicting combinations of aa/oh/ou
+        // morphs, which differ substantially between VRM creators.
+        const fit = mirrorMouthAutoGains(c, best.M.mirrorMouthDiameter || 0.032);
+        st.mirrorFit = fit;
+        sh = {aa:0, ih:0, ou:0, ee:0, oh:0};
+        if (fit) sh[fit.vowel] = 1;
+        else sh.aa = 1; // fallback for rigs without readable standard mouth morphs
+        // Keep the expression value normalized; extra opening is applied to
+        // this avatar's actual morph target after vrm.update().
+        goal = {}; for (const v of MOUTH_VOWELS) goal[v] = Math.min(1, (sh[v] || 0)*k);
+      } else {
+        sh = best.M.shape || shapeToVowels(best.m.w, best.m.h, best.M.mode);
+        goal = {}; for (const v of MOUTH_VOWELS) goal[v] = Math.min(1, (sh[v] || 0)*k);
+      }
       st.last = best.o; st.lastM = best.M; st.lastNear = best.near; st.lastShape = sh;
     }
-    else if (t < st.chewUntil && st.lastShape){
+    else { st.mirrorFit = null; }
+    if (!best && t < st.chewUntil && st.lastShape){
       const q = (t - st.chewFrom)/(st.chewUntil - st.chewFrom), env = Math.sin(Math.min(1, q*1.15)*Math.PI);
       const bite = q < 0.08 ? 0 : 0.5 - 0.5*Math.cos((t - st.chewFrom)*Math.PI*2*3.2);    // shut on it first, then chew ~3 times a second
       goal = {}; for (const v of MOUTH_VOWELS) goal[v] = (st.lastShape[v] || 0)*0.45*bite*env + (v === 'ou' ? 0.08*bite*env : 0);
@@ -7044,10 +7088,10 @@ body.zen .poseMoveBar{display:none !important}
     if (p.id === 'mirror') {
       const mirrorRoot = specialPropRoots.get('mirror');
       if (mirrorRoot && mirrorRoot.userData.mouthTarget) {
-        // Use the real dimensions of the purple stem/tip to derive the mouth
-        // shape.  Per-VRM morph calibration compensates expression strength;
-        // the prop geometry, position, scale and motion are deliberately untouched.
-        makeMouthable(mirrorRoot.userData.mouthTarget, {mode:'hold', only:c, reach:0.18, scale:1.12, mirrorAutoFit:true, priority:100});
+        // Calibrate this avatar's jaw-opening morph against the stem thickness.
+        // The mouth fit is enabled only during an actual mirror motion; the
+        // prop geometry, position, scale and motion are deliberately untouched.
+        makeMouthable(mirrorRoot.userData.mouthTarget, {mode:'hold', only:c, reach:0.18, scale:1.0, mirrorAutoFit:true, mirrorMouthDiameter:0.032, priority:100});
       } else console.warn('透明ミラーの口元判定ターゲットが見つかりません');
     }
     const yaw = p.yaw + (pose.yaw || 0), h = pose.hips || [0, 0, 0], cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
@@ -8039,7 +8083,7 @@ body.zen .poseMoveBar{display:none !important}
   }
 
   function animate(c, t, dt, moving, running){
-    if (c.anim){ runAnim(c, dt); applyMotionFace(c, t, dt); c.vrm.update(dt); applyTongueMeshMorphs(c); return; }
+    if (c.anim){ runAnim(c, dt); applyMotionFace(c, t, dt); c.vrm.update(dt); applyMirrorMouthMorphBoost(c); applyTongueMeshMorphs(c); return; }
     const editing = c.poseActive, onProp = usingProp(c);
     const N = c.nodes, posing = editing || onProp;
     const ps = poseStateFor(c);
@@ -8140,6 +8184,7 @@ body.zen .poseMoveBar{display:none !important}
     // Manual eye sliders take control during pose editing; restore camera tracking outside pose mode.
     if (c.vrm.lookAt) c.vrm.lookAt.target = posing ? (ps.gaze === 'camera' ? camera : null) : camera;
     c.vrm.update(dt);
+    applyMirrorMouthMorphBoost(c);
     applyTongueMeshMorphs(c);
     if (c.eating) eatProps(c);
     if (c.mode === 'brush' || c.toothbrush) brushProps(c, t);
