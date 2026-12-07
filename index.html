@@ -7837,7 +7837,10 @@ body.zen .poseMoveBar{display:none !important}
     const target = active && ps && ps.tongue
       ? ps.tongue
       : {out:0, curl:0, left:0, right:0, twist:0};
-    const k = 1 - Math.pow(0.001, Math.min(0.05, Math.max(0, dt)));
+    // The mirror's tongue is intentionally driven frame-by-frame so its fast
+    // motion is not damped by the general pose-slider smoothing.
+    const mirrorMotionActive = !!(c.transparentMirrorActive && c.propUse && c.propUse.id === 'mirror' && c.propUse.motion);
+    const k = mirrorMotionActive ? 1 : 1 - Math.pow(0.001, Math.min(0.05, Math.max(0, dt)));
     for (const key of ['out','curl','left','right','twist']){
       c.tongueWeights[key] += ((Number(target[key]) || 0)/100 - c.tongueWeights[key]) * k;
     }
@@ -7962,15 +7965,29 @@ body.zen .poseMoveBar{display:none !important}
             : (vowel === n ? 1 : 0));
         } catch(e){}
       });
-      // Keep the transparent mirror base pose identical to the ordinary pose.
-      // Shape-driven tongue motion starts only after a mirror motion is actually selected.
-      if (c.transparentMirrorActive && c.propUse && c.propUse.motion && fitM) {
-        // Keep the requested base pose (tongue out 100%, tip down -100%) until the mirror reaches the lips.
-        const opening = Math.max(fitM.aa || 0, fitM.oh || 0, fitM.ee || 0);
-        const roundness = Math.max(fitM.oh || 0, fitM.ou || 0);
-        const extension = talk ? 0 : Math.max(0, Math.min(42, opening * 38));
-        const curl = talk ? 0 : Math.max(-35, Math.min(20, (roundness - (fitM.aa || 0)) * 32));
-        ps.tongue = Object.assign({}, ps.tongue || {}, {out:extension, curl});
+      // Transparent mirror: retain the configured base pose while idle
+      // (tongue out 100%, tip down -100%). Once any mirror motion is selected,
+      // animate all available tongue axes from that base, synchronized to the
+      // active prop-motion frame. The profile frame counter already includes
+      // the selected motion speed, so the tongue follows every motion/speed.
+      if (c.transparentMirrorActive && c.propUse && c.propUse.id === 'mirror' && c.propUse.motion) {
+        const mirrorProfile = PROP_MOTIONS.mirror && PROP_MOTIONS.mirror[c.propUse.motion.kind];
+        const fps = mirrorProfile && mirrorProfile.fps ? mirrorProfile.fps : 13;
+        const frame = Number(c.propUse.motion.f) || 0;
+        const phase = frame * (Math.PI * 2 * 5.2 / fps); // approximately 5.2 tongue cycles/sec at 1x
+        const sideWave = Math.sin(phase * 1.13);
+        const twistWave = Math.sin(phase * 0.57);
+        ps.tongue = Object.assign({}, ps.tongue || {}, {
+          // Forward/back: keep full extension as the base, with a short inward pulse.
+          out: 90 + 10 * (0.5 + 0.5 * Math.cos(phase * 0.73)),
+          // Up/down: starts at the configured -100% down position and sweeps upward.
+          curl: -100 + 125 * (0.5 - 0.5 * Math.cos(phase)),
+          // Alternate left and right rather than blending both directions together.
+          left: Math.max(0, sideWave) * 90,
+          right: Math.max(0, -sideWave) * 90,
+          // Repeated twist accents, layered over the alternating lateral motion.
+          twist: Math.abs(twistWave) * 85
+        });
       }
     }
     setTongueExpressions(c, ps, dt, posing);
