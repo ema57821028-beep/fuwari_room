@@ -7937,7 +7937,9 @@ body.zen .poseMoveBar{display:none !important}
             : (vowel === n ? 1 : 0));
         } catch(e){}
       });
-      if (c.transparentMirrorActive && fitM) {
+      // Keep the transparent mirror base pose identical to the ordinary pose.
+      // Shape-driven tongue motion starts only after a mirror motion is actually selected.
+      if (c.transparentMirrorActive && c.propUse && c.propUse.motion && fitM) {
         // Keep the requested base pose (tongue out 100%, tip down -100%) until the mirror reaches the lips.
         const opening = Math.max(fitM.aa || 0, fitM.oh || 0, fitM.ee || 0);
         const roundness = Math.max(fitM.oh || 0, fitM.ou || 0);
