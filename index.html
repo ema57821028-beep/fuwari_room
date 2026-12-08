@@ -258,6 +258,14 @@ body.posing .placeMenu{display:none}
 #closetModal .clRow .t small{display:block;font-weight:400;font-size:12px;color:var(--soft)}
 #closetModal .clRow button{flex:none;padding:8px 12px;font-size:13px}
 #closetModal .closetTabs{margin:4px 0 10px;gap:6px}.closetTabs button{flex:1;padding:10px 12px;font-size:15px}
+#closetModal .card{max-height:46vh}
+#closetModal .clSub{gap:6px;margin:0 0 8px}#closetModal .clSub button{flex:1;padding:7px 8px;font-size:13px}
+#closetModal .clPane > .row:first-child{margin:2px 0 6px}
+#closetModal .clRow{padding:6px 0}
+#closetModal .clMore{margin:10px 0;padding:8px 12px;border:1px solid var(--edge);border-radius:12px}
+#closetModal .clMore summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--soft)}
+#closetModal .clMore[open] summary{margin-bottom:8px}
+#closetModal .tnTop{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 4px}
 .clSec{margin:14px 0 6px;font-size:13px;font-weight:700;color:var(--soft)}
 #closetModal .clRow .skThumb{flex:none;width:44px;height:44px;border-radius:10px;object-fit:cover;border:1px solid var(--edge);background:color-mix(in srgb,var(--chip-ink) 8%,transparent)}
 #closetModal .clRow.on{background:color-mix(in srgb,var(--chip-ink) 6%,transparent);border-radius:10px}
@@ -430,19 +438,24 @@ body.zen .poseMoveBar{display:none !important}
     <div class="cardHead"><h2 id="closetTitle">クローゼット</h2><button class="modalX" type="button" data-close="closetModal" aria-label="とじる">✕</button></div>
     <div class="row closetTabs" role="tablist"><button type="button" data-ctab="clothes" aria-pressed="true">👚 服</button><button type="button" data-ctab="props" aria-pressed="false">🎀 小道具</button></div>
     <div id="closetClothes">
-    <p class="vnote" style="display:block">まず肌テクスチャを選んで、そのあと必要なら衣装を選べます。肌だけ変更してもOK。登録した素材はこのブラウザ内に保存されます。肌テクスチャは一度読み込めば全キャラ共通のライブラリに残るので、あとはリストから選ぶだけ。</p>
-    <div class="tansuBox"><h3>👚 タンス（みんなの服）</h3><div id="tansu"></div></div>
-    <input type="file" id="tansuFile" accept=".vrm,.glb,application/octet-stream" hidden>
-    <div class="clSec">① 肌テクスチャ（保存済みライブラリ）</div>
-    <div id="closetSkinList"></div>
-    <div id="skinFitPanel" style="margin:10px 0;padding:12px;border:1px solid rgba(255,255,255,.16);border-radius:12px;background:rgba(0,0,0,.12)"></div>
-    <div class="row" style="margin-top:8px"><button class="primary" id="closetSkinImport" type="button">＋ 肌テクスチャを追加（VRM / PNG / JPG・複数選択OK）</button></div>
-    <input type="file" id="closetSkinFile" multiple accept=".vrm,.glb,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/octet-stream" hidden>
-    <div class="clSec">② 衣装（選択しなくてもOK）</div>
-    <div id="closetList"></div>
-    <div class="row" style="margin-top:10px"><button class="primary" id="closetImport" type="button">＋ 専用衣装を追加（VRM）</button></div>
-    <input type="file" id="closetFile" accept=".vrm,.glb,application/octet-stream" hidden>
-    <div id="closetColors"></div>
+    <div class="row clSub" role="tablist"><button type="button" data-csub="tansu" aria-pressed="true">👚 タンス</button><button type="button" data-csub="skin" aria-pressed="false">🎨 肌</button><button type="button" data-csub="outfit" aria-pressed="false">👗 衣装VRM</button></div>
+    <div id="cpTansu" class="clPane">
+      <div id="tansu"></div>
+      <input type="file" id="tansuFile" accept=".vrm,.glb,application/octet-stream" hidden>
+    </div>
+    <div id="cpSkin" class="clPane" hidden>
+      <div class="row"><button class="primary small" id="closetSkinImport" type="button">＋ 肌テクスチャを追加</button></div>
+      <input type="file" id="closetSkinFile" multiple accept=".vrm,.glb,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/octet-stream" hidden>
+      <p class="vnote" style="display:block">VRM / PNG / JPG・複数選択OK。一度読み込んだ肌は全キャラ共通で残ります。</p>
+      <div id="closetSkinList"></div>
+      <details class="clMore"><summary>⚙ このVRMに自動で合わせる</summary><div id="skinFitPanel"></div></details>
+    </div>
+    <div id="cpOutfit" class="clPane" hidden>
+      <div class="row"><button class="primary small" id="closetImport" type="button">＋ 専用衣装を追加（VRM）</button></div>
+      <input type="file" id="closetFile" accept=".vrm,.glb,application/octet-stream" hidden>
+      <div id="closetList"></div>
+      <div id="closetColors"></div>
+    </div>
     </div>
     <div id="closetProps" hidden>
       <div id="propLibrary" hidden></div>
@@ -2917,7 +2930,7 @@ body.zen .poseMoveBar{display:none !important}
       const buf = await baseBuf(c);
       if (!buf) throw new Error('元のVRMが見つかりません');
       $('closetModal').hidden = true;
-      openCloset(4); c.heading = Math.PI/2;
+      CLOSET.openUntil = 0; c.heading = Math.PI/2;
       await swapModel(c, buf.slice(0));
       const count = setClothingVisible(c, false);
       store.set('outfitNow:' + c.key, 'none');
@@ -2963,9 +2976,12 @@ body.zen .poseMoveBar{display:none !important}
     c.pos.set(CLOSET.stand.x, 0, CLOSET.stand.z); c.heading = Math.PI/2; c.mode = 'idle';
     controlled = false; updateBar();
     CLOSET.open = 1; CLOSET.openUntil = Infinity;   // stays open while the closet screen is up
+    c.nextIdea = Infinity;   // stay put in front of the closet while choosing
     openClosetModal(c);
   }
-  new MutationObserver(() => { if ($('closetModal').hidden && CLOSET.openUntil === Infinity) CLOSET.openUntil = clock.elapsedTime + 0.4; })
+  new MutationObserver(() => { if (!$('closetModal').hidden) return;
+    if (CLOSET.openUntil === Infinity) CLOSET.openUntil = clock.elapsedTime + 0.4;
+    chars.forEach(ch => { if (ch.nextIdea === Infinity && !ch.busy) ch.nextIdea = clock.elapsedTime + 3; }); })
     .observe($('closetModal'), {attributes: true, attributeFilter: ['hidden']});
   function openClosetModal(c){
     closetFor = c;
@@ -3517,8 +3533,8 @@ body.zen .poseMoveBar{display:none !important}
       cc.appendChild(rw); }
   }
   function renderBodyPatchPanel(c, box){
-    const wrap = document.createElement('div'); wrap.style.cssText = 'margin:10px 0 4px;padding:12px;border:1px solid rgba(255,255,255,.16);border-radius:12px;background:rgba(0,0,0,.12)';
-    const h = document.createElement('div'); h.style.cssText = 'font-weight:700;margin-bottom:6px'; h.textContent = '服の下の体を補う'; wrap.appendChild(h);
+    const wrap = document.createElement('details'); wrap.className = 'clMore';
+    const h = document.createElement('summary'); h.textContent = '⚙ 服の下の体を補う'; wrap.appendChild(h);
     const d = document.createElement('div'); d.style.cssText = 'font-size:12px;opacity:.8;line-height:1.5;margin-bottom:8px';
     d.textContent = '「衣装を外す」とき、服の下で透明になっている肌テクスチャをまわりの肌色で埋めて不透明にします。服の下のポリゴン自体が削除されているVRMは、素体VRMの体をこのキャラの骨格と体格に合わせて移植し、欠けた部分だけを埋めます。';
     wrap.appendChild(d);
@@ -3579,7 +3595,7 @@ body.zen .poseMoveBar{display:none !important}
       const buf = id === 'base' ? await baseBuf(c) : ((await idb.get('outfit:' + c.key + ':' + id)) || {}).buf;
       if (!buf) throw new Error('missing');
       $('closetModal').hidden = true;
-      openCloset(4); c.heading = Math.PI/2;
+      CLOSET.openUntil = 0; c.heading = Math.PI/2;
       await swapModel(c, buf.slice(0));
       store.set('outfitNow:' + c.key, id);
       await wdApply(c);
@@ -4106,14 +4122,14 @@ body.zen .poseMoveBar{display:none !important}
     if (on){ const all = wdList(); w = w.filter(x => { const o = all.find(y => y.id === x); return o && !wdConflict(o.cat, it.cat); }); w.push(id); }
     store.set('wdWear:' + c.key, w);
     await wdBusy(on ? 'おきがえ中…' : '脱いでいます…', () => wdApply(c));
-    if (on){ openCloset(3); c.happyUntil = clock.elapsedTime + 3; if (c.hop === 0) c.hopV = 2.0; say(Math.random() < .5 ? 'じゃーん！どうかな？' : 'これ、借りちゃった♪', 2200, c); }
+    if (on){ CLOSET.openUntil = 0; c.happyUntil = clock.elapsedTime + 3; if (c.hop === 0) c.hopV = 2.0; say(Math.random() < .5 ? 'じゃーん！どうかな？' : 'これ、借りちゃった♪', 2200, c); }
   }
   async function wdToggleOwn(c, key){
     const off = wdOffList(c), on = off.includes(key);
     store.set('wdOff:' + c.key, on ? off.filter(x => x !== key) : off.concat([key]));
     await wdBusy(on ? 'おきがえ中…' : '脱いでいます…', () => wdApply(c));
   }
-  let wdBusyNow = false, wdDrawer = 'all';
+  let wdBusyNow = false, wdDrawer = 'all', wdTidy = false;
   async function wdBusy(msg, fn){
     if (wdBusyNow) return; wdBusyNow = true; renderTansu();
     const sEl = document.createElement('div'); sEl.className = 'status'; sEl.textContent = msg; document.body.appendChild(sEl);
@@ -4126,12 +4142,13 @@ body.zen .poseMoveBar{display:none !important}
     box.innerHTML = '';
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const btn = (text, cls, fn) => { const b = el('button', cls, text); b.type = 'button'; b.disabled = wdBusyNow || swapping; b.onclick = fn; return b; };
-    const top = el('div', 'row'); top.style.marginTop = '4px';
+    const top = el('div', 'tnTop');
     top.append(
       btn('＋ ' + c.name + 'の服をしまう', 'primary small', () => wdBusy('タンスにしまっています…', async () => {
         const added = await wdStoreChar(c);
         toast(added.length ? added.length + '着しまったよ（' + [...new Set(added.map(x => wdCat(x.cat).name))].join('・') + '）' : 'もうタンスに入っているよ'); })),
-      btn('VRMから取り込む', 'small', () => { const f = $('tansuFile'); f.value = ''; f.click(); }));
+      btn('VRMから取り込む', 'small', () => { const f = $('tansuFile'); f.value = ''; f.click(); }),
+      (() => { const b = btn(wdTidy ? '✓ 整理おわり' : '🧹 整理する', 'small', () => { wdTidy = !wdTidy; renderTansu(); }); b.disabled = false; b.setAttribute('aria-pressed', String(wdTidy)); return b; })());
     box.appendChild(top);
     // own clothes
     const own = c.vrm ? wdGarments(c.vrm) : [];
@@ -4169,16 +4186,16 @@ body.zen .poseMoveBar{display:none !important}
         sel.disabled = wdBusyNow;
         sel.onchange = async () => { const l2 = wdList(), o = l2.find(x => x.id === it.id); if (!o) return; o.cat = sel.value; o.rank = wdCat(sel.value).rank; store.set('wardrobe', l2);
           const users = chars.filter(ch => wdWearList(ch).includes(it.id)); for (const ch of users) await wdApply(ch); renderTansu(); };
-        const sm = el('small'); sm.append('引き出し：', sel); t.appendChild(sm);
+        if (wdTidy){ const sm = el('small'); sm.append('引き出し：', sel); t.appendChild(sm); }
         const on = wear.includes(it.id);
         r.append(t, btn(on ? '脱ぐ' : '着る', on ? '' : 'primary', () => wdWear(c, it.id, !on)));
         const del = btn('✕', '', async () => { if (!del.dataset.armed){ del.dataset.armed = '1'; del.textContent = '消す？'; setTimeout(() => { delete del.dataset.armed; del.textContent = '✕'; }, 3000); return; }
           await wdBusy('タンスから出しています…', () => wdRemoveItem(it.id)); });
-        del.setAttribute('aria-label', wdLabel(it) + 'をタンスから消す'); r.appendChild(del);
+        del.setAttribute('aria-label', wdLabel(it) + 'をタンスから消す'); if (wdTidy) r.appendChild(del);
         box.appendChild(r);
       });
     });
-    box.appendChild(el('div', 'tnNote', '引き出しは服の名前と、体のどこについて動くかで自動で決めています。ちがっていたら「引き出し」で直してね。VRoidの靴下やタイツは肌に描かれていることが多く、その場合は「肌テクスチャ」で移せます。'));
+    if (wdTidy) box.appendChild(el('div', 'tnNote', '引き出しは服の名前と、体のどこについて動くかで自動で決めています。ちがっていたら「引き出し」で直してね。VRoidの靴下やタイツは肌に描かれていることが多く、その場合は「肌テクスチャ」で移せます。'));
   }
   $('tansuFile').onchange = () => {
     const f = $('tansuFile').files[0]; if (!f) return;
@@ -4256,7 +4273,7 @@ body.zen .poseMoveBar{display:none !important}
   };
   function changeInto(c, id){
     const o = OUTFITS.find(x => x.id === id); if (!o) return;
-    c.heading = Math.PI/2; openCloset(4); wear(c, id);
+    c.heading = Math.PI/2; CLOSET.openUntil = 0; wear(c, id);
     say(id === 'default' ? 'やっぱりいつもの服が落ち着くね' : o.name + '、どうかな？', 2200, c);
     c.happyUntil = clock.elapsedTime + 2.5; if (c.hop === 0) c.hopV = 2.0;
     setTimeout(() => { if (c.mode === 'idle'){ c.faceCamera = true; c.modeUntil = clock.elapsedTime + 4; } }, 900);
@@ -6822,6 +6839,17 @@ body.zen .poseMoveBar{display:none !important}
   const _selectForProps=select;
   select=function(c){_selectForProps(c);renderPropAdjust();};
 
+  let closetSub = 'tansu';
+  function showClosetSub(t){
+    closetSub = t;
+    document.querySelectorAll('#closetModal [data-csub]').forEach(b => b.setAttribute('aria-pressed', b.dataset.csub === t));
+    $('cpTansu').hidden = t !== 'tansu'; $('cpSkin').hidden = t !== 'skin'; $('cpOutfit').hidden = t !== 'outfit';
+  }
+  document.querySelectorAll('#closetModal [data-csub]').forEach(b => b.onclick = () => showClosetSub(b.dataset.csub));
+  // once something is put on, shut the closet doors so the new look can be seen
+  const closetDoorsAway = () => { if (CLOSET.openUntil > clock.elapsedTime) CLOSET.openUntil = clock.elapsedTime; };
+  { const w = (f) => function(...a){ closetDoorsAway(); return f.apply(this, a); };
+    wdWear = w(wdWear); wdToggleOwn = w(wdToggleOwn); wearOutfit = w(wearOutfit); selectSkinTexture = w(selectSkinTexture); }
   function showClosetTab(t){
     document.querySelectorAll('#closetModal [data-ctab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ctab === t));
     $('closetClothes').hidden = t !== 'clothes'; $('closetProps').hidden = t !== 'props';
