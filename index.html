@@ -8279,6 +8279,407 @@ body.zen .poseMoveBar{display:none !important}
     if (d > 0.35){ return moveToward(c, dx, dz, Math.min(1, d/1.2 + 0.2), dt, false); }
     c.heading += wrap(leader.heading - c.heading)*Math.min(1, dt*3); return false;
   }
+  // ================= TONGUE FIT (no penetration, shape follows the mouth) =================
+  // The tongue's own blend shapes (out / curl / left / right / twist / curl-down) are evaluated on
+  // the CPU, then the result is fitted inside the mouth measured from the face mesh as it is
+  // deformed right now (vowels, expressions, the 50% "あ" opened by Tongue_Out, ...):
+  //  1. the face around the mouth is split into the upper jaw (does not drop with "あ") and the
+  //     lower jaw (drops with "あ");
+  //  2. the tongue rides on the lower jaw, so it drops with the jaw instead of floating;
+  //  3. where teeth / lips leave no room, the tongue stops at the barrier instead of poking through;
+  //  4. every tongue vertex inside the upper or lower jaw is pushed out by the shortest way
+  //     (down/up, or forward for the tip hanging over the lips and chin) and the push is spread to
+  //     the neighbouring vertices, so the tongue flattens, bends and drapes instead of crossing the skin.
+  // Works in the tongue mesh's local space (child of the head), so it is independent of the pose.
+  const TONGUE_FIT = {cell:0.0008, margin:0.0007, minThick:0.0016, smoothR:0.0032, iters:4};
+  const _tfM = new THREE.Matrix4(), _tfM2 = new THREE.Matrix4(), _tfV = new THREE.Vector3();
+  function tongueFitBuild(c, item){
+    const mesh = item.mesh, g = mesh.geometry;
+    if (!g || !g.attributes.position || mesh.isSkinnedMesh) return null;
+    const morphs = g.morphAttributes && g.morphAttributes.position;
+    if (!morphs || !morphs.length) return null;
+    const rel = g.morphTargetsRelative !== false;
+    const posAttr = g.attributes.position, nV = posAttr.count;
+    const base = new Float32Array(posAttr.array.length);
+    for (let i = 0; i < nV; i++){ base[i*3] = posAttr.getX(i); base[i*3+1] = posAttr.getY(i); base[i*3+2] = posAttr.getZ(i); }
+    const deltas = item.indexes.map(ix => {
+      if (!(ix >= 0) || !morphs[ix]) return null;
+      const m = morphs[ix], d = new Float32Array(nV*3);
+      for (let i = 0; i < nV; i++){ d[i*3] = m.getX(i) - (rel ? 0 : base[i*3]); d[i*3+1] = m.getY(i) - (rel ? 0 : base[i*3+1]); d[i*3+2] = m.getZ(i) - (rel ? 0 : base[i*3+2]); }
+      return d;
+    });
+    const dOut = deltas[0];
+    if (!dOut) return null;
+    // forward axis: the direction Tongue_Out moves the tongue (VRM0: -Z, VRM1: +Z)
+    let mz = 0; for (let i = 0; i < nV; i++) mz += dOut[i*3+2];
+    const fwd = mz < 0 ? -1 : 1;
+    // tongue bounds over every morph extreme
+    const bb = {x0:Infinity, x1:-Infinity, y0:Infinity, y1:-Infinity, s0:Infinity, s1:-Infinity};
+    const grow = (x, y, z) => { const s = z*fwd; if (x < bb.x0) bb.x0 = x; if (x > bb.x1) bb.x1 = x; if (y < bb.y0) bb.y0 = y; if (y > bb.y1) bb.y1 = y; if (s < bb.s0) bb.s0 = s; if (s > bb.s1) bb.s1 = s; };
+    let tipRest = -Infinity, tipOut = -Infinity, yMid = 0;
+    for (let i = 0; i < nV; i++){
+      const x = base[i*3], y = base[i*3+1], z = base[i*3+2];
+      grow(x, y, z); yMid += y;
+      tipRest = Math.max(tipRest, z*fwd); tipOut = Math.max(tipOut, (z + dOut[i*3+2])*fwd);
+      for (let k = 0; k < deltas.length; k++){ const d = deltas[k]; if (!d) continue;
+        grow(x + d[i*3], y + d[i*3+1], z + d[i*3+2]);
+        if (k) grow(x + d[i*3] + dOut[i*3], y + d[i*3+1] + dOut[i*3+1], z + d[i*3+2] + dOut[i*3+2]); }
+    }
+    yMid /= nV;
+    const pad = 0.014;
+    const box = {x0:bb.x0 - pad, x1:bb.x1 + pad, y0:bb.y0 - pad*1.6, y1:bb.y1 + pad, s0:bb.s0, s1:bb.s1 + pad};
+    // ---- collect the face around the mouth, in tongue space ----
+    c.vrm.scene.updateMatrixWorld(true);
+    const invT = new THREE.Matrix4().copy(mesh.matrixWorld).invert();
+    const em = c.vrm.expressionManager;
+    let aaBinds = [];
+    try { const ex = em && em.getExpression('aa'); aaBinds = (ex && (ex._binds || ex.binds)) || []; } catch(e){}
+    const parts = [];
+    c.vrm.scene.traverse(o => {
+      if (!o.isMesh || o === mesh || !o.geometry || !o.geometry.index) return;
+      const og = o.geometry, op = og.attributes.position;
+      if (!op) return;
+      if (c.tongueMeshes && c.tongueMeshes.some(t => t.mesh === o)) return;
+      const omorph = og.morphAttributes && og.morphAttributes.position, orel = og.morphTargetsRelative !== false;
+      const n = op.count, sel = new Int32Array(n).fill(-1), list = [], P = [], Mats = [];
+      const skinned = o.isSkinnedMesh && o.skeleton && og.attributes.skinIndex;
+      const si = skinned && og.attributes.skinIndex, sw = skinned && og.attributes.skinWeight;
+      const mat = new THREE.Matrix4(), tmp = new THREE.Matrix4();
+      for (let i = 0; i < n; i++){
+        if (skinned){
+          mat.set(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0);
+          const ws4 = [sw.getX(i), sw.getY(i), sw.getZ(i), sw.getW(i)], js4 = [si.getX(i), si.getY(i), si.getZ(i), si.getW(i)];
+          for (let k = 0; k < 4; k++){ const w = ws4[k]; if (!w) continue; const b = o.skeleton.bones[js4[k]]; if (!b) continue;
+            tmp.multiplyMatrices(b.matrixWorld, o.skeleton.boneInverses[js4[k]]);
+            for (let e = 0; e < 16; e++) mat.elements[e] += tmp.elements[e]*w; }
+          mat.multiply(o.bindMatrix); mat.premultiply(o.bindMatrixInverse); mat.premultiply(o.matrixWorld); mat.premultiply(invT);
+        } else mat.multiplyMatrices(invT, o.matrixWorld);
+        _tfV.fromBufferAttribute(op, i).applyMatrix4(mat);
+        const s = _tfV.z*fwd;
+        if (_tfV.x < box.x0 || _tfV.x > box.x1 || _tfV.y < box.y0 || _tfV.y > box.y1 || s < box.s0 || s > box.s1) continue;
+        sel[i] = list.length; list.push(i); P.push(_tfV.x, _tfV.y, _tfV.z); Mats.push(mat.clone());
+      }
+      if (!list.length) return;
+      const idx = og.index.array, tris = [];
+      for (let t = 0; t < idx.length; t += 3){ const a = sel[idx[t]], b = sel[idx[t+1]], cc = sel[idx[t+2]]; if (a >= 0 && b >= 0 && cc >= 0) tris.push(a, b, cc); }
+      if (!tris.length) return;
+      // per-target deltas (only the targets that move this part of the face)
+      const tg = [];
+      if (omorph && o.morphTargetInfluences){
+        for (let k = 0; k < omorph.length; k++){
+          const m = omorph[k], d = new Float32Array(list.length*3); let mx = 0;
+          for (let j = 0; j < list.length; j++){ const i = list[j];
+            _tfV.set(m.getX(i) - (orel ? 0 : op.getX(i)), m.getY(i) - (orel ? 0 : op.getY(i)), m.getZ(i) - (orel ? 0 : op.getZ(i)));
+            const e = Mats[j].elements, x = _tfV.x, y = _tfV.y, z = _tfV.z;
+            d[j*3] = e[0]*x + e[4]*y + e[8]*z; d[j*3+1] = e[1]*x + e[5]*y + e[9]*z; d[j*3+2] = e[2]*x + e[6]*y + e[10]*z;
+            mx = Math.max(mx, Math.abs(d[j*3]), Math.abs(d[j*3+1]), Math.abs(d[j*3+2]));
+          }
+          if (mx > 1e-5) tg.push({k, d});
+        }
+      }
+      // jaw drop of each vertex under "あ"
+      const drop = new Float32Array(list.length);
+      for (const bind of aaBinds){
+        const prims = bind.primitives || (bind.mesh ? [bind.mesh] : []);
+        if (!prims.includes(o)) continue;
+        const t = tg.find(q => q.k === bind.index); if (!t) continue;
+        for (let j = 0; j < list.length; j++) drop[j] += t.d[j*3+1]*(bind.weight == null ? 1 : bind.weight);
+      }
+      parts.push({mesh:o, base:new Float32Array(P), cur:new Float32Array(P.length), tg, tris:new Int32Array(tris), drop, lower:null});
+    });
+    if (!parts.length) return null;
+    // classify: lower jaw = drops clearly with "あ"; fallback without "あ": below the tongue's middle
+    let maxDrop = 0; for (const p of parts) for (let j = 0; j < p.drop.length; j++) maxDrop = Math.min(maxDrop, p.drop[j]);
+    for (const p of parts){
+      // 1 = lower jaw, 0 = upper jaw, 2 = ignore (e.g. the neck: below the mouth but does not move with the jaw)
+      const nv = p.drop.length, cls = new Uint8Array(nv);
+      for (let j = 0; j < nv; j++){ const y = p.base[j*3+1];
+        cls[j] = maxDrop < -0.002 ? ((p.drop[j] < Math.max(maxDrop*0.1, -0.001) || y < yMid - 0.005) ? 1 : 0) : (y < yMid ? 1 : 0); }
+      const tl = new Uint8Array(p.tris.length/3);
+      for (let t = 0; t < tl.length; t++){ const a = cls[p.tris[t*3]], b = cls[p.tris[t*3+1]], cc = cls[p.tris[t*3+2]];
+        const nl = (a === 1) + (b === 1) + (cc === 1), nu = (a === 0) + (b === 0) + (cc === 0);
+        tl[t] = nl >= 2 ? 1 : nu >= 2 ? 0 : 2; }
+      p.lower = tl;
+    }
+    // back of the mouth: behind it the tongue is hidden inside the head, so it is not constrained
+    let sBack = Infinity;
+    for (const p of parts) for (let j = 0; j < p.base.length/3; j++){
+      const x = p.base[j*3], y = p.base[j*3+1], s = p.base[j*3+2]*fwd;
+      if (Math.abs(x) < 0.006 && Math.abs(y - yMid) < 0.012 && s > tipRest - 0.004) sBack = Math.min(sBack, s);
+    }
+    if (!isFinite(sBack)) sBack = tipRest;
+    // grids
+    const cs = TONGUE_FIT.cell;
+    const gx0 = box.x0, gy0 = box.y0, gs0 = Math.max(box.s0, sBack - 0.004);
+    const nx = Math.ceil((box.x1 - gx0)/cs) + 1, ny = Math.ceil((box.y1 - gy0)/cs) + 1, ns = Math.ceil((box.s1 - gs0)/cs) + 1;
+    const grid = {x0:gx0, y0:gy0, s0:gs0, nx, ny, ns,
+      U:new Float32Array(nx*ns), D:new Float32Array(nx*ns), Fu:new Float32Array(nx*ny), Fl:new Float32Array(nx*ny),
+      D0:new Float32Array(nx*ns), tmp:new Float32Array(Math.max(nx*ns, nx*ny))};
+    // tongue neighbourhoods (rest shape) for spreading the push
+    const R = TONGUE_FIT.smoothR, R2 = R*R, nb = [], nbStart = new Int32Array(nV + 1);
+    for (let i = 0; i < nV; i++){
+      nbStart[i] = nb.length;
+      for (let j = 0; j < nV; j++){ if (i === j) continue;
+        const dx = base[i*3] - base[j*3], dy = base[i*3+1] - base[j*3+1], dz = base[i*3+2] - base[j*3+2];
+        if (dx*dx + dy*dy + dz*dz < R2) nb.push(j); }
+    }
+    nbStart[nV] = nb.length;
+    // vertices that share a position (UV seams) share one normal
+    const seam = new Int32Array(nV).fill(-1); { const key = new Map();
+      for (let i = 0; i < nV; i++){ const k = Math.round(base[i*3]*1e5) + ',' + Math.round(base[i*3+1]*1e5) + ',' + Math.round(base[i*3+2]*1e5);
+        if (key.has(k)) seam[i] = key.get(k); else key.set(k, i); } }
+    const fit = {mesh, vrm:c.vrm, base, deltas, fwd, tipRest, tipOut, yMid, sBack, parts, grid,
+      nb:new Int32Array(nb), nbStart, seam, pos:new Float32Array(nV*3), disp:new Float32Array(nV*3), disp2:new Float32Array(nV*3), outEff:0};
+    // stations along the tongue (rest length): the tongue is fitted section by section,
+    // so it bends, flattens and narrows smoothly instead of denting vertex by vertex
+    { const K = 22; let r0 = Infinity, r1 = -Infinity;
+      for (let i = 0; i < nV; i++){ const s = base[i*3+2]*fwd; if (s < r0) r0 = s; if (s > r1) r1 = s; }
+      const stK = new Int16Array(nV), stW = new Float32Array(nV), mem = Array.from({length:K}, () => []);
+      for (let i = 0; i < nV; i++){ const f = (base[i*3+2]*fwd - r0)/Math.max(1e-6, r1 - r0)*(K - 1), k = Math.min(K - 2, Math.floor(f));
+        stK[i] = k; stW[i] = f - k; mem[Math.round(f)].push(i); }
+      fit.st = {K, stK, stW, mem:mem.map(a => new Int32Array(a)), C:new Float32Array(K*3), N:new Float32Array(K*2), lat:new Float32Array(nV), nn:new Float32Array(nV),
+        T:new Float32Array(K), SC:new Float32Array(K).fill(1), WS:new Float32Array(K).fill(1), pT:new Float32Array(K), pSC:new Float32Array(K).fill(1), pWS:new Float32Array(K).fill(1),
+        thick:new Float32Array(K), hw:new Float32Array(K)};
+      // candidate (shift along the section normal, thickness scale, width scale), cheapest first
+      const cand = [];
+      for (let t = -0.008; t <= 0.0080001; t += 0.0004) for (const sc of [1, 0.8, 0.62, 0.46, 0.34, 0.25]) for (const ws of [1, 0.86, 0.72, 0.6, 0.5, 0.42])
+        cand.push([t, sc, ws, Math.abs(t) + (1 - sc)*0.003 + (1 - ws)*0.007]);
+      cand.sort((a, b) => a[3] - b[3]);
+      fit.st.cand = cand;
+      grid.Uc = new Float32Array(grid.U.length); grid.Dc = new Float32Array(grid.D.length); }
+    // rest floor (no face morphs) for the jaw-follow
+    for (const p of parts) p.cur.set(p.base);
+    tongueFitRaster(fit);
+    grid.D0.set(grid.D);
+    // the upper back wall of the mouth (behind the highest point of the palate) is the throat:
+    // the tongue comes out of it, so the upper jaw only starts holding the tongue from there on
+    let sLip = -Infinity;   // front of the lower lip
+    for (const p of parts) for (let t = 0; t < p.lower.length; t++){ if (p.lower[t] !== 1) continue;
+      for (let q = 0; q < 3; q++){ const j = p.tris[t*3+q], x = p.base[j*3], y = p.base[j*3+1], s = p.base[j*3+2]*fwd;
+        if (Math.abs(x) < 0.003 && y > yMid - 0.012 && s > sLip) sLip = s; } }
+    if (!isFinite(sLip)) sLip = tipOut;
+    fit.sLip = sLip;
+    { const xc = Math.round((0 - grid.x0)/cs); let best = -Infinity, at = sBack;
+      for (let is = 0; is < grid.ns; is++){ let u = Infinity;
+        for (let dx = -4; dx <= 4; dx++){ const ix = xc + dx; if (ix >= 0 && ix < grid.nx) u = Math.min(u, grid.U[is*grid.nx + ix]); }
+        const s = grid.s0 + is*cs; if (!isFinite(u) || s <= sBack || s > sLip - 0.008) continue;
+        if (u > best){ best = u; at = s; } }   // the highest point of the palate behind the teeth
+      fit.upperStart = at; }
+    return fit;
+  }
+  // Sample every face triangle around the mouth into four height fields (tongue space, s = forward):
+  //  U(x,s) lowest upper-jaw surface, D(x,s) highest lower-jaw surface,
+  //  Fu(x,y)/Fl(x,y) front-most upper/lower surface (for the tip hanging in front of the lips/chin).
+  function tongueFitRaster(fit){
+    const G = fit.grid, cs = TONGUE_FIT.cell, fwd = fit.fwd;
+    G.U.fill(Infinity); G.D.fill(-Infinity); G.Fu.fill(-Infinity); G.Fl.fill(-Infinity);
+    const step = cs*0.9;
+    for (const p of fit.parts){
+      const P = p.cur, T = p.tris, L = p.lower;
+      for (let t = 0; t < L.length; t++){
+        const low = L[t]; if (low === 2) continue;
+        const a = T[t*3]*3, b = T[t*3+1]*3, c = T[t*3+2]*3;
+        const ax = P[a], ay = P[a+1], as = P[a+2]*fwd, bx = P[b], by = P[b+1], bs = P[b+2]*fwd, cx = P[c], cy = P[c+1], cz = P[c+2]*fwd;
+        const e = Math.max(Math.hypot(bx-ax, by-ay, bs-as), Math.hypot(cx-ax, cy-ay, cz-as), Math.hypot(cx-bx, cy-by, cz-bs));
+        const n = Math.min(40, Math.max(1, Math.ceil(e/step)));
+        for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++){
+          const u = i/n, v = j/n, w = 1 - u - v;
+          const x = ax*w + bx*u + cx*v, y = ay*w + by*u + cy*v, s = as*w + bs*u + cz*v;
+          const ix = Math.round((x - G.x0)/cs);
+          if (ix < 0 || ix >= G.nx) continue;
+          const is = Math.round((s - G.s0)/cs), iy = Math.round((y - G.y0)/cs);
+          if (is >= 0 && is < G.ns){ const k = is*G.nx + ix;
+            if (low){ if (y > G.D[k]) G.D[k] = y; } else if (y < G.U[k]) G.U[k] = y; }
+          if (iy >= 0 && iy < G.ny){ const k = iy*G.nx + ix;
+            if (low){ if (s > G.Fl[k]) G.Fl[k] = s; } else if (s > G.Fu[k]) G.Fu[k] = s; }
+        }
+      }
+    }
+    // close sampling gaps (one cell)
+    const close = (A, w, h, better) => { const tmp = G.tmp; tmp.set(A);
+      for (let r = 0; r < h; r++) for (let q = 0; q < w; q++){ const k = r*w + q; if (isFinite(tmp[k])) continue;
+        let best = tmp[k], cnt = 0;
+        for (let dr = -1; dr <= 1; dr++) for (let dq = -1; dq <= 1; dq++){ const rr = r + dr, qq = q + dq; if (rr < 0 || qq < 0 || rr >= h || qq >= w) continue;
+          const v = tmp[rr*w + qq]; if (isFinite(v)){ cnt++; if (!isFinite(best) || better(v, best)) best = v; } }
+        if (cnt >= 3) A[k] = best; } };
+    close(G.U, G.nx, G.ns, (a, b) => a < b); close(G.D, G.nx, G.ns, (a, b) => a > b);
+    close(G.Fu, G.nx, G.ny, (a, b) => a > b); close(G.Fl, G.nx, G.ny, (a, b) => a > b);
+  }
+  function tongueFitSolve(c, item, values){
+    let fit = item.fit;
+    if (fit === undefined || (fit && fit.vrm !== c.vrm)){ try { fit = item.fit = tongueFitBuild(c, item); } catch(e){ console.warn('tongue fit', e); fit = item.fit = null; } }
+    if (!fit) return false;
+    const mesh0 = fit.mesh;
+    // tongue at rest (hidden in the head): show the plain mesh, nothing to fit
+    if (values.every(v => !(Math.abs(v) > 0.002))){
+      if (!fit.atRest){ mesh0.geometry.attributes.position.array.set(fit.base); mesh0.geometry.attributes.position.needsUpdate = true; mesh0.geometry.computeVertexNormals();
+        fit.atRest = true; fit.sig = null; fit.st.pT.fill(0); fit.st.pSC.fill(1); fit.st.pWS.fill(1); }
+      if (mesh0.morphTargetInfluences) mesh0.morphTargetInfluences.fill(0);
+      return true;
+    }
+    fit.atRest = false;
+    // nothing changed for a while (a held pose): keep the last result
+    { let sig = values.map(v => Math.round(v*500)).join(',');
+      for (const p of fit.parts){ const inf = p.mesh.morphTargetInfluences; if (inf) for (const t of p.tg) sig += ',' + Math.round((inf[t.k] || 0)*500); }
+      if (sig === fit.sig){ if (++fit.same > 10){ if (mesh0.morphTargetInfluences) mesh0.morphTargetInfluences.fill(0); return true; } }
+      else { fit.sig = sig; fit.same = 0; } }
+    const G = fit.grid, cs = TONGUE_FIT.cell, m = TONGUE_FIT.margin, fwd = fit.fwd, minT = TONGUE_FIT.minThick;
+    // 1. face as it is deformed right now
+    for (const p of fit.parts){
+      const inf = p.mesh.morphTargetInfluences, cur = p.cur; cur.set(p.base);
+      if (inf) for (const t of p.tg){ const w = inf[t.k]; if (!w) continue; const d = t.d; for (let j = 0; j < cur.length; j++) cur[j] += d[j]*w; }
+    }
+    tongueFitRaster(fit);
+    const cellXS = (x, s) => { const ix = Math.round((x - G.x0)/cs), is = Math.round((s - G.s0)/cs); return (ix < 0 || ix >= G.nx || is < 0 || is >= G.ns) ? -1 : is*G.nx + ix; };
+    const cellXY = (x, y) => { const ix = Math.round((x - G.x0)/cs), iy = Math.round((y - G.y0)/cs); return (ix < 0 || ix >= G.nx || iy < 0 || iy >= G.ny) ? -1 : iy*G.nx + ix; };
+    const ramp = s => Math.max(0, Math.min(1, (s - (fit.sBack + 0.0015))/0.004));
+    const rampU = s => Math.max(0, Math.min(1, (s - fit.upperStart)/0.002));
+    // 2. barrier: where the teeth/lips leave no room in the middle of the mouth, the tip stops there
+    let barrier = Infinity;
+    const xc = Math.round((0 - G.x0)/cs);
+    for (let is = 0; is < G.ns && !isFinite(barrier); is++){
+      const s = G.s0 + is*cs; if (ramp(s) < 1 || rampU(s) < 1) continue;
+      let gap = Infinity;
+      for (let dx = -4; dx <= 4; dx++){ const ix = xc + dx; if (ix < 0 || ix >= G.nx) continue; const k = is*G.nx + ix;
+        if (isFinite(G.U[k]) && isFinite(G.D[k])) gap = Math.min(gap, G.U[k] - G.D[k]); }
+      if (gap < minT + 2*m) barrier = s;
+    }
+    const want = values[0] || 0, span = fit.tipOut - fit.tipRest;
+    const outEff = isFinite(barrier) && span > 0 ? Math.max(0, Math.min(want, (barrier - m - fit.tipRest)/span)) : want;
+    fit.outEff = outEff;
+    // 3. tongue blend shapes (with the stopped "out")
+    const base = fit.base, pos = fit.pos, nV = base.length/3, ws = values.slice(); ws[0] = outEff;
+    pos.set(base);
+    for (let k = 0; k < fit.deltas.length; k++){ const d = fit.deltas[k], w = ws[k]; if (!d || !w) continue; for (let j = 0; j < pos.length; j++) pos[j] += d[j]*w; }
+    // 4. ride on the lower jaw: like a hinge at the back of the mouth, the tongue is lowered until it
+    //    rests on the front of the lower jaw (teeth / lower lip) when the mouth opens
+    let jaw = 0;
+    { let Dl = -Infinity, Tb = Infinity;
+      for (let is = 0; is < G.ns; is++){ const s = G.s0 + is*cs; if (s < fit.sLip - 0.008 || s > fit.sLip) continue;
+        for (let dx = -6; dx <= 6; dx++){ const ix = xc + dx; if (ix < 0 || ix >= G.nx) continue; const k = is*G.nx + ix; if (G.D[k] > Dl) Dl = G.D[k]; } }
+      for (let i = 0; i < nV; i++){ const s = pos[i*3+2]*fwd; if (s < fit.sLip - 0.008 || s > fit.sLip || Math.abs(pos[i*3]) > 0.005) continue; if (pos[i*3+1] < Tb) Tb = pos[i*3+1]; }
+      if (isFinite(Dl) && isFinite(Tb)) jaw = Math.min(0, Dl + m*1.5 - Tb); }
+    fit.jaw = jaw;
+    const hinge = fit.sBack, front = fit.sLip - 0.004;
+    for (let i = 0; i < nV; i++){
+      const s = pos[i*3+2]*fwd, h = Math.max(0, Math.min(1, (s - hinge)/Math.max(1e-4, front - hinge)));
+      pos[i*3+1] += jaw*h*h*(3 - 2*h);
+    }
+    // 5. fit each section of the tongue into the room the mouth leaves
+    // conservative fields: the tightest value of the neighbouring cells
+    { const nx = G.nx, ns = G.ns;
+      for (let is = 0; is < ns; is++) for (let ix = 0; ix < nx; ix++){ let u = Infinity, d = -Infinity;
+        for (let a = -1; a <= 1; a++){ const q = is + a; if (q < 0 || q >= ns) continue;
+          for (let b = -1; b <= 1; b++){ const r = ix + b; if (r < 0 || r >= nx) continue; const kk = q*nx + r;
+            if (G.U[kk] < u) u = G.U[kk]; if (G.D[kk] > d) d = G.D[kk]; } }
+        G.Uc[is*nx + ix] = u; G.Dc[is*nx + ix] = d; } }
+    // 0 = free, 1 = inside the lower jaw, 2 = inside the upper jaw, 3 = squeezed by both
+    const inside = (x, y, s) => {
+      if (ramp(s) < 0.5) return 0;
+      const ix = Math.round((x - G.x0)/cs), is = Math.round((s - G.s0)/cs);
+      if (ix < 0 || ix >= G.nx || is < 0 || is >= G.ns) return 0;
+      const k = is*G.nx + ix, iy = Math.round((y - G.y0)/cs), ky = (iy >= 0 && iy < G.ny) ? iy*G.nx + ix : -1;
+      const D = G.Dc[k], U = G.Uc[k];
+      const lo = D > -Infinity && y < D + m && (ky < 0 ? s < fit.sLip : s < G.Fl[ky] + m);
+      const up = rampU(s) >= 0.5 && U < Infinity && y > U - m && (ky < 0 ? s < fit.sLip : s < G.Fu[ky] + m);
+      return (lo ? 1 : 0) + (up ? 2 : 0);
+    };
+    const S = fit.st, K = S.K, C = S.C, N = S.N, lat = S.lat, nn = S.nn;
+    for (let k = 0; k < K; k++){ const M = S.mem[k]; let ax = 0, ay = 0, az = 0;
+      for (let q = 0; q < M.length; q++){ const i = M[q]; ax += pos[i*3]; ay += pos[i*3+1]; az += pos[i*3+2]*fwd; }
+      const n = Math.max(1, M.length); C[k*3] = ax/n; C[k*3+1] = ay/n; C[k*3+2] = az/n; }
+    for (let k = 0; k < K; k++){ const a = Math.max(0, k - 1), b = Math.min(K - 1, k + 1);
+      let ts = C[b*3+2] - C[a*3+2], ty = C[b*3+1] - C[a*3+1]; const l = Math.hypot(ts, ty) || 1; ts /= l; ty /= l;
+      // section normal in (s, y): straight up while the tongue lies more or less flat, turning forward
+      // only where the tip really hangs down (so sections are never slid back and forth inside the mouth)
+      const hb = Math.max(0, Math.min(1, (Math.abs(ty) - 0.6)/0.3)), bb = hb*hb*(3 - 2*hb);
+      let ns_ = -ty*bb, ny_ = ts*bb + (1 - bb); const ln = Math.hypot(ns_, ny_) || 1;
+      N[k*2] = ns_/ln; N[k*2+1] = ny_/ln; }
+    const secOf = (i, k) => { const x = pos[i*3], y = pos[i*3+1], s = pos[i*3+2]*fwd;
+      lat[i] = x - C[k*3]; nn[i] = (s - C[k*3+2])*N[k*2] + (y - C[k*3+1])*N[k*2+1]; };
+    for (let k = 0; k < K; k++){
+      const M = S.mem[k]; let tmin = Infinity, tmax = -Infinity, hw = 0;
+      for (let q = 0; q < M.length; q++){ const i = M[q]; secOf(i, k); tmin = Math.min(tmin, nn[i]); tmax = Math.max(tmax, nn[i]); hw = Math.max(hw, Math.abs(lat[i])); }
+      S.thick[k] = Math.max(0, tmax - tmin); S.hw[k] = hw;
+      const Ns = N[k*2], Ny = N[k*2+1], cxk = C[k*3];
+      const test = (t, sc, ws, stopAt) => { let bad = 0;
+        for (let q = 0; q < M.length; q++){ const i = M[q], d = t + (sc - 1)*nn[i];
+          if (inside(cxk + lat[i]*ws, pos[i*3+1] + d*Ny, pos[i*3+2]*fwd + d*Ns)){ bad++; if (bad > stopAt) return bad; } }
+        return bad; };
+      let bt = 0, bsc = 1, bws = 1;
+      if (M.length && test(0, 1, 1, 0) > 0){
+        let bestBad = Infinity; const cand = S.cand;
+        for (let ci = 0; ci < cand.length; ci++){ const cd = cand[ci], b = test(cd[0], cd[1], cd[2], bestBad === Infinity ? M.length : bestBad - 1);
+          if (b < bestBad){ bestBad = b; bt = cd[0]; bsc = cd[1]; bws = cd[2]; if (!b) break; } }
+      }
+      S.T[k] = bt; S.SC[k] = bsc; S.WS[k] = bws;
+    }
+    // smooth along the tongue (the neighbours of a pushed section follow part of the way)
+    { const T0 = S.T.slice(), SC0 = S.SC.slice(), WS0 = S.WS.slice();
+      for (let pass = 0; pass < 3; pass++){ const T1 = S.T.slice(), SC1 = S.SC.slice(), WS1 = S.WS.slice();
+        for (let k = 0; k < K; k++){ const a = Math.max(0, k - 1), b = Math.min(K - 1, k + 1);
+          const ts = 0.25*T1[a] + 0.5*T1[k] + 0.25*T1[b]; S.T[k] = Math.abs(T0[k]) > Math.abs(ts) ? T0[k] : ts;
+          S.SC[k] = Math.min(SC0[k], 0.25*SC1[a] + 0.5*SC1[k] + 0.25*SC1[b]);
+          S.WS[k] = Math.min(WS0[k], 0.25*WS1[a] + 0.5*WS1[k] + 0.25*WS1[b]); } }
+      // a little temporal smoothing against flicker between neighbouring candidates
+      for (let k = 0; k < K; k++){ S.T[k] = S.pT[k] = 0.5*S.pT[k] + 0.5*S.T[k]; S.SC[k] = S.pSC[k] = 0.5*S.pSC[k] + 0.5*S.SC[k]; S.WS[k] = S.pWS[k] = 0.5*S.pWS[k] + 0.5*S.WS[k]; } }
+    const disp = fit.disp, d2 = fit.disp2; disp.fill(0);
+    for (let i = 0; i < nV; i++){ const k0 = S.stK[i], w = S.stW[i];
+      for (const [k, wk] of [[k0, 1 - w], [k0 + 1, w]]){ if (!wk) continue;
+        secOf(i, k); const d = S.T[k] + (S.SC[k] - 1)*nn[i];
+        disp[i*3] += wk*(S.WS[k] - 1)*lat[i]; disp[i*3+1] += wk*d*N[k*2+1]; disp[i*3+2] += wk*d*N[k*2]*fwd; } }
+    // 5b. small per-vertex clean-up so that nothing stays inside, then smooth that clean-up
+    const resolve = (i, out) => {
+      const x = pos[i*3] + disp[i*3], y = pos[i*3+1] + disp[i*3+1], s = (pos[i*3+2] + disp[i*3+2])*fwd;
+      out[0] = out[1] = out[2] = 0;
+      const r = inside(x, y, s); if (!r) return false;
+      const k = cellXS(x, s), ky = cellXY(x, y);
+      const U = G.Uc[k], D = G.Dc[k], Fu = ky >= 0 ? G.Fu[ky] : fit.sLip, Fl = ky >= 0 ? G.Fl[ky] : fit.sLip;
+      let dy = 0, ds = 0, dx = 0, best = Infinity;
+      if (r === 3){ dy = (U + D)/2 - y; best = Math.abs(dy) + 0.004; }   // squeezed: flatten into the gap (last resort)
+      else if (r === 1){ const up = D + m - y, fw = Fl + m - s; if (fw < up*0.7){ ds = fw; best = fw; } else { dy = up; best = up; } }
+      else { const dn = U - m - y, fw = Fu + m - s; if (fw < -dn*0.7){ ds = fw; best = fw; } else { dy = dn; best = -dn; } }
+      // sideways towards the middle of the mouth (the corners of a small "う" / "い" opening)
+      const dir = x > 0 ? -1 : 1;
+      for (let q = 1; q <= 14; q++){ const tx = x + dir*q*cs*0.75, cost = q*cs*0.75*1.3; if (cost >= best) break;
+        if (!inside(tx, y, s)){ dx = tx - x; dy = 0; ds = 0; break; } }
+      out[0] = dx; out[1] = dy; out[2] = ds*fwd; return true;
+    };
+    const o = [0, 0, 0], nb = fit.nb, st = fit.nbStart;
+    for (let it = 0; it < 3; it++){
+      d2.fill(0); let any = false;
+      for (let i = 0; i < nV; i++) if (resolve(i, o)){ d2[i*3] = o[0]; d2[i*3+1] = o[1]; d2[i*3+2] = o[2]; any = true; }
+      if (!any) break;
+      for (let i = 0; i < nV; i++){ const a = st[i], b = st[i+1]; let sx = d2[i*3], sy = d2[i*3+1], sz = d2[i*3+2], n = 1;
+        for (let q = a; q < b; q++){ const j = nb[q]; sx += d2[j*3]; sy += d2[j*3+1]; sz += d2[j*3+2]; n++; }
+        const ax = sx/n, ay = sy/n, az = sz/n;
+        disp[i*3] += Math.abs(d2[i*3]) > Math.abs(ax) ? d2[i*3] : ax;
+        disp[i*3+1] += Math.abs(d2[i*3+1]) > Math.abs(ay) ? d2[i*3+1] : ay;
+        disp[i*3+2] += Math.abs(d2[i*3+2]) > Math.abs(az) ? d2[i*3+2] : az; }
+    }
+    for (let pass = 0; pass < 3; pass++) for (let i = 0; i < nV; i++) if (resolve(i, o)){ disp[i*3] += o[0]; disp[i*3+1] += o[1]; disp[i*3+2] += o[2]; }
+    if (fit.debug){ let bad = 0, sq = 0, depth = 0;
+      for (let i = 0; i < nV; i++){ const x = pos[i*3] + disp[i*3], y = pos[i*3+1] + disp[i*3+1], s = (pos[i*3+2] + disp[i*3+2])*fwd, r = inside(x, y, s); if (!r) continue;
+        if (r === 3){ sq++; continue; } bad++;
+        const k = cellXS(x, s), ky = cellXY(x, y);
+        const d = r === 1 ? Math.min(G.Dc[k] - y, (ky >= 0 ? G.Fl[ky] : fit.sLip) - s) : Math.min(y - G.Uc[k], (ky >= 0 ? G.Fu[ky] : fit.sLip) - s);
+        depth = Math.max(depth, d); }
+      fit.residual = bad; fit.squeezed = sq; fit.depth = depth; }
+    // 6. write the mesh, keep the blend shapes at zero (they are already baked in)
+    const mesh = fit.mesh, attr = mesh.geometry.attributes.position, arr = attr.array;
+    for (let i = 0; i < pos.length; i++) arr[i] = pos[i] + disp[i];
+    attr.needsUpdate = true;
+    if (mesh.morphTargetInfluences) mesh.morphTargetInfluences.fill(0);
+    mesh.geometry.computeVertexNormals();
+    const nrm = mesh.geometry.attributes.normal;
+    if (nrm){ const na = nrm.array, seam = fit.seam;
+      for (let i = 0; i < nV; i++){ const r = seam[i]; if (r < 0) continue;
+        const x = na[i*3] + na[r*3], y = na[i*3+1] + na[r*3+1], z = na[i*3+2] + na[r*3+2], l = Math.hypot(x, y, z) || 1;
+        na[i*3] = na[r*3] = x/l; na[i*3+1] = na[r*3+1] = y/l; na[i*3+2] = na[r*3+2] = z/l; }
+      nrm.needsUpdate = true; }
+    return true;
+  }
+
   // Apply tongue controls to the selected character's own VRM data.
   // Expression-manager names are used when available; direct mesh morphs cover imported custom meshes.
   function setTongueExpressions(c, ps, dt, active){
@@ -8315,6 +8716,8 @@ body.zen .poseMoveBar{display:none !important}
     if (!c || !c.tongueMeshes || !c.tongueWeights) return;
     const values = tongueMorphValues(c.tongueWeights);
     for (const item of c.tongueMeshes){
+      // fit the tongue inside the mouth as it is shaped right now (no poking through teeth, lips or chin)
+      if (tongueFitSolve(c, item, values)) continue;
       for (let i=0;i<item.indexes.length;i++){
         const index = item.indexes[i];
         if (index >= 0 && index < item.mesh.morphTargetInfluences.length){
