@@ -2937,7 +2937,7 @@ body.zen .poseMoveBar{display:none !important}
       const buf = await baseBuf(c);
       if (!buf) throw new Error('元のVRMが見つかりません');
       $('closetModal').hidden = true;
-      CLOSET.openUntil = 0; c.heading = Math.PI/2;
+      CLOSET.openUntil = 0;
       await swapModel(c, buf.slice(0));
       const count = setClothingVisible(c, false);
       store.set('outfitNow:' + c.key, 'none');
@@ -2974,16 +2974,9 @@ body.zen .poseMoveBar{display:none !important}
   function goToCloset(c){
     if (!c) return;
     if (groupCook || cheer || (typeof ball !== 'undefined' && ball)){ say('いまは遊んでるから、あとでね', 1800, c); return; }
-    // no walking: stand the character in front of the open closet and show the choices right away
-    if (c.place !== 'room'){ c.place = 'room'; viewPlace('room', [], null); }
-    else if (place !== 'room') viewPlace('room', [], null);
-    if (c.poseActive) releasePose(c); if (c.seat) standUp(c);
-    if (c.propUse){ c.propUse = null; c.poseFloorOffset = 0; } leaveBed(c); endSocial(c);
-    c.target = null; c.path = null; c.after = null; c.stuckT = 0;
-    c.pos.set(CLOSET.stand.x, 0, CLOSET.stand.z); c.heading = Math.PI/2; c.mode = 'idle';
-    controlled = false; updateBar();
-    CLOSET.open = 1; CLOSET.openUntil = Infinity;   // stays open while the closet screen is up
-    c.nextIdea = Infinity;   // stay put in front of the closet while choosing
+    // change right where they are: keep the current motion or pose so the clothes can be seen moving
+    if (c.mode === 'walk'){ c.target = null; c.path = null; c.after = null; c.mode = 'idle'; }
+    c.nextIdea = Infinity;   // stay put while choosing
     openClosetModal(c);
   }
   new MutationObserver(() => { if (!$('closetModal').hidden) return;
@@ -3602,7 +3595,7 @@ body.zen .poseMoveBar{display:none !important}
       const buf = id === 'base' ? await baseBuf(c) : ((await idb.get('outfit:' + c.key + ':' + id)) || {}).buf;
       if (!buf) throw new Error('missing');
       $('closetModal').hidden = true;
-      CLOSET.openUntil = 0; c.heading = Math.PI/2;
+      CLOSET.openUntil = 0;
       await swapModel(c, buf.slice(0));
       store.set('outfitNow:' + c.key, id);
       await wdApply(c);
@@ -4280,7 +4273,7 @@ body.zen .poseMoveBar{display:none !important}
   };
   function changeInto(c, id){
     const o = OUTFITS.find(x => x.id === id); if (!o) return;
-    c.heading = Math.PI/2; CLOSET.openUntil = 0; wear(c, id);
+    CLOSET.openUntil = 0; wear(c, id);
     say(id === 'default' ? 'やっぱりいつもの服が落ち着くね' : o.name + '、どうかな？', 2200, c);
     c.happyUntil = clock.elapsedTime + 2.5; if (c.hop === 0) c.hopV = 2.0;
     setTimeout(() => { if (c.mode === 'idle'){ c.faceCamera = true; c.modeUntil = clock.elapsedTime + 4; } }, 900);
@@ -6865,7 +6858,7 @@ body.zen .poseMoveBar{display:none !important}
   const closetDoorsAway = () => { if (CLOSET.openUntil > clock.elapsedTime) CLOSET.openUntil = clock.elapsedTime; };
   // after putting something on, turn around to face the camera so the front can be checked
   function faceCamera(c){
-    if (!c || c.place !== place) return;
+    if (!c || c.place !== place || c.anim || c.poseActive || c.seat || c.mode !== 'idle') return;   // don't fight a motion or a pose
     const to = Math.atan2(camera.position.x - c.pos.x, camera.position.z - c.pos.z);
     const from = c.heading, d = wrap(to - from), t0 = performance.now(), tw = {};
     c.spinTween = tw;
