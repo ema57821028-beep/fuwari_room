@@ -257,7 +257,8 @@ body.posing .placeMenu{display:none}
 #closetModal .clRow .t{flex:1;min-width:0;font-size:15px;font-weight:700}
 #closetModal .clRow .t small{display:block;font-weight:400;font-size:12px;color:var(--soft)}
 #closetModal .clRow button{flex:none;padding:8px 12px;font-size:13px}
-#closetModal .clSec{margin:14px 0 6px;font-size:13px;font-weight:700;color:var(--soft)}
+#closetModal .closetTabs{margin:4px 0 10px;gap:6px}.closetTabs button{flex:1;padding:10px 12px;font-size:15px}
+.clSec{margin:14px 0 6px;font-size:13px;font-weight:700;color:var(--soft)}
 #closetModal .clRow .skThumb{flex:none;width:44px;height:44px;border-radius:10px;object-fit:cover;border:1px solid var(--edge);background:color-mix(in srgb,var(--chip-ink) 8%,transparent)}
 #closetModal .clRow.on{background:color-mix(in srgb,var(--chip-ink) 6%,transparent);border-radius:10px}
 #closetModal .tansuBox{margin:8px 0 6px;padding:12px;border:1px solid var(--edge);border-radius:14px;background:color-mix(in srgb,var(--chip-ink) 4%,transparent)}
@@ -367,7 +368,6 @@ body.zen .poseMoveBar{display:none !important}
   <div class="poseWho" id="poseWho"></div>
   <div class="tabs">
     <button data-tab="parts" aria-pressed="true">ポーズ</button>
-    <button data-tab="props" aria-pressed="false">小道具</button>
     <button data-tab="code" aria-pressed="false">コード</button>
   </div>
   <div class="partBar" id="partBar"></div>
@@ -401,21 +401,6 @@ body.zen .poseMoveBar{display:none !important}
       <div class="row" id="gazeMode"><button class="small" type="button" data-gaze="camera">カメラを見る</button><button class="small" type="button" data-gaze="manual">スライダーで決める</button></div>
       <div id="gazeSliders"></div>
     </section>
-    <section class="sec" id="sec-props">
-      <p class="label">小道具ライブラリ</p>
-      <div class="row" id="propLibrary"></div>
-      <div class="row"><button class="small primary" id="propImportBtn">3D素材を読み込む（FBX / GLB）</button></div>
-      <input type="file" id="propImportFile" accept=".fbx,.glb" hidden>
-      <p class="label">取り付け先</p>
-      <div class="row" id="propAttach">
-        <button class="small" data-target="rightHand">右手</button><button class="small" data-target="leftHand">左手</button>
-        <button class="small" data-target="neck">首</button><button class="small" data-target="head">頭</button><button class="small" data-target="world">床に置く</button>
-      </div>
-      <p class="hint" id="propStatus">小道具を選んで取り付け先を選んでね。</p>
-      <p class="label">位置・角度・大きさ</p><div id="propAdjust"></div>
-      <div class="row"><button class="small" id="propRemove">選択中の小道具を外す</button><button class="small" id="propClear">このキャラの小道具を全部外す</button></div>
-      <p class="note">内蔵小道具に加えて、FBX / GLB形式の3D素材を読み込めるよ。手・首・頭への取り付けと床置きに対応。</p>
-    </section>
     <section class="sec" id="sec-code">
       <p class="label">ポーズデータをファイルから読み込めます</p>
       <div class="row" style="margin-top:8px">
@@ -443,6 +428,8 @@ body.zen .poseMoveBar{display:none !important}
 <div class="modal" id="closetModal" hidden>
   <div class="card" role="dialog" aria-label="クローゼット">
     <div class="cardHead"><h2 id="closetTitle">クローゼット</h2><button class="modalX" type="button" data-close="closetModal" aria-label="とじる">✕</button></div>
+    <div class="row closetTabs" role="tablist"><button type="button" data-ctab="clothes" aria-pressed="true">👚 服</button><button type="button" data-ctab="props" aria-pressed="false">🎀 小道具</button></div>
+    <div id="closetClothes">
     <p class="vnote" style="display:block">まず肌テクスチャを選んで、そのあと必要なら衣装を選べます。肌だけ変更してもOK。登録した素材はこのブラウザ内に保存されます。肌テクスチャは一度読み込めば全キャラ共通のライブラリに残るので、あとはリストから選ぶだけ。</p>
     <div class="tansuBox"><h3>👚 タンス（みんなの服）</h3><div id="tansu"></div></div>
     <input type="file" id="tansuFile" accept=".vrm,.glb,application/octet-stream" hidden>
@@ -456,6 +443,21 @@ body.zen .poseMoveBar{display:none !important}
     <div class="row" style="margin-top:10px"><button class="primary" id="closetImport" type="button">＋ 専用衣装を追加（VRM）</button></div>
     <input type="file" id="closetFile" accept=".vrm,.glb,application/octet-stream" hidden>
     <div id="closetColors"></div>
+    </div>
+    <div id="closetProps" hidden>
+      <div id="propLibrary" hidden></div>
+      <div class="row"><button class="small primary" id="propImportBtn">3D素材を読み込む（FBX / GLB）</button></div>
+      <input type="file" id="propImportFile" accept=".fbx,.glb" hidden>
+      <p class="label">取り付け先</p>
+      <div class="row" id="propAttach">
+        <button class="small" data-target="rightHand">右手</button><button class="small" data-target="leftHand">左手</button>
+        <button class="small" data-target="neck">首</button><button class="small" data-target="head">頭</button><button class="small" data-target="world">床に置く</button>
+      </div>
+      <p class="hint" id="propStatus">3D素材を読み込んで、取り付け先を選んでね。</p>
+      <p class="label">位置・角度・大きさ</p><div id="propAdjust"></div>
+      <div class="row"><button class="small" id="propRemove">選択中の小道具を外す</button><button class="small" id="propClear">このキャラの小道具を全部外す</button></div>
+      <p class="note">FBX / GLB形式の3D素材を読み込めるよ。手・首・頭への取り付けと床置きに対応。</p>
+        </div>
   </div>
 </div>
 <div class="modal" id="voiceModal" hidden>
@@ -2952,19 +2954,23 @@ body.zen .poseMoveBar{display:none !important}
   function goToCloset(c){
     if (!c) return;
     if (groupCook || cheer || (typeof ball !== 'undefined' && ball)){ say('いまは遊んでるから、あとでね', 1800, c); return; }
-    if (c.place !== 'room'){
-      // pop over to your own room and walk in from the door
-      const d = PLACES.room.doors.hall; c.place = 'room'; c.pos.set(d.arrive[0], 0, d.arrive[1]); c.heading = d.arrive[2];
-      viewPlace('room', [], null);
-    } else if (place !== 'room') viewPlace('room', [], null);
+    // no walking: stand the character in front of the open closet and show the choices right away
+    if (c.place !== 'room'){ c.place = 'room'; viewPlace('room', [], null); }
+    else if (place !== 'room') viewPlace('room', [], null);
     if (c.poseActive) releasePose(c); if (c.seat) standUp(c);
+    if (c.propUse){ c.propUse = null; c.poseFloorOffset = 0; } leaveBed(c); endSocial(c);
+    c.target = null; c.path = null; c.after = null; c.stuckT = 0;
+    c.pos.set(CLOSET.stand.x, 0, CLOSET.stand.z); c.heading = Math.PI/2; c.mode = 'idle';
     controlled = false; updateBar();
-    walkTo(c, CLOSET.stand.x, CLOSET.stand.z, () => { c.mode = 'idle'; c.heading = Math.PI/2; openCloset(60); say('どれにしようかな〜', 1600, c); setTimeout(() => openClosetModal(c), 600); });
+    CLOSET.open = 1; CLOSET.openUntil = Infinity;   // stays open while the closet screen is up
+    openClosetModal(c);
   }
+  new MutationObserver(() => { if ($('closetModal').hidden && CLOSET.openUntil === Infinity) CLOSET.openUntil = clock.elapsedTime + 0.4; })
+    .observe($('closetModal'), {attributes: true, attributeFilter: ['hidden']});
   function openClosetModal(c){
     closetFor = c;
     try { if (!store.get(skinAnalysisKey(c), null)) analyzeClosetVRM(c); } catch(e) { console.warn('VRM analysis', e); }
-    renderCloset(); $('closetModal').hidden = false;
+    renderCloset(); $('closetModal').hidden = false; if (!$('closetProps').hidden) renderPropAdjust();
     ensureSkinLib().then(() => { if (closetFor === c && !$('closetModal').hidden) renderCloset(); });
   }
   const skinTextureList = c => store.get('skinTextures:' + c.key, []);
@@ -6728,62 +6734,14 @@ body.zen .poseMoveBar{display:none !important}
 
   // ================= PROP LIBRARY =================
   // Procedural, lightweight props; each prop is parented to a normalized humanoid bone or the character root.
+  const propSel = () => (!$('closetModal').hidden && closetFor) ? closetFor : sel;
   const propLibrary = document.getElementById('propLibrary');
   const propStatus = document.getElementById('propStatus');
   const propAdjust = document.getElementById('propAdjust');
-  const PROP_DEFS = [
-    ['sausage','ソーセージ'],['whip','鞭'],['candle','ロウソク'],['collar','首輪'],['blindfold','目隠し'],['ribbon','リボン']
-  ];
-  const propMaterials = {
-    red:new THREE.MeshStandardMaterial({color:0xc83245,roughness:.55}), dark:new THREE.MeshStandardMaterial({color:0x28232b,roughness:.7}),
-    wax:new THREE.MeshStandardMaterial({color:0xf1d9a8,roughness:.8}), gold:new THREE.MeshStandardMaterial({color:0xc49a42,metalness:.55,roughness:.35}),
-    cloth:new THREE.MeshStandardMaterial({color:0x356acb,roughness:.75}), flame:new THREE.MeshBasicMaterial({color:0xffa52f})
-  };
-  function propMesh(kind){
-    const g=new THREE.Group(); let m;
-    const add=(geo,mat,x=0,y=0,z=0,rx=0,ry=0,rz=0)=>{m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.rotation.set(rx,ry,rz);m.castShadow=true;m.receiveShadow=true;g.add(m);return m;};
-    if(kind==='sausage'){
-      add(new THREE.CylinderGeometry(.055,.055,.48,16),propMaterials.red,0,0,0,0,0,Math.PI/2);
-      add(new THREE.SphereGeometry(.055,14,10),propMaterials.red,-.24,0,0); add(new THREE.SphereGeometry(.055,14,10),propMaterials.red,.24,0,0);
-      add(new THREE.ConeGeometry(.025,.06,10),propMaterials.gold,-.29,0,0,0,0,-Math.PI/2); add(new THREE.ConeGeometry(.025,.06,10),propMaterials.gold,.29,0,0,0,0,Math.PI/2);
-    } else if(kind==='whip'){
-      add(new THREE.CylinderGeometry(.025,.032,.34,12),propMaterials.dark,0,.02,0);
-      const pts=[new THREE.Vector3(0,.18,0),new THREE.Vector3(.04,.34,0),new THREE.Vector3(.12,.49,0),new THREE.Vector3(.22,.58,0),new THREE.Vector3(.34,.61,0)];
-      add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),24,.012,8,false),propMaterials.dark);
-      add(new THREE.SphereGeometry(.038,12,8),propMaterials.gold,0,-.16,0);
-    } else if(kind==='candle'){
-      add(new THREE.CylinderGeometry(.055,.06,.32,16),propMaterials.wax,0,0,0);
-      add(new THREE.CylinderGeometry(.006,.006,.055,8),propMaterials.dark,0,.19,0);
-      add(new THREE.SphereGeometry(.035,12,10),propMaterials.flame,0,.245,0); 
-    } else if(kind==='collar'){
-      add(new THREE.TorusGeometry(.16,.025,10,32),propMaterials.dark,0,0,0,Math.PI/2,0,0);
-      add(new THREE.SphereGeometry(.035,12,10),propMaterials.gold,0,-.16,.015);
-    } else if(kind==='blindfold'){
-      add(new THREE.BoxGeometry(.38,.105,.07),propMaterials.dark,0,0,.045);
-      add(new THREE.BoxGeometry(.12,.035,.025),propMaterials.gold,0,0,.085);
-    } else if(kind==='ribbon'){
-      add(new THREE.SphereGeometry(.075,12,10),propMaterials.gold,0,0,0);
-      add(new THREE.TorusGeometry(.105,.035,10,20,Math.PI*1.75),propMaterials.cloth,-.11,.02,0,0,0,Math.PI/2);
-      add(new THREE.TorusGeometry(.105,.035,10,20,Math.PI*1.75),propMaterials.cloth,.11,.02,0,0,Math.PI,Math.PI/2);
-      add(new THREE.ConeGeometry(.045,.22,4),propMaterials.cloth,-.07,-.15,0,0,0,Math.PI);
-      add(new THREE.ConeGeometry(.045,.22,4),propMaterials.cloth,.07,-.15,0,0,0,Math.PI);
-    }
-    g.userData.propKind=kind; return g;
-  }
   function propTarget(c,key){ if(key==='world') return c.group; const bone={rightHand:'rightHand',leftHand:'leftHand',neck:'neck',head:'head'}[key]; return c.nodes[bone]||c.nodes.hips||c.group; }
-  function addProp(kind,target){
-    if(!sel) return; const c=sel, obj=propMesh(kind), parent=propTarget(c,target);
-    parent.add(obj); obj.position.set(0,0,0); obj.rotation.set(0,0,0);
-    if(target==='rightHand'||target==='leftHand'){obj.position.set(0,.045,.055);obj.rotation.set(Math.PI/2,0,Math.PI/2);}
-    if(target==='neck'){obj.position.set(0,.02,0);obj.scale.setScalar(.8);}
-    if(target==='head'){obj.position.set(0,.02,.09);obj.scale.setScalar(.9);}
-    if(target==='world'){obj.position.set(0,.12,0);obj.rotation.set(0,0,0);}
-    const rec={kind,target,obj,offset:obj.position.clone(),rotation:obj.rotation.clone(),scale:obj.scale.clone()}; c.props.push(rec); c.selectedProp=rec; renderPropAdjust();
-    propStatus.textContent=(kind==='imported'?(sel.selectedProp.name||'3D素材'):PROP_DEFS.find(x=>x[0]===kind)[1])+'を'+({rightHand:'右手',leftHand:'左手',neck:'首',head:'頭',world:'床'}[target])+'に追加したよ。';
-  }
   function renderPropAdjust(){
-    propAdjust.innerHTML=''; if(!sel||!sel.selectedProp){propAdjust.textContent='小道具を選択すると調整できるよ。';return;}
-    const r=sel.selectedProp;
+    propAdjust.innerHTML=''; if(!propSel()||!propSel().selectedProp){propAdjust.innerHTML='<p class="hint">小道具を付けると、ここで調整できるよ。</p>';return;}
+    const r=propSel().selectedProp;
     [['X位置','x',-.5,.5,.01],['Y位置','y',-.5,.5,.01],['Z位置','z',-.5,.5,.01],['大きさ','scale',.3,2,.05]].forEach(([label,key,min,max,step])=>{
       const wrap=document.createElement('div');wrap.className='slider';const top=document.createElement('div');top.className='top';const l=document.createElement('span');l.textContent=label;const val=document.createElement('span');val.className='val';
       const read=()=>key==='scale'?r.obj.scale.x:r.obj.position[key];val.textContent=read().toFixed(2);top.append(l,val);const input=document.createElement('input');input.type='range';input.min=min;input.max=max;input.step=step;input.value=read();input.oninput=()=>{const v=+input.value;if(key==='scale')r.obj.scale.setScalar(v);else r.obj.position[key]=v;val.textContent=v.toFixed(2);};wrap.append(top,input);propAdjust.appendChild(wrap);
@@ -6846,8 +6804,8 @@ body.zen .poseMoveBar{display:none !important}
     }
   };
   function addImportedProp(target) {
-    if (!sel || !pendingImportedProp) { propStatus.textContent = '先に3D素材を読み込んでね。'; return; }
-    const c = sel, obj = pendingImportedProp.root.clone(true), parent = propTarget(c, target);
+    if (!propSel() || !pendingImportedProp) { propStatus.textContent = '先に3D素材を読み込んでね。'; return; }
+    const c = propSel(), obj = pendingImportedProp.root.clone(true), parent = propTarget(c, target);
     parent.add(obj); obj.position.set(0,0,0); obj.rotation.set(0,0,0);
     if (target === 'rightHand' || target === 'leftHand') { obj.position.set(0,.045,.055); obj.rotation.set(Math.PI/2,0,Math.PI/2); }
     if (target === 'neck') obj.position.set(0,.02,0);
@@ -6857,14 +6815,19 @@ body.zen .poseMoveBar{display:none !important}
     c.props.push(rec); c.selectedProp=rec; renderPropAdjust();
     propStatus.textContent = pendingImportedProp.name + ' を' + ({rightHand:'右手',leftHand:'左手',neck:'首',head:'頭',world:'床'}[target]) + 'に取り付けたよ。';
   }
-  PROP_DEFS.forEach(([key,label])=>{const b=document.createElement('button');b.className='small';b.textContent=label;b.onclick=()=>{propStatus.textContent=label+'を選択したよ。取り付け先を選んでね。';propLibrary.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));propLibrary.dataset.kind=key;};propLibrary.appendChild(b);});
-  document.querySelectorAll('#propAttach button').forEach(b=>b.onclick=()=>{const kind=propLibrary.dataset.kind;if(kind==='__imported__'){addImportedProp(b.dataset.target);return;}if(!kind){propStatus.textContent='先に小道具または3D素材を選んでね。';return;}addProp(kind,b.dataset.target);});
-  document.getElementById('propRemove').onclick=()=>{if(!sel||!sel.selectedProp)return;const r=sel.selectedProp;r.obj.parent.remove(r.obj);sel.props=sel.props.filter(x=>x!==r);sel.selectedProp=sel.props.at(-1)||null;renderPropAdjust();};
-  document.getElementById('propClear').onclick=()=>{if(!sel)return;sel.props.forEach(r=>r.obj.parent.remove(r.obj));sel.props=[];sel.selectedProp=null;renderPropAdjust();propStatus.textContent='このキャラの小道具を外したよ。';};
+  document.querySelectorAll('#propAttach button').forEach(b=>b.onclick=()=>{const kind=propLibrary.dataset.kind;if(kind==='__imported__'){addImportedProp(b.dataset.target);return;}propStatus.textContent='先に3D素材を読み込んでね。';});
+  document.getElementById('propRemove').onclick=()=>{if(!propSel()||!propSel().selectedProp)return;const r=propSel().selectedProp;r.obj.parent.remove(r.obj);propSel().props=propSel().props.filter(x=>x!==r);propSel().selectedProp=propSel().props.at(-1)||null;renderPropAdjust();};
+  document.getElementById('propClear').onclick=()=>{if(!propSel())return;propSel().props.forEach(r=>r.obj.parent.remove(r.obj));propSel().props=[];propSel().selectedProp=null;renderPropAdjust();propStatus.textContent='このキャラの小道具を外したよ。';};
   // refresh the selected character's prop controls when switching characters
   const _selectForProps=select;
   select=function(c){_selectForProps(c);renderPropAdjust();};
 
+  function showClosetTab(t){
+    document.querySelectorAll('#closetModal [data-ctab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ctab === t));
+    $('closetClothes').hidden = t !== 'clothes'; $('closetProps').hidden = t !== 'props';
+    if (t === 'props') renderPropAdjust();
+  }
+  document.querySelectorAll('#closetModal [data-ctab]').forEach(b => b.onclick = () => showClosetTab(b.dataset.ctab));
   // ================= TALK (free conversation with Claude, using the player's own API key) =================
   // The key stays in this browser's localStorage and is sent only to api.anthropic.com.
   const TALK_MODELS = [['claude-haiku-5-5','Haiku 5.5（はやい・安い・おすすめ）'],['claude-sonnet-5-5','Sonnet 5.5（かしこい）'],['claude-opus-5-5','Opus 5.5（いちばん賢い・高い）']];
