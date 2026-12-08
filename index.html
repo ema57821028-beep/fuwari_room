@@ -266,6 +266,13 @@ body.posing .placeMenu{display:none}
 #closetModal .clMore summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--soft)}
 #closetModal .clMore[open] summary{margin-bottom:8px}
 #closetModal .tnTop{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 4px}
+#closetModal{background:transparent;pointer-events:none}
+#closetModal .card{pointer-events:auto}
+#closetModal .cardHead{gap:8px}#closetModal .cardHead h2{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#closetModal .clPeek{flex:none;padding:7px 12px;font-size:13px}
+#closetModal .card.peek > :not(.cardHead){display:none}
+#closetModal .card.peek .cardHead{margin:0;border:0;padding-bottom:0}
+#closetModal .card.peek h2{cursor:pointer}
 .clSec{margin:14px 0 6px;font-size:13px;font-weight:700;color:var(--soft)}
 #closetModal .clRow .skThumb{flex:none;width:44px;height:44px;border-radius:10px;object-fit:cover;border:1px solid var(--edge);background:color-mix(in srgb,var(--chip-ink) 8%,transparent)}
 #closetModal .clRow.on{background:color-mix(in srgb,var(--chip-ink) 6%,transparent);border-radius:10px}
@@ -435,7 +442,7 @@ body.zen .poseMoveBar{display:none !important}
 </div>
 <div class="modal" id="closetModal" hidden>
   <div class="card" role="dialog" aria-label="クローゼット">
-    <div class="cardHead"><h2 id="closetTitle">クローゼット</h2><button class="modalX" type="button" data-close="closetModal" aria-label="とじる">✕</button></div>
+    <div class="cardHead"><h2 id="closetTitle">クローゼット</h2><button class="small clPeek" id="closetPeek" type="button" aria-pressed="false">👀 見る</button><button class="modalX" type="button" data-close="closetModal" aria-label="とじる">✕</button></div>
     <div class="row closetTabs" role="tablist"><button type="button" data-ctab="clothes" aria-pressed="true">👚 服</button><button type="button" data-ctab="props" aria-pressed="false">🎀 小道具</button></div>
     <div id="closetClothes">
     <div class="row clSub" role="tablist"><button type="button" data-csub="tansu" aria-pressed="true">👚 タンス</button><button type="button" data-csub="skin" aria-pressed="false">🎨 肌</button><button type="button" data-csub="outfit" aria-pressed="false">👗 衣装VRM</button></div>
@@ -4513,8 +4520,14 @@ body.zen .poseMoveBar{display:none !important}
     chars.forEach(c => { if (c.place !== place || c.mode === 'away') return; const h = ray.intersectObject(c.vrm.scene, true)[0]; if (h && h.distance < bd){ bd = h.distance; best = c; } });
     return best;
   }
+  let closetSpin = null;   // swipe on the character in the closet to turn them around
   renderer.domElement.addEventListener('pointerdown', e => {
     pinch.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if (!$('closetModal').hidden && closetFor && pinch.size === 1 && findCharacterAt(e.clientX, e.clientY) === closetFor){
+      closetSpin = {id:e.pointerId, lastX:e.clientX, c:closetFor}; camId = null; dragMoved = 99;
+      try { renderer.domElement.setPointerCapture(e.pointerId); } catch(_){ }
+      e.preventDefault(); return;
+    }
     if (poseMode && sel){
       ndc.set(e.clientX/innerWidth*2 - 1, -(e.clientY/innerHeight)*2 + 1); ray.setFromCamera(ndc, camera);
       // 1) Touching the floor ring rotates the selected character in place.
@@ -4554,6 +4567,7 @@ body.zen .poseMoveBar{display:none !important}
   });
   addEventListener('pointermove', e => {
     if (pinch.has(e.pointerId)) pinch.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if (closetSpin && e.pointerId === closetSpin.id){ closetSpin.c.spinTween = null; closetSpin.c.heading += (e.clientX - closetSpin.lastX)*0.012; closetSpin.lastX = e.clientX; e.preventDefault(); return; }
     if (ringDrag && e.pointerId === ringDrag.id){
       const a = Math.atan2(e.clientY-ringDrag.cy, e.clientX-ringDrag.cx);
       ringDrag.c.heading -= wrap(a-ringDrag.lastAngle); ringDrag.lastAngle = a; snapCam = false;
@@ -4586,6 +4600,7 @@ body.zen .poseMoveBar{display:none !important}
     last = {x:e.clientX, y:e.clientY};
   });
   const up = e => { pinch.delete(e.pointerId); if (pinch.size < 2){ pinchD = 0; pinchCenter = null; }
+    if (closetSpin && e.pointerId === closetSpin.id){ closetSpin = null; return; }
     if (ringDrag && e.pointerId === ringDrag.id){ ringDrag = null; return; }
     if (bodyDrag && e.pointerId === bodyDrag.id){ const c = bodyDrag.c; bodyDrag = null;
       if (c && c.mode !== 'sit'){ const B = bedUnder(c); if (B && c.mode !== 'onbed'){ c.onBed = B; c.mode = 'onbed'; c.pos.y = 0; } else if (!B && c.mode === 'onbed'){ c.onBed = null; c.mode = 'idle'; c.pos.y = 0; } }
@@ -6848,7 +6863,22 @@ body.zen .poseMoveBar{display:none !important}
   document.querySelectorAll('#closetModal [data-csub]').forEach(b => b.onclick = () => showClosetSub(b.dataset.csub));
   // once something is put on, shut the closet doors so the new look can be seen
   const closetDoorsAway = () => { if (CLOSET.openUntil > clock.elapsedTime) CLOSET.openUntil = clock.elapsedTime; };
-  { const w = (f) => function(...a){ closetDoorsAway(); return f.apply(this, a); };
+  // after putting something on, turn around to face the camera so the front can be checked
+  function faceCamera(c){
+    if (!c || c.place !== place) return;
+    const to = Math.atan2(camera.position.x - c.pos.x, camera.position.z - c.pos.z);
+    const from = c.heading, d = wrap(to - from), t0 = performance.now(), tw = {};
+    c.spinTween = tw;
+    const step = now => { if (c.spinTween !== tw) return; const k = Math.min(1, (now - t0)/450), e = 1 - Math.pow(1 - k, 3);
+      c.heading = from + d*e; if (k < 1) requestAnimationFrame(step); else c.spinTween = null; };
+    requestAnimationFrame(step);
+  }
+  const closetPeek = $('closetPeek'), closetCard = closetPeek.closest('.card');
+  function setClosetPeek(on){ closetCard.classList.toggle('peek', on); closetPeek.setAttribute('aria-pressed', String(on)); closetPeek.textContent = on ? '▲ ひらく' : '👀 見る'; }
+  closetPeek.onclick = () => setClosetPeek(!closetCard.classList.contains('peek'));
+  $('closetTitle').onclick = () => { if (closetCard.classList.contains('peek')) setClosetPeek(false); };
+  new MutationObserver(() => { if ($('closetModal').hidden) setClosetPeek(false); }).observe($('closetModal'), {attributes: true, attributeFilter: ['hidden']});
+  { const w = (f) => async function(...a){ closetDoorsAway(); const r = await f.apply(this, a); setTimeout(() => faceCamera(a[0]), 150); return r; };
     wdWear = w(wdWear); wdToggleOwn = w(wdToggleOwn); wearOutfit = w(wearOutfit); selectSkinTexture = w(selectSkinTexture); }
   function showClosetTab(t){
     document.querySelectorAll('#closetModal [data-ctab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ctab === t));
