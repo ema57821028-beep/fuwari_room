@@ -4564,7 +4564,7 @@ body.zen .poseMoveBar{display:none !important}
         e.preventDefault(); return;
       }
     }
-    if (canMove() && !poseMode && e.clientX < innerWidth*0.45 && moveId === null){ moveId = e.pointerId; moveO = {x:e.clientX, y:e.clientY};
+    if (canMove() && !poseMode && !(sel && sel.anim) && e.clientX < innerWidth*0.45 && moveId === null){ /* no move stick during a motion: the swipe turns the camera instead */ moveId = e.pointerId; moveO = {x:e.clientX, y:e.clientY};
       stick.style.left = e.clientX+'px'; stick.style.top = e.clientY+'px'; stick.style.display = 'block'; knob.style.transform = 'translate(-50%,-50%)'; return; }
     if (camId === null){ camId = e.pointerId; last = {x:e.clientX, y:e.clientY}; dragMoved = 0; }
   });
@@ -9049,7 +9049,7 @@ body.zen .poseMoveBar{display:none !important}
       if (c.mode === 'bath' && c === sel && canMove() && t > c.modeUntil + 30) endBath(c);
       if (c.mode === 'wash' && c === sel && canMove() && t > c.modeUntil) endWash(c);
       if (c.mode === 'wc' && c.wcPaper && t > c.wcPaper.t0 + PAPER_DUR){ endWc(c); c.nextIdea = t + 1.2; }
-      if (c.anim){ if (c === sel && canMove() && Math.hypot(mv.x, mv.y) > 0.3) stopAnim(c); }
+      if (c.anim){ /* moving no longer cancels a motion: stop it from the motion panel */ }
       else if (c.poseActive){ if (!poseMode && c === sel && canMove() && Math.hypot(mv.x, mv.y) > 0.3) releasePose(c); }
       else if (usingProp(c)){ /* stays on the prop until its button is pressed; auto play swaps / ends by its timer */
         if (c.propUse.auto && !(c === sel && canMove())) autoPropTick(c, t);
