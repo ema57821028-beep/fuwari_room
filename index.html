@@ -2604,7 +2604,12 @@ body.zen .poseMoveBar{display:none !important}
     const nodes = {}; BONES.forEach(n => { const b = v.humanoid.getNormalizedBoneNode(n); if (b) nodes[n] = b; });
     if (!nodes.hips) throw new Error('notvrm');
     nodes.hips.rotation.order = 'YXZ';
+    // remember a running motion (and its 2-person partner) so it can carry on with the new body
+    const keepOf = x => x && x.anim && x.anim.m ? {key:x.anim.key, m:x.anim.m, loop:x.anim.loop, t:x.anim.action.time, time:x.anim.time} : null;
+    const keep = keepOf(c), mate = c.pair, mateKeep = keepOf(mate);
     stopAnim(c); c.ik = null;
+    // the old mixer and clips point at the old body's bones: drop them, or later motions move nothing
+    if (c.mixer){ try { c.mixer.stopAllAction(); } catch(e){} c.mixer = null; } c.clips = {};
     // hand-held props follow the new body
     const props = (c.props || []).map(r => ({r, parent: r.obj.parent})); props.forEach(({r}) => r.obj.parent && r.obj.parent.remove(r.obj));
     const old = c.vrm; c.group.remove(old.scene); try { THREE_VRM.VRMUtils.deepDispose(old.scene); } catch(e){}
@@ -2615,6 +2620,11 @@ body.zen .poseMoveBar{display:none !important}
     props.forEach(({r}) => { try { (r.target === 'world' ? c.group : (propTarget(c, r.target) || c.group)).add(r.obj); } catch(e){} });
     try { applyOutfit(c); } catch(e){}
     try { await applySkinTexture(c); } catch(e){ console.warn('skin texture', e); }
+    const resume = (x, k) => { playMotion(x, k.key, k.m, k.loop); x.anim.action.time = k.t; x.anim.time = k.time; };
+    try {
+      if (keep) resume(c, keep);
+      if (keep && mate && mateKeep && mate.place === c.place){ resume(mate, mateKeep); mate.pos.copy(c.pos); mate.heading = c.heading; c.pair = mate; mate.pair = c; }
+    } catch(e){ console.warn('motion resume', e); }
   }
   function setClothingVisible(c, visible){
     if (!c || !c.vrm) return 0;
@@ -4560,7 +4570,7 @@ body.zen .poseMoveBar{display:none !important}
   });
   addEventListener('pointermove', e => {
     if (pinch.has(e.pointerId)) pinch.set(e.pointerId, {x:e.clientX, y:e.clientY});
-    if (closetSpin && e.pointerId === closetSpin.id){ closetSpin.c.spinTween = null; closetSpin.c.heading += (e.clientX - closetSpin.lastX)*0.012; closetSpin.lastX = e.clientX; e.preventDefault(); return; }
+    if (closetSpin && e.pointerId === closetSpin.id){ const sc = closetSpin.c, dh = (e.clientX - closetSpin.lastX)*0.012; sc.spinTween = null; sc.heading += dh; if (sc.pair && sc.anim){ sc.pair.heading = sc.heading; sc.pair.pos.copy(sc.pos); } closetSpin.lastX = e.clientX; e.preventDefault(); return; }
     if (ringDrag && e.pointerId === ringDrag.id){
       const a = Math.atan2(e.clientY-ringDrag.cy, e.clientX-ringDrag.cx);
       ringDrag.c.heading -= wrap(a-ringDrag.lastAngle); ringDrag.lastAngle = a; snapCam = false;
@@ -7759,7 +7769,7 @@ body.zen .poseMoveBar{display:none !important}
     c.mixer = c.mixer || new THREE.AnimationMixer(c.vrm.scene);
     const action = c.mixer.clipAction(c.clips[key]); action.reset(); action.timeScale = motionSpeed; action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); action.clampWhenFinished = true; action.play();
     const exprI = []; for (const [name, t] of m.expr) exprI.push([name, new THREE.NumberKeyframeTrack('e.weight', t.times, t.values).createInterpolant()]);
-    c.anim = {action, exprI, time:0, loop, dur: m.duration || 1};
+    c.anim = {action, exprI, time:0, loop, dur: m.duration || 1, key, m};
     applyMotionPresetFace(c);
   }
   // ---------- fixed face for every character in a motion (incl. 2-person motions):
