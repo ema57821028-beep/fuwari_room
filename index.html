@@ -6963,7 +6963,7 @@ body.zen .poseMoveBar{display:none !important}
   }
   function endPlacing(){
     if (!propPlacing) return; if (propPlacing.rec.obj.parent === scene) settleDraggedProp();
-    const {c} = propPlacing; propPlacing = null; propDragId = null; placeBar.hidden = true;
+    const {c} = propPlacing; propPlacing = null; propLastHit = null; propDragId = null; placeBar.hidden = true;
     if (typeof setClosetPeek === 'function') setClosetPeek(false);
     saveHeld(c); renderPropsTab();
   }
@@ -7230,7 +7230,8 @@ body.zen .poseMoveBar{display:none !important}
     requestAnimationFrame(step);
   }
   const closetPeek = $('closetPeek'), closetCard = closetPeek.closest('.card');
-  function setClosetPeek(on){ closetCard.classList.toggle('peek', on); closetPeek.setAttribute('aria-pressed', String(on)); closetPeek.textContent = on ? '▲ ひらく' : '👀 見る'; }
+  function setClosetPeek(on){ closetCard.classList.toggle('peek', on); closetPeek.setAttribute('aria-pressed', String(on)); closetPeek.textContent = on ? '▲ ひらく' : '👀 見る';
+    if (!on && propPlacing) endPlacing(); }   // reopening the sheet finishes 📍 placing, so a later trace can't move the wrong prop
   closetPeek.onclick = () => setClosetPeek(!closetCard.classList.contains('peek'));
   $('closetTitle').onclick = () => { if (closetCard.classList.contains('peek')) setClosetPeek(false); };
   new MutationObserver(() => { if ($('closetModal').hidden) setClosetPeek(false); }).observe($('closetModal'), {attributes: true, attributeFilter: ['hidden']});
