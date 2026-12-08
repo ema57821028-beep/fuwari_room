@@ -282,6 +282,11 @@ body.posing .placeMenu{display:none}
 .propPlaceBar{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 62px);z-index:60;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:999px;background:rgba(40,12,32,.86);color:#fff;font-size:13px;font-weight:700;max-width:94vw;box-shadow:0 4px 18px rgba(0,0,0,.25)}
 .propPlaceBar[hidden]{display:none}
 .propPlaceBar button{flex:none}
+.propQuick{position:fixed;right:14px;bottom:calc(var(--safeB,0px) + 12px + var(--dockH,56px) + 14px);z-index:23;display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:70vw}
+.propQuick[hidden]{display:none}
+.propQuick button{padding:9px 14px;font-size:13px;font-weight:700;border-radius:999px;border:1px solid rgba(255,190,215,.6);background:rgba(40,12,32,.82);color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70vw}
+.propQuick button[aria-pressed=true]{background:var(--accent);border-color:var(--accent)}
+body.posing .propQuick,body.zen .propQuick{display:none !important}
 .clSec{margin:14px 0 6px;font-size:13px;font-weight:700;color:var(--soft)}
 #closetModal .clRow .skThumb{flex:none;width:44px;height:44px;border-radius:10px;object-fit:cover;border:1px solid var(--edge);background:color-mix(in srgb,var(--chip-ink) 8%,transparent)}
 #closetModal .clRow.on{background:color-mix(in srgb,var(--chip-ink) 6%,transparent);border-radius:10px}
@@ -6803,9 +6808,9 @@ body.zen .poseMoveBar{display:none !important}
   const propStatus = $('propStatus');
   const propMsg = t => { propStatus.textContent = t || ''; };
   async function parsePropModel(buffer, ext){
-    let root;
-    if (ext === 'fbx'){ if (!THREE.FBXLoader) throw new Error('FBXLoaderが読み込まれていません'); root = new THREE.FBXLoader().parse(buffer, ''); }
-    else if (ext === 'glb'){ const parsed = await new Promise((res, rej) => new THREE.GLTFLoader().parse(buffer, '', res, rej)); root = parsed.scene || (parsed.scenes && parsed.scenes[0]); }
+    let root, clips = [];
+    if (ext === 'fbx'){ if (!THREE.FBXLoader) throw new Error('FBXLoaderが読み込まれていません'); root = new THREE.FBXLoader().parse(buffer, ''); clips = (root && root.animations) || []; }
+    else if (ext === 'glb'){ const parsed = await new Promise((res, rej) => new THREE.GLTFLoader().parse(buffer, '', res, rej)); root = parsed.scene || (parsed.scenes && parsed.scenes[0]); clips = parsed.animations || []; }
     else throw new Error('対応形式はFBX / GLBです');
     if (!root) throw new Error('3Dモデルが見つかりません');
     root.traverse(o => { if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true;
@@ -6817,6 +6822,7 @@ body.zen .poseMoveBar{display:none !important}
     const k = 0.32 / (Math.max(size.x, size.y, size.z) || 1); root.scale.multiplyScalar(k); root.position.multiplyScalar(k);
     const holder = new THREE.Group(); holder.add(root); holder.updateMatrixWorld(true);
     holder.userData.size = new THREE.Box3().setFromObject(holder).getSize(new THREE.Vector3());
+    holder._clips = clips.filter(cl => cl && cl.tracks && cl.tracks.length && cl.duration > 0);   // the prop's own animation(s), if the file has any
     return holder;
   }
   function propRoot(id){
@@ -6828,6 +6834,63 @@ body.zen .poseMoveBar{display:none !important}
   }
   const cloneProp = tpl => THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(tpl) : tpl.clone(true);   // keeps rigged FBX props intact
   const savePropLib = () => idb.put('propLib', propLib);
+  // ---- the prop's own animation (a fan turning, an umbrella opening…) ----
+  const propAnimMode = item => (item && item.anim) || 'always';      // 'always' | 'use' | 'off'
+  function setupPropAnim(obj, tpl, item){
+    const clips = tpl._clips || []; if (!clips.length) return null;
+    const mixer = new THREE.AnimationMixer(obj.children[0]);
+    const pa = {mixer, clips, action:null, on: propAnimMode(item) === 'always'};
+    pickPropClip(pa, item); return pa;
+  }
+  function pickPropClip(pa, item){
+    if (pa.action) pa.action.stop();
+    pa.action = pa.mixer.clipAction(pa.clips[Math.min((item && item.clip) || 0, pa.clips.length - 1)]);
+    pa.action.setLoop(THREE.LoopRepeat, Infinity); pa.action.play(); pa.action.paused = !pa.on;
+  }
+  function setPropAnimOn(pa, on){ if (!pa) return; pa.on = on; pa.action.paused = !on; }
+  // apply a changed setting to every copy of this prop
+  function eachInstance(libId, fn){ chars.forEach(ch => (ch.props || []).forEach(r => { if (r.lib === libId) fn(r, ch); })); placedProps.forEach(p => { if (p.lib === libId) fn(p, null); }); }
+  let quickT = 0;
+  function tickPropAnims(dt){
+    chars.forEach(c => { if (c.place === place && c.props) c.props.forEach(r => { if (r.panim) r.panim.mixer.update(dt); }); });
+    placedProps.forEach(p => { if (p.place === place && p.panim) p.panim.mixer.update(dt); });
+    if ((quickT += dt) > 0.25){ quickT = 0; renderPropQuick(); }
+  }
+  // one button for "use": starts / stops the prop's own animation and the character motion registered for it, together
+  function propCanUse(rec){ const item = propLib.find(x => x.id === rec.lib); return !!((rec.panim && propAnimMode(item) !== 'off') || (item && item.motion)); }
+  function propUseOn(c, rec){
+    const item = propLib.find(x => x.id === rec.lib);
+    return !!((rec.panim && propAnimMode(item) !== 'off' && rec.panim.on) || (item && item.motion && c.anim && c.anim.key === item.motion));
+  }
+  async function togglePropUse(c, rec){
+    const item = propLib.find(x => x.id === rec.lib); if (!item) return;
+    const on = !propUseOn(c, rec);
+    if (rec.panim && propAnimMode(item) !== 'off') setPropAnimOn(rec.panim, on);
+    if (item.motion){
+      if (on){ const m = await getMotion(item.motion);
+        if (m){ if (c.poseActive) releasePose(c); playMotion(c, item.motion, m, motionLoop); }
+        else propMsg('登録したモーションが見つからないよ。モーション一覧から消されたかも。'); }
+      else if (c.anim && c.anim.key === item.motion) stopAnim(c);
+    }
+    if (on) say((rec.name || '小道具') + 'つかうよ', 1400, c);
+    renderPropsTab(); renderPropQuick(true);
+  }
+  // the quick buttons on screen, for the selected character's props that can be used
+  const propQuick = document.createElement('div'); propQuick.className = 'propQuick'; propQuick.hidden = true; document.body.appendChild(propQuick);
+  let propQuickSig = '';
+  function renderPropQuick(force){
+    const c = sel, card = $('closetModal').querySelector('.card');
+    const list = c && c.place === place && c.props ? c.props.filter(propCanUse) : [];
+    const closetOpen = !$('closetModal').hidden && !(card && card.classList.contains('peek'));
+    const show = list.length > 0 && !closetOpen && !(c && c.propUse) && !poseMode;
+    const sig = show ? c.id + ':' + list.map(r => (r.name || '') + (propUseOn(c, r) ? 1 : 0)).join('|') : '';
+    if (!force && sig === propQuickSig) return; propQuickSig = sig;
+    propQuick.hidden = !show; propQuick.innerHTML = ''; if (!show) return;
+    list.forEach(r => { const on = propUseOn(c, r), b = document.createElement('button'); b.type = 'button';
+      b.setAttribute('aria-pressed', String(on)); b.textContent = '🎀 ' + (r.name || '小道具') + (on ? '  ■' : '  ▶');
+      b.setAttribute('aria-label', (r.name || '小道具') + (on ? 'をとめる' : 'を使う'));
+      b.onclick = e => { e.stopPropagation(); togglePropUse(c, r); }; propQuick.appendChild(b); });
+  }
   const recPose = r => ({target:r.target, p:r.obj.position.toArray().map(v => +v.toFixed(4)), r:[r.obj.rotation.x, r.obj.rotation.y, r.obj.rotation.z].map(v => +v.toFixed(4)),
     s:+r.obj.scale.x.toFixed(3), grip: r.grip ? r.grip.map(v => +v.toFixed(3)) : null});
   function saveHeld(c){ if (c && c.key) store.set('props:' + c.key, (c.props || []).filter(r => r.lib).map(r => Object.assign({lib:r.lib}, recPose(r)))); }
@@ -6937,6 +7000,7 @@ body.zen .poseMoveBar{display:none !important}
     const obj = new THREE.Group(); obj.add(cloneProp(tpl)); obj.userData.isProp = true;
     const d = saved || item.def || null, key = target || (d && d.target) || 'rightHand';
     const rec = {lib:libId, name:item.name, target:key, obj, grip:null};
+    rec.panim = setupPropAnim(obj, tpl, item);
     attachRec(c, rec, key, d && d.target === key ? d : null); c.props.push(rec); return rec;
   }
   function dropRec(c, rec){
@@ -7030,6 +7094,7 @@ body.zen .poseMoveBar{display:none !important}
       if (!b.isEmpty()) obj.position.y += (pos[1] || 0) - b.min.y;
     }
     const p = {uid: uid || ('d' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), lib, name:item.name, place:where, obj};
+    p.panim = setupPropAnim(obj, tpl, item);
     obj.userData.placedProp = p; placedProps.push(p); return p;
   }
   function unplace(p){ if (p.obj.parent) p.obj.parent.remove(p.obj); placedProps = placedProps.filter(x => x !== p); savePlaced(); }
@@ -7057,14 +7122,6 @@ body.zen .poseMoveBar{display:none !important}
     if (free(to)) to.heading = Math.atan2(from.pos.x - to.pos.x, from.pos.z - to.pos.z);
     say('はい、' + (rec.name || 'これ') + '！', 1600, from); setTimeout(() => { say('ありがとう！', 1600, to); to.happyUntil = clock.elapsedTime + 2; if (free(to) && to.hop === 0) to.hopV = 2; }, 700);
     return true;
-  }
-  // play the motion registered for this prop (tap again to stop)
-  async function useProp(c, rec){
-    const item = propLib.find(x => x.id === rec.lib); if (!item || !item.motion) return;
-    if (c.anim && c.anim.key === item.motion){ stopAnim(c); renderPropsTab(); return; }
-    const m = await getMotion(item.motion); if (!m){ propMsg('登録したモーションが見つからないよ。モーション一覧から消されたかも。'); return; }
-    if (c.poseActive) releasePose(c);
-    playMotion(c, item.motion, m, motionLoop); say((rec.name || '小道具') + 'つかうよ', 1400, c); renderPropsTab();
   }
   async function restorePlaced(){
     for (const s of store.get('placedProps', []) || []){ try { await spawnPlaced(s.lib, s.place, s.p, s.ry, s.s, s.uid, false); } catch(e){ console.warn('placed prop', e); } }
@@ -7096,8 +7153,7 @@ body.zen .poseMoveBar{display:none !important}
         t.style.cursor = 'pointer'; t.onclick = () => { c.selectedProp = r; renderPropsTab(); };
         t.appendChild(el('small', '', '場所：' + boneLabel(r)));
         row.appendChild(t);
-        const item = propLib.find(x => x.id === r.lib), usingNow = item && item.motion && c.anim && c.anim.key === item.motion;
-        if (item && item.motion) row.appendChild(btn(usingNow ? '■ やめる' : '▶ 使う', 'primary', () => useProp(c, r)));
+        if (propCanUse(r)) row.appendChild(btn(propUseOn(c, r) ? '■ とめる' : '▶ 使う', 'primary', () => togglePropUse(c, r)));
         row.append(
           btn('📍 動かす', '', () => { if (c.place !== place){ propMsg('いま見ている場所にいるキャラだけ動かせるよ。'); return; } startPlacing(c, r); }),
           btn('渡す', propGiveFor === r ? 'primary' : '', () => { propGiveFor = propGiveFor === r ? null : r; renderPropsTab(); }),
@@ -7185,6 +7241,22 @@ body.zen .poseMoveBar{display:none !important}
       if (item.motion && !ms.value){ const op = document.createElement('option'); op.value = item.motion; op.textContent = '（見つからないモーション）'; op.selected = true; ms.appendChild(op); }
       ms.onchange = async () => { item.motion = ms.value || null; await savePropLib(); propMsg(item.motion ? '「▶ 使う」でこのモーションが再生されるよ。' : 'モーションの登録を外したよ。'); renderPropsTab(); };
       mrow.appendChild(ms); box.appendChild(mrow);
+      if (r.panim){
+        const arow = document.createElement('div'); arow.className = 'propUseRow'; arow.append('小道具の動き');
+        const as = document.createElement('select'); as.className = 'tnCat';
+        [['always','いつも動く'], ['use','使うときだけ'], ['off','動かさない']].forEach(([v, l]) => { const op = document.createElement('option'); op.value = v; op.textContent = l; if (v === propAnimMode(item)) op.selected = true; as.appendChild(op); });
+        as.onchange = async () => { item.anim = as.value; await savePropLib();
+          eachInstance(item.id, x => setPropAnimOn(x.panim, as.value === 'always'));
+          propMsg({always:'ずっと動くよ。', use:'「▶ 使う」を押したときだけ動くよ。', off:'動かないようにしたよ。'}[as.value]); renderPropsTab(); renderPropQuick(true); };
+        arow.appendChild(as); box.appendChild(arow);
+        if (r.panim.clips.length > 1){
+          const crow = document.createElement('div'); crow.className = 'propUseRow'; crow.append('どの動き？');
+          const cs = document.createElement('select'); cs.className = 'tnCat';
+          r.panim.clips.forEach((cl, i) => { const op = document.createElement('option'); op.value = i; op.textContent = cl.name || ('動き' + (i + 1)); if (i === ((item.clip || 0))) op.selected = true; cs.appendChild(op); });
+          cs.onchange = async () => { item.clip = +cs.value; await savePropLib(); eachInstance(item.id, x => x.panim && pickPropClip(x.panim, item)); };
+          crow.appendChild(cs); box.appendChild(crow);
+        }
+      }
       if (!motionList.length) box.appendChild(Object.assign(document.createElement('p'), {className:'tnNote', textContent:'モーション画面でVRMAを読み込むと、ここで選べるようになるよ。'}));
     }
   }
@@ -9393,6 +9465,7 @@ body.zen .poseMoveBar{display:none !important}
     requestAnimationFrame(frame);
     const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
     if (ball) ballTick(t, dt);
+    tickPropAnims(dt);
     if (place === 'street') TOWN.tick(t, dt);
     chars.forEach(c => {
       if (c.ride && (c.place !== 'street' || c.mode !== 'ride')) VEH.unride(c, c.place !== 'street');
