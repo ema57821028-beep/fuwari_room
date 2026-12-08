@@ -279,6 +279,9 @@ body.posing .placeMenu{display:none}
 #propHeld .clRow{flex-wrap:wrap}#propHeld .clRow .t{flex-basis:100%}
 #closetModal .propUseRow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 2px;font-size:13px;font-weight:700}
 #closetModal .propUseRow select{max-width:60%}
+.propPlaceBar{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 62px);z-index:60;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:999px;background:rgba(40,12,32,.86);color:#fff;font-size:13px;font-weight:700;max-width:94vw;box-shadow:0 4px 18px rgba(0,0,0,.25)}
+.propPlaceBar[hidden]{display:none}
+.propPlaceBar button{flex:none}
 .clSec{margin:14px 0 6px;font-size:13px;font-weight:700;color:var(--soft)}
 #closetModal .clRow .skThumb{flex:none;width:44px;height:44px;border-radius:10px;object-fit:cover;border:1px solid var(--edge);background:color-mix(in srgb,var(--chip-ink) 8%,transparent)}
 #closetModal .clRow.on{background:color-mix(in srgb,var(--chip-ink) 6%,transparent);border-radius:10px}
@@ -4527,6 +4530,12 @@ body.zen .poseMoveBar{display:none !important}
   let closetSpin = null;   // swipe on the character in the closet to turn them around
   renderer.domElement.addEventListener('pointerdown', e => {
     pinch.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if (propPlacing && pinch.size === 1){   // 📍 tracing the body moves the prop; anywhere else still turns the camera
+      const h = bodyHit(propPlacing.c, e.clientX, e.clientY);
+      if (h){ propDragId = e.pointerId; dragPropTo(h); camId = null; dragMoved = 99;
+        try { renderer.domElement.setPointerCapture(e.pointerId); } catch(_){ }
+        e.preventDefault(); return; }
+    }
     if (!$('closetModal').hidden && closetFor && pinch.size === 1 && findCharacterAt(e.clientX, e.clientY) === closetFor){
       closetSpin = {id:e.pointerId, lastX:e.clientX, c:closetFor}; camId = null; dragMoved = 99;
       try { renderer.domElement.setPointerCapture(e.pointerId); } catch(_){ }
@@ -4571,6 +4580,7 @@ body.zen .poseMoveBar{display:none !important}
   });
   addEventListener('pointermove', e => {
     if (pinch.has(e.pointerId)) pinch.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if (propDragId !== null && e.pointerId === propDragId && propPlacing){ const h = bodyHit(propPlacing.c, e.clientX, e.clientY); if (h) dragPropTo(h); e.preventDefault(); return; }
     if (closetSpin && e.pointerId === closetSpin.id){ const sc = closetSpin.c, dh = (e.clientX - closetSpin.lastX)*0.012; sc.spinTween = null; sc.heading += dh; if (sc.pair && sc.anim){ sc.pair.heading = sc.heading; sc.pair.pos.copy(sc.pos); } closetSpin.lastX = e.clientX; e.preventDefault(); return; }
     if (ringDrag && e.pointerId === ringDrag.id){
       const a = Math.atan2(e.clientY-ringDrag.cy, e.clientX-ringDrag.cx);
@@ -4604,6 +4614,7 @@ body.zen .poseMoveBar{display:none !important}
     last = {x:e.clientX, y:e.clientY};
   });
   const up = e => { pinch.delete(e.pointerId); if (pinch.size < 2){ pinchD = 0; pinchCenter = null; }
+    if (propDragId !== null && e.pointerId === propDragId){ propDragId = null; settleDraggedProp(); return; }
     if (closetSpin && e.pointerId === closetSpin.id){ closetSpin = null; return; }
     if (ringDrag && e.pointerId === ringDrag.id){ ringDrag = null; return; }
     if (bodyDrag && e.pointerId === bodyDrag.id){ const c = bodyDrag.c; bodyDrag = null;
@@ -6771,12 +6782,22 @@ body.zen .poseMoveBar{display:none !important}
 
   // ================= PROPS =================
   // Imported 3D props are kept in this browser (the library); every character has a list of the props it is holding.
+  // A held prop hangs off one humanoid bone. In a hand it is gripped: each finger is curled until it touches the prop
+  // (worked out once when the prop is put there, then simply re-applied every frame, so it holds through motions).
   const propSel = () => (!$('closetModal').hidden && closetFor) ? closetFor : sel;
-  const PROP_SPOTS = {rightHand:'右手', leftHand:'左手', neck:'首', head:'頭'};
-  const PROP_DEFAULT = {rightHand:{p:[0,.045,.055], r:[Math.PI/2,0,Math.PI/2]}, leftHand:{p:[0,.045,.055], r:[Math.PI/2,0,-Math.PI/2]},
-    neck:{p:[0,.02,.06], r:[0,0,0]}, head:{p:[0,.14,.02], r:[0,0,0]}};
-  function propTarget(c, key){ if (key === 'world') return c.group; return c.nodes[key] || c.nodes.hips || c.group; }
-  let propLib = [];                 // [{id, name, added}]
+  const isHandKey = k => k === 'rightHand' || k === 'leftHand';
+  function propTarget(c, key){
+    if (key === 'world') return c.group;
+    return c.nodes[key] || (c.vrm.humanoid && c.vrm.humanoid.getNormalizedBoneNode(key)) || c.nodes.hips || c.group;
+  }
+  function boneLabel(rec){
+    const k = rec.target || '', side = k.startsWith('right') ? '右' : k.startsWith('left') ? '左' : '', back = rec.obj.position.z < -0.02;
+    if (isHandKey(k)) return side + '手' + (rec.grip ? 'で握る' : '');
+    if (/LowerArm$/.test(k)) return side + 'の前腕'; if (/UpperArm$/.test(k)) return side + 'の二の腕'; if (/Shoulder$/.test(k)) return side + '肩';
+    if (/UpperLeg$/.test(k)) return side + 'もも'; if (/LowerLeg$/.test(k)) return side + 'すね'; if (/Foot$|Toes$/.test(k)) return side + '足';
+    return ({head:'頭', neck:'首', chest: back ? '背中' : '胸', upperChest: back ? '背中' : '胸', spine: back ? '背中' : 'おなか', hips: back ? 'おしり' : '腰'})[k] || '体';
+  }
+  let propLib = [];                 // [{id, name, added, def?, motion?}]
   const propRoots = new Map();      // id -> Promise of a centred, size-normalised model
   let propTidy = false, propAdjMode = 'pos', propGiveFor = null;
   const propStatus = $('propStatus');
@@ -6794,7 +6815,9 @@ body.zen .poseMoveBar{display:none !important}
     root.position.sub(box.getCenter(new THREE.Vector3())); root.updateMatrixWorld(true);
     box = new THREE.Box3().setFromObject(root); const size = box.getSize(new THREE.Vector3());
     const k = 0.32 / (Math.max(size.x, size.y, size.z) || 1); root.scale.multiplyScalar(k); root.position.multiplyScalar(k);
-    const holder = new THREE.Group(); holder.add(root); return holder;
+    const holder = new THREE.Group(); holder.add(root); holder.updateMatrixWorld(true);
+    holder.userData.size = new THREE.Box3().setFromObject(holder).getSize(new THREE.Vector3());
+    return holder;
   }
   function propRoot(id){
     if (!propRoots.has(id)){
@@ -6803,35 +6826,193 @@ body.zen .poseMoveBar{display:none !important}
     }
     return propRoots.get(id);
   }
+  const cloneProp = tpl => THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(tpl) : tpl.clone(true);   // keeps rigged FBX props intact
   const savePropLib = () => idb.put('propLib', propLib);
-  function saveHeld(c){
-    if (!c || !c.key) return;
-    store.set('props:' + c.key, (c.props || []).filter(r => r.lib).map(r => ({lib:r.lib, target:r.target,
-      p:r.obj.position.toArray().map(v => +v.toFixed(4)), r:[r.obj.rotation.x, r.obj.rotation.y, r.obj.rotation.z].map(v => +v.toFixed(4)), s:+r.obj.scale.x.toFixed(3)})));
+  const recPose = r => ({target:r.target, p:r.obj.position.toArray().map(v => +v.toFixed(4)), r:[r.obj.rotation.x, r.obj.rotation.y, r.obj.rotation.z].map(v => +v.toFixed(4)),
+    s:+r.obj.scale.x.toFixed(3), grip: r.grip ? r.grip.map(v => +v.toFixed(3)) : null});
+  function saveHeld(c){ if (c && c.key) store.set('props:' + c.key, (c.props || []).filter(r => r.lib).map(r => Object.assign({lib:r.lib}, recPose(r)))); }
+
+  // ---- gripping ----
+  const GRIP_FINGERS = ['Thumb', 'Index', 'Middle', 'Ring', 'Little'];
+  const FINGER_JOINTS = f => f === 'Thumb' ? ['Metacarpal', 'Proximal', 'Distal'] : ['Proximal', 'Intermediate', 'Distal'];
+  const FINGER_MAX = f => (f === 'Thumb' ? [35, 45, 55] : [80, 100, 70]).map(d => d*Math.PI/180);
+  const PALM = new THREE.Vector3(0, -1, 0);   // normalized humanoid: palms face down in the rest pose
+  // per character and hand: the joints of each finger with the axis that curls them toward the palm
+  function fingerRig(c, side){
+    if (!c._fingerRig || c._fingerRig.nodes !== c.nodes) c._fingerRig = {nodes:c.nodes};
+    if (c._fingerRig[side] !== undefined) return c._fingerRig[side];
+    const out = [];
+    GRIP_FINGERS.forEach(f => {
+      const js = FINGER_JOINTS(f).map(j => c.nodes[side + f + j]); if (js.some(x => !x)) { out.push(null); return; }
+      const max = FINGER_MAX(f);
+      const joints = js.map((n, i) => {
+        const nxt = js[i + 1], dir = (nxt ? nxt.position : n.position).clone().normalize();
+        let axis = new THREE.Vector3().crossVectors(dir, PALM); if (axis.lengthSq() < 1e-6) axis.set(0, 0, side === 'left' ? -1 : 1); axis.normalize();
+        return {n, axis, max:max[i]};
+      });
+      out.push(joints);
+    });
+    c._fingerRig[side] = out.some(Boolean) ? out : null;
+    return c._fingerRig[side];
   }
-  // the outer group carries the user's position / rotation / size; the model inside keeps its normalisation
+  const _gq = new THREE.Quaternion();
+  function setFinger(joints, t){ joints.forEach(j => j.n.quaternion.setFromAxisAngle(j.axis, j.max*t)); }
+  const gripRay = new THREE.Raycaster();
+  // curl every finger step by step and stop just before it would enter the prop
+  function solveGrip(c, rec){
+    rec.grip = null;
+    const side = rec.target === 'leftHand' ? 'left' : rec.target === 'rightHand' ? 'right' : null; if (!side) return;
+    const rig = fingerRig(c, side), hand = c.nodes[side + 'Hand']; if (!rig || !hand) return;
+    if (rec.obj.position.y > 0.01) return;   // on the back of the hand: just stuck there, no grip
+    const meshes = []; rec.obj.traverse(o => { if (o.isMesh) meshes.push(o); }); if (!meshes.length) return;
+    const saved = rig.map(js => js && js.map(j => j.n.quaternion.clone()));
+    const A = new THREE.Vector3(), B = new THREE.Vector3(), D = new THREE.Vector3();
+    const hits = (from, to) => { D.subVectors(to, from); const len = D.length(); if (len < 1e-5) return false; gripRay.set(from, D.divideScalar(len)); gripRay.far = len; return gripRay.intersectObjects(meshes, true).length > 0; };
+    const STEPS = 24, grip = [];
+    let touched = 0;
+    rig.forEach(js => {
+      if (!js){ grip.push(0); return; }
+      let t = 0.9, hit = false;
+      for (let k = 1; k <= STEPS; k++){
+        const tt = k/STEPS; setFinger(js, tt); hand.updateMatrixWorld(true);
+        const pts = js.map(j => j.n.getWorldPosition(new THREE.Vector3()));
+        const tip = pts[2].clone().add(B.subVectors(pts[2], pts[1]).multiplyScalar(0.85));
+        pts.push(tip);
+        let h = false; for (let i = 0; i < pts.length - 1 && !h; i++) h = hits(A.copy(pts[i]), pts[i + 1]);
+        if (h){ t = Math.max(0, (k - 2)/STEPS); hit = true; break; }   // one step back: the bone runs through the middle of the finger
+      }
+      if (hit) touched++;
+      grip.push(t);
+    });
+    rig.forEach((js, i) => js && js.forEach((j, k) => j.n.quaternion.copy(saved[i][k]))); hand.updateMatrixWorld(true);
+    if (touched) rec.grip = grip;   // no finger reached the prop: it is not really in the hand
+  }
+  // every frame, right before vrm.update(): hands holding something keep their grip, whatever the motion does
+  function applyPropGrip(c){
+    if (!c.props || !c.props.length) return;
+    for (const r of c.props){
+      if (!r.grip) continue;
+      const side = r.target === 'leftHand' ? 'left' : r.target === 'rightHand' ? 'right' : null; if (!side) continue;
+      const rig = fingerRig(c, side); if (!rig) continue;
+      rig.forEach((js, i) => js && setFinger(js, r.grip[i] || 0));
+    }
+  }
+  // where a prop rests in an open palm before the fingers close: across the palm, just under it
+  function palmPose(c, rec, key){
+    const side = key === 'leftHand' ? 'left' : 'right', mid = c.nodes[side + 'MiddleProximal'];
+    const along = mid ? mid.position.clone() : new THREE.Vector3(side === 'left' ? 0.08 : -0.08, 0, 0);
+    const size = (rec.obj.children[0] && rec.obj.children[0].userData.size) || new THREE.Vector3(.1, .1, .1);
+    const e = [size.x, size.y, size.z], longest = e.indexOf(Math.max(...e));
+    const r = longest === 0 ? [0, Math.PI/2, 0] : longest === 1 ? [Math.PI/2, 0, 0] : [0, 0, 0];   // long side across the palm
+    const p = along.multiplyScalar(0.85); p.y -= 0.03;   // at the base of the fingers, where things are gripped
+    return {p:p.toArray(), r, s:rec.obj.scale.x || 1, seat:true};
+  }
+  // slide the prop up until its top surface sits just under the palm (measured on the real shape, not its box)
+  function seatInPalm(c, rec){
+    const side = rec.target === 'leftHand' ? 'left' : 'right', hand = c.nodes[side + 'Hand']; if (!hand) return;
+    const meshes = []; rec.obj.traverse(o => { if (o.isMesh) meshes.push(o); }); if (!meshes.length) return;
+    hand.updateMatrixWorld(true);
+    const up = new THREE.Vector3(0, 1, 0).transformDirection(hand.matrixWorld), gx = rec.obj.position.x;
+    for (const dz of [0, .01, -.01, .025, -.025, .05, -.05]){
+      const o = hand.localToWorld(new THREE.Vector3(gx, 0.4, dz));
+      gripRay.set(o, up.clone().negate()); gripRay.far = 1;
+      const h = gripRay.intersectObjects(meshes, true)[0]; if (!h) continue;
+      const topY = hand.worldToLocal(h.point.clone()).y;
+      rec.obj.position.y += -0.012 - topY; rec.obj.position.z -= 0; rec.obj.updateMatrixWorld(true); return;
+    }
+  }
+  // the outer group carries position / rotation / size; the model inside keeps its normalisation
   function attachRec(c, rec, target, saved){
     if (rec.obj.parent) rec.obj.parent.remove(rec.obj);
     rec.target = target; propTarget(c, target).add(rec.obj);
-    const d = saved || PROP_DEFAULT[target] || {p:[0,0,0], r:[0,0,0]};
-    rec.obj.position.fromArray(d.p); rec.obj.rotation.set(d.r[0], d.r[1], d.r[2]); rec.obj.scale.setScalar(saved && saved.s ? saved.s : 1);
+    const d = saved || (isHandKey(target) ? palmPose(c, rec, target) : {p:[0, 0, 0], r:[0, 0, 0], s:1});
+    rec.obj.position.fromArray(d.p); rec.obj.rotation.set(d.r[0], d.r[1], d.r[2]); rec.obj.scale.setScalar(d.s || 1);
+    rec.obj.updateMatrixWorld(true);
+    if (d.seat) seatInPalm(c, rec);
+    if (saved && saved.grip) rec.grip = saved.grip.slice(); else if (isHandKey(target)) solveGrip(c, rec); else rec.grip = null;
   }
   async function holdProp(c, libId, target, saved){
     const item = propLib.find(x => x.id === libId); if (!c || !item) return null;
     const tpl = await propRoot(libId);
-    const obj = new THREE.Group(); obj.add(THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(tpl) : tpl.clone(true));   // keeps rigged FBX props intact
-    const rec = {lib:libId, name:item.name, target, obj};
-    attachRec(c, rec, target, saved); c.props.push(rec); return rec;
+    const obj = new THREE.Group(); obj.add(cloneProp(tpl)); obj.userData.isProp = true;
+    const d = saved || item.def || null, key = target || (d && d.target) || 'rightHand';
+    const rec = {lib:libId, name:item.name, target:key, obj, grip:null};
+    attachRec(c, rec, key, d && d.target === key ? d : null); c.props.push(rec); return rec;
   }
   function dropRec(c, rec){
     if (rec.obj.parent) rec.obj.parent.remove(rec.obj);
     c.props = c.props.filter(x => x !== rec); if (c.selectedProp === rec) c.selectedProp = null; saveHeld(c);
+    if (propPlacing && propPlacing.rec === rec) endPlacing();
   }
   async function restoreHeldProps(c){
     if (!c || !c.key) return; if (!propLib.length) propLib = (await idb.get('propLib')) || [];
     for (const s of store.get('props:' + c.key, []) || []){ try { await holdProp(c, s.lib, s.target, s); } catch(e){ console.warn('prop restore', e); } }
     if (c === propSel()) renderPropsTab();
   }
+
+  // ---- 📍 placing a prop by tracing the body ----
+  let propPlacing = null, propDragId = null, propLastHit = null;
+  const placeBar = document.createElement('div'); placeBar.className = 'propPlaceBar'; placeBar.hidden = true;
+  placeBar.innerHTML = '<span>📍 体をなぞって場所を決めてね</span><button type="button" class="primary small">完了</button>';
+  document.body.appendChild(placeBar);
+  placeBar.querySelector('button').onclick = () => endPlacing();
+  function startPlacing(c, rec){
+    propPlacing = {c, rec}; c.selectedProp = rec; placeBar.hidden = false;
+    if (typeof setClosetPeek === 'function' && !$('closetModal').hidden) setClosetPeek(true);
+    propMsg('');
+  }
+  function endPlacing(){
+    if (!propPlacing) return; if (propPlacing.rec.obj.parent === scene) settleDraggedProp();
+    const {c} = propPlacing; propPlacing = null; propDragId = null; placeBar.hidden = true;
+    if (typeof setClosetPeek === 'function') setClosetPeek(false);
+    saveHeld(c); renderPropsTab();
+  }
+  const isPropObj = o => { for (; o; o = o.parent) if (o.userData && (o.userData.isProp || o.userData.placedProp)) return true; return false; };
+  function bodyHit(c, x, y){
+    ndc.set(x/innerWidth*2 - 1, -(y/innerHeight)*2 + 1); ray.setFromCamera(ndc, camera);
+    const h = ray.intersectObject(c.vrm.scene, true).find(h => h.face && !isPropObj(h.object) && h.object.visible && !(h.object.material && h.object.material.visible === false));
+    if (!h) return null;
+    const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+    if (n.dot(ray.ray.direction) > 0) n.negate();
+    return {point:h.point.clone(), normal:n};
+  }
+  function halfAlong(rec, nWorld){
+    const size = (rec.obj.children[0] && rec.obj.children[0].userData.size) || new THREE.Vector3(.1, .1, .1);
+    const q = rec.obj.getWorldQuaternion(new THREE.Quaternion()).invert(), s = rec.obj.getWorldScale(new THREE.Vector3()).x;
+    const nl = nWorld.clone().applyQuaternion(q);
+    return 0.5*(Math.abs(nl.x)*size.x + Math.abs(nl.y)*size.y + Math.abs(nl.z)*size.z)*s;
+  }
+  function dragPropTo(h){
+    const {rec} = propPlacing;
+    if (rec.obj.parent !== scene){ scene.attach(rec.obj); rec.target = null; rec.grip = null; }
+    rec.obj.position.copy(h.point).addScaledVector(h.normal, halfAlong(rec, h.normal) + 0.004);
+    propLastHit = h;
+  }
+  // the humanoid bone whose segment passes closest to a point
+  function nearestBoneKey(c, p){
+    const W = k => c.nodes[k] ? c.nodes[k].getWorldPosition(new THREE.Vector3()) : null;
+    const segs = [['hips','spine'], ['spine','chest'], ['chest', c.nodes.upperChest ? 'upperChest' : 'neck'], ['upperChest','neck'], ['neck','head']];
+    ['left','right'].forEach(s => segs.push([s+'UpperArm', s+'LowerArm'], [s+'LowerArm', s+'Hand'], [s+'Hand', s+'MiddleProximal'], [s+'MiddleProximal', s+'MiddleDistal'],
+      [s+'UpperLeg', s+'LowerLeg'], [s+'LowerLeg', s+'Foot'], [s+'Foot', s+'Toes']));
+    let best = 'hips', bd = Infinity; const tmp = new THREE.Vector3(), L = new THREE.Line3();
+    for (const [a, b] of segs){
+      const A = W(a), B = W(b) || A; if (!A) continue;
+      L.set(A, B); L.closestPointToPoint(p, true, tmp); const d = tmp.distanceTo(p);
+      const key = /MiddleProximal$/.test(a) ? a.replace('MiddleProximal', 'Hand') : a;   // fingers count as the hand
+      if (d < bd){ bd = d; best = key; }
+    }
+    const head = W('head'); if (head){ const top = head.clone().add(new THREE.Vector3(0, .2, 0)); L.set(head, top); L.closestPointToPoint(p, true, tmp); if (tmp.distanceTo(p) < bd) best = 'head'; }
+    return best;
+  }
+  function settleDraggedProp(){
+    if (!propPlacing || !propLastHit) return;
+    const {c, rec} = propPlacing, key = nearestBoneKey(c, propLastHit.point), bone = propTarget(c, key);
+    bone.attach(rec.obj); rec.target = key; rec.obj.updateMatrixWorld(true);
+    if (isHandKey(key)) solveGrip(c, rec); else rec.grip = null;
+    saveHeld(c);
+    placeBar.querySelector('span').textContent = '📍 ' + boneLabel(rec) + 'に付けたよ。なぞり直すと動かせるよ';
+  }
+
   // ---- props put down in a place (they stay there, and can be picked up again) ----
   let placedProps = [];   // [{uid, lib, name, place, obj}]
   function savePlaced(){
@@ -6841,7 +7022,7 @@ body.zen .poseMoveBar{display:none !important}
   async function spawnPlaced(lib, where, pos, ry, s, uid, settle){
     const item = propLib.find(x => x.id === lib), P = PLACES[where]; if (!item || !P) return null;
     const tpl = await propRoot(lib);
-    const obj = new THREE.Group(); obj.add(THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(tpl) : tpl.clone(true));
+    const obj = new THREE.Group(); obj.add(cloneProp(tpl));
     obj.position.fromArray(pos); obj.rotation.y = ry || 0; obj.scale.setScalar(s || 1);
     P.group.add(obj);
     if (settle){   // rest it on the floor
@@ -6860,19 +7041,17 @@ body.zen .poseMoveBar{display:none !important}
   }
   async function pickUp(c, p){
     if (!c || c.place !== p.place) return null;
-    const s = p.obj.scale.x; unplace(p);
-    const it = propLib.find(x => x.id === p.lib), d = it && it.def;
-    const rec = await holdProp(c, p.lib, d ? d.target : 'rightHand', d || null); if (rec && !d && s !== 1) rec.obj.scale.setScalar(s);
+    unplace(p);
+    const rec = await holdProp(c, p.lib, null, null);
     c.selectedProp = rec; saveHeld(c); return rec;
   }
   // hand a held prop to someone else in the same place: it goes to the same spot (right hand stays right hand)
   function giveProp(from, to, rec){
     if (!from || !to || from === to || to.place !== from.place) return false;
-    const keep = {p:rec.obj.position.toArray(), r:[rec.obj.rotation.x, rec.obj.rotation.y, rec.obj.rotation.z], s:rec.obj.scale.x};
+    const keep = recPose(rec); keep.grip = null;   // the other hand is a different size: grip again
     from.props = from.props.filter(x => x !== rec); if (from.selectedProp === rec) from.selectedProp = null;
     attachRec(to, rec, rec.target, keep); to.props.push(rec); to.selectedProp = rec;
     saveHeld(from); saveHeld(to);
-    // turn toward each other when they are free to
     const free = x => !x.anim && !x.poseActive && !x.seat && x.mode === 'idle';
     if (free(from)) from.heading = Math.atan2(to.pos.x - from.pos.x, to.pos.z - from.pos.z);
     if (free(to)) to.heading = Math.atan2(from.pos.x - to.pos.x, from.pos.z - to.pos.z);
@@ -6901,6 +7080,7 @@ body.zen .poseMoveBar{display:none !important}
     pickUp(sel, p).then(rec => { if (rec){ say(p.name + 'ひろった！', 1600, sel); renderPropsTab(); } });
     return true;
   }
+
   // ---- the 小道具 tab ----
   function renderPropsTab(){
     const c = propSel(), held = $('propHeld'), lib = $('propLibList'); if (!held || !lib) return;
@@ -6914,15 +7094,12 @@ body.zen .poseMoveBar{display:none !important}
       c.props.forEach(r => {
         const row = el('div', 'clRow' + (r === c.selectedProp ? ' on' : '')), t = el('div', 't', '🎀 ' + (r.name || '小道具'));
         t.style.cursor = 'pointer'; t.onclick = () => { c.selectedProp = r; renderPropsTab(); };
-        const spot = document.createElement('select'); spot.className = 'tnCat'; spot.setAttribute('aria-label', '持つ場所');
-        Object.entries(PROP_SPOTS).forEach(([k, v]) => { const o = document.createElement('option'); o.value = k; o.textContent = v; if (k === r.target) o.selected = true; spot.appendChild(o); });
-        if (!PROP_SPOTS[r.target]){ const o = document.createElement('option'); o.value = r.target; o.textContent = 'その他'; o.selected = true; spot.appendChild(o); }
-        spot.onchange = () => { attachRec(c, r, spot.value, null); c.selectedProp = r; saveHeld(c); renderPropsTab(); };
-        const sm = el('small'); sm.append('持つ場所：', spot); t.appendChild(sm); spot.onclick = ev => ev.stopPropagation();
-        const item = propLib.find(x => x.id === r.lib), usingNow = item && item.motion && c.anim && c.anim.key === item.motion;
+        t.appendChild(el('small', '', '場所：' + boneLabel(r)));
         row.appendChild(t);
+        const item = propLib.find(x => x.id === r.lib), usingNow = item && item.motion && c.anim && c.anim.key === item.motion;
         if (item && item.motion) row.appendChild(btn(usingNow ? '■ やめる' : '▶ 使う', 'primary', () => useProp(c, r)));
         row.append(
+          btn('📍 動かす', '', () => { if (c.place !== place){ propMsg('いま見ている場所にいるキャラだけ動かせるよ。'); return; } startPlacing(c, r); }),
           btn('渡す', propGiveFor === r ? 'primary' : '', () => { propGiveFor = propGiveFor === r ? null : r; renderPropsTab(); }),
           btn('置く', '', async () => { const p = await putDown(c, r); if (p){ propMsg((r.name || '小道具') + 'を足もとに置いたよ。タップすると拾えるよ。'); renderPropsTab(); } }),
           btn('しまう', '', () => { dropRec(c, r); propMsg((r.name || '小道具') + 'をしまったよ。'); renderPropsTab(); }));
@@ -6959,7 +7136,8 @@ body.zen .poseMoveBar{display:none !important}
       row.appendChild(t);
       if (!propTidy) row.appendChild(btn('持たせる', 'primary', async () => {
         if (!c){ propMsg('先にキャラを選んでね。'); return; }
-        try { const d = item.def, rec = await holdProp(c, item.id, d ? d.target : 'rightHand', d || null); c.selectedProp = rec; saveHeld(c); propMsg(item.name + 'を' + (PROP_SPOTS[rec.target] || '手') + 'に持たせたよ。' + (d ? '' : '場所は持ち物から変えられるよ。')); renderPropsTab(); }
+        try { const rec = await holdProp(c, item.id, null, null); c.selectedProp = rec; saveHeld(c);
+          propMsg(item.name + '：' + boneLabel(rec) + '。「📍 動かす」で体のどこにでも付けられるよ。'); renderPropsTab(); }
         catch(e){ console.error(e); propMsg('出せなかったよ：' + (e.message || e)); } }));
       else { const del = btn('✕', '', async () => {
           if (!confirmDelete(item.name)) return;
@@ -6975,34 +7153,36 @@ body.zen .poseMoveBar{display:none !important}
   function renderPropAdjust(){
     const box = $('propAdjust'), c = propSel(); if (!box) return; box.innerHTML = '';
     const r = c && c.selectedProp; if (!r){ box.hidden = true; return; } box.hidden = false;
-    const head = document.createElement('div'); head.className = 'tnSub'; head.textContent = (r.name || '小道具') + 'の調整'; box.appendChild(head);
+    const head = document.createElement('div'); head.className = 'tnSub'; head.textContent = (r.name || '小道具') + 'の微調整'; box.appendChild(head);
     const seg = document.createElement('div'); seg.className = 'row clSub';
     [['pos','位置'],['rot','角度'],['size','大きさ']].forEach(([k, l]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.setAttribute('aria-pressed', String(propAdjMode === k)); b.onclick = () => { propAdjMode = k; renderPropAdjust(); }; seg.appendChild(b); });
     box.appendChild(seg);
+    const regrip = () => { if (isHandKey(r.target)){ solveGrip(c, r); } saveHeld(c); };
     const slider = (label, min, max, step, get, set, fmt) => {
       const wrap = document.createElement('div'); wrap.className = 'slider';
       const top = document.createElement('div'); top.className = 'top'; const l = document.createElement('span'); l.textContent = label; const val = document.createElement('span'); val.className = 'val';
       const input = document.createElement('input'); input.type = 'range'; input.min = min; input.max = max; input.step = step; input.value = get(); val.textContent = fmt(get());
-      input.oninput = () => { set(+input.value); val.textContent = fmt(+input.value); }; input.onchange = () => saveHeld(c);
+      input.oninput = () => { set(+input.value); val.textContent = fmt(+input.value); }; input.onchange = regrip;
       top.append(l, val); wrap.append(top, input); box.appendChild(wrap);
     };
     const o = r.obj, cm = v => (v*100).toFixed(0) + 'cm', deg = v => Math.round(v) + '°';
     if (propAdjMode === 'pos') [['左右','x'],['上下','y'],['前後','z']].forEach(([l, k]) => slider(l, -.5, .5, .005, () => o.position[k], v => o.position[k] = v, cm));
     else if (propAdjMode === 'rot') [['X回転','x'],['Y回転','y'],['Z回転','z']].forEach(([l, k]) => slider(l, -180, 180, 1, () => o.rotation[k]*180/Math.PI, v => o.rotation[k] = v*Math.PI/180, deg));
     else slider('大きさ', .2, 4, .05, () => o.scale.x, v => o.scale.setScalar(v), v => '×' + v.toFixed(2));
-    const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'small'; reset.textContent = '位置をもとに戻す';
-    reset.onclick = () => { const it = propLib.find(x => x.id === r.lib); attachRec(c, r, r.target, it && it.def && it.def.target === r.target ? it.def : null); saveHeld(c); renderPropAdjust(); };
-    const item = propLib.find(x => x.id === r.lib);
-    const usual = document.createElement('button'); usual.type = 'button'; usual.className = 'small'; usual.textContent = '⭐ この持ち方をいつもにする';
-    usual.onclick = async () => { if (!item) return; item.def = {target:r.target, p:r.obj.position.toArray(), r:[r.obj.rotation.x, r.obj.rotation.y, r.obj.rotation.z], s:r.obj.scale.x}; await savePropLib();
-      propMsg('次から' + (r.name || 'この小道具') + 'は、この持ち方で出てくるよ。'); };
-    const row = document.createElement('div'); row.className = 'row'; row.append(reset, usual); box.appendChild(row);
+    const item = propLib.find(x => x.id === r.lib), row = document.createElement('div'); row.className = 'row';
+    const mk = (text, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = text; b.onclick = fn; row.appendChild(b); };
+    if (isHandKey(r.target)){
+      mk('✊ 握りなおす', () => { solveGrip(c, r); saveHeld(c); renderPropsTab(); propMsg(r.grip ? '握りなおしたよ。' : '指が届かないみたい。手のひら側に寄せてみてね。'); });
+      mk('手のひらに戻す', () => { attachRec(c, r, r.target, null); saveHeld(c); renderPropsTab(); });
+    }
+    mk('⭐ この持ち方をいつもにする', async () => { if (!item) return; item.def = recPose(r); await savePropLib(); propMsg('次から' + (r.name || 'この小道具') + 'は、この持ち方で出てくるよ。'); });
+    box.appendChild(row);
     if (item){
       const mrow = document.createElement('div'); mrow.className = 'propUseRow'; mrow.append('使うときのモーション');
       const ms = document.createElement('select'); ms.className = 'tnCat';
       const none = document.createElement('option'); none.value = ''; none.textContent = 'なし'; ms.appendChild(none);
-      (typeof motionList !== 'undefined' ? motionList : []).forEach(x => { const o = document.createElement('option'); o.value = x.key; o.textContent = x.name || x.key; if (x.key === item.motion) o.selected = true; ms.appendChild(o); });
-      if (item.motion && !ms.value) { const o = document.createElement('option'); o.value = item.motion; o.textContent = '（見つからないモーション）'; o.selected = true; ms.appendChild(o); }
+      (typeof motionList !== 'undefined' ? motionList : []).forEach(x => { const op = document.createElement('option'); op.value = x.key; op.textContent = x.name || x.key; if (x.key === item.motion) op.selected = true; ms.appendChild(op); });
+      if (item.motion && !ms.value){ const op = document.createElement('option'); op.value = item.motion; op.textContent = '（見つからないモーション）'; op.selected = true; ms.appendChild(op); }
       ms.onchange = async () => { item.motion = ms.value || null; await savePropLib(); propMsg(item.motion ? '「▶ 使う」でこのモーションが再生されるよ。' : 'モーションの登録を外したよ。'); renderPropsTab(); };
       mrow.appendChild(ms); box.appendChild(mrow);
       if (!motionList.length) box.appendChild(Object.assign(document.createElement('p'), {className:'tnNote', textContent:'モーション画面でVRMAを読み込むと、ここで選べるようになるよ。'}));
@@ -7019,7 +7199,7 @@ body.zen .poseMoveBar{display:none !important}
       const item = {id, name:file.name.replace(/\.(fbx|glb)$/i, '').slice(0, 24) || '小道具', added:Date.now()};
       propLib.push(item); propRoots.set(id, Promise.resolve(root)); await savePropLib();
       const c = propSel();
-      if (c){ const rec = await holdProp(c, id, 'rightHand'); c.selectedProp = rec; saveHeld(c); propMsg(item.name + 'をライブラリに入れて、右手に持たせたよ。'); }
+      if (c){ const rec = await holdProp(c, id, null, null); c.selectedProp = rec; saveHeld(c); propMsg(item.name + 'をライブラリに入れたよ（' + boneLabel(rec) + '）。「📍 動かす」で場所を変えられるよ。'); }
       else propMsg(item.name + 'をライブラリに入れたよ。');
       renderPropsTab();
     } catch(err){ console.error(err); propMsg('読み込み失敗：' + (err && err.message ? err.message : 'ファイルを確認してね')); }
@@ -9033,7 +9213,7 @@ body.zen .poseMoveBar{display:none !important}
   }
 
   function animate(c, t, dt, moving, running){
-    if (c.anim){ c._swayOff = 0; runAnim(c, dt); applyMotionFace(c, t, dt); c.vrm.update(dt); applyMirrorMouthMorphBoost(c); applyTongueMeshMorphs(c); return; }
+    if (c.anim){ c._swayOff = 0; runAnim(c, dt); applyMotionFace(c, t, dt); applyPropGrip(c); c.vrm.update(dt); applyMirrorMouthMorphBoost(c); applyTongueMeshMorphs(c); return; }
     const editing = c.poseActive, onProp = usingProp(c);
     const N = c.nodes, posing = editing || onProp;
     const ps = poseStateFor(c);
@@ -9125,6 +9305,7 @@ body.zen .poseMoveBar{display:none !important}
     setTongueExpressions(c, ps, dt, posing);
     // Manual eye sliders take control during pose editing; restore camera tracking outside pose mode.
     if (c.vrm.lookAt) c.vrm.lookAt.target = posing ? (ps.gaze === 'camera' ? camera : null) : camera;
+    applyPropGrip(c);
     c.vrm.update(dt);
     applyMirrorMouthMorphBoost(c);
     applyTongueMeshMorphs(c);
