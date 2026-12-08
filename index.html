@@ -273,6 +273,12 @@ body.posing .placeMenu{display:none}
 #closetModal .card.peek > :not(.cardHead){display:none}
 #closetModal .card.peek .cardHead{margin:0;border:0;padding-bottom:0}
 #closetModal .card.peek h2{cursor:pointer}
+#closetModal .propAdj{margin:8px 0;padding:8px 12px;border:1px solid var(--edge);border-radius:12px}
+#closetModal .propAdj .tnSub{margin-top:0}
+#closetModal #propStatus:empty{display:none}
+#propHeld .clRow{flex-wrap:wrap}#propHeld .clRow .t{flex-basis:100%}
+#closetModal .propUseRow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 2px;font-size:13px;font-weight:700}
+#closetModal .propUseRow select{max-width:60%}
 .clSec{margin:14px 0 6px;font-size:13px;font-weight:700;color:var(--soft)}
 #closetModal .clRow .skThumb{flex:none;width:44px;height:44px;border-radius:10px;object-fit:cover;border:1px solid var(--edge);background:color-mix(in srgb,var(--chip-ink) 8%,transparent)}
 #closetModal .clRow.on{background:color-mix(in srgb,var(--chip-ink) 6%,transparent);border-radius:10px}
@@ -465,18 +471,12 @@ body.zen .poseMoveBar{display:none !important}
     </div>
     </div>
     <div id="closetProps" hidden>
-      <div id="propLibrary" hidden></div>
-      <div class="row"><button class="small primary" id="propImportBtn">3D素材を読み込む（FBX / GLB）</button></div>
+      <div id="propHeld"></div>
+      <div id="propAdjust" class="propAdj" hidden></div>
+      <div id="propPlaced"></div>
+      <p class="hint" id="propStatus"></p>
+      <div id="propLibList"></div>
       <input type="file" id="propImportFile" accept=".fbx,.glb" hidden>
-      <p class="label">取り付け先</p>
-      <div class="row" id="propAttach">
-        <button class="small" data-target="rightHand">右手</button><button class="small" data-target="leftHand">左手</button>
-        <button class="small" data-target="neck">首</button><button class="small" data-target="head">頭</button><button class="small" data-target="world">床に置く</button>
-      </div>
-      <p class="hint" id="propStatus">3D素材を読み込んで、取り付け先を選んでね。</p>
-      <p class="label">位置・角度・大きさ</p><div id="propAdjust"></div>
-      <div class="row"><button class="small" id="propRemove">選択中の小道具を外す</button><button class="small" id="propClear">このキャラの小道具を全部外す</button></div>
-      <p class="note">FBX / GLB形式の3D素材を読み込めるよ。手・首・頭への取り付けと床置きに対応。</p>
         </div>
   </div>
 </div>
@@ -595,6 +595,7 @@ body.zen .poseMoveBar{display:none !important}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.6.9/umd/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/FBXLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/SkeletonUtils.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@1.0.5/lib/three-vrm.min.js"></script>
 <script>
 (function(){
@@ -1965,7 +1966,7 @@ body.zen .poseMoveBar{display:none !important}
         try {
           const buf = (await idb.get('model:' + r.key) || {}).buf;
           if (!buf && r.key === 'default'){ missing = r; continue; }   // いつものあの子 was built in: ask for her VRM once
-          if (buf){ const c = await addCharacter(buf, r); try { await restoreOutfit(c); await applySkinTexture(c); await wdApply(c); } catch(e){ console.warn('outfit / skin texture', e); } }
+          if (buf){ const c = await addCharacter(buf, r); try { await restoreOutfit(c); await applySkinTexture(c); await wdApply(c); restoreHeldProps(c); } catch(e){ console.warn('outfit / skin texture', e); } }
         } catch(e){ console.warn('model failed', r, e); }
       }
       statusEl.remove();
@@ -2001,7 +2002,7 @@ body.zen .poseMoveBar{display:none !important}
       }
       const c = await addCharacter(buf.slice(0), meta);
       await idb.put('model:' + meta.key, {name: f.name, buf}); await saveRoster();
-      try { await restoreOutfit(c); await applySkinTexture(c); await wdApply(c); } catch(err){ console.warn('outfit / skin texture', err); }
+      try { await restoreOutfit(c); await applySkinTexture(c); await wdApply(c); restoreHeldProps(c); } catch(err){ console.warn('outfit / skin texture', err); }
       $('welcome').hidden = true; $('welcomeErr').textContent = ''; welcomeFor = null;
       select(c); greet(c); if (typeof refreshModelUI === 'function') refreshModelUI();
     } catch(err){ console.error(err); $('welcomeErr').textContent = err && err.message === 'notvrm' ? 'これはVRMファイルじゃないみたい' : 'このファイルは読み込めなかったよ'; }
@@ -2996,7 +2997,7 @@ body.zen .poseMoveBar{display:none !important}
   function openClosetModal(c){
     closetFor = c;
     try { if (!store.get(skinAnalysisKey(c), null)) analyzeClosetVRM(c); } catch(e) { console.warn('VRM analysis', e); }
-    renderCloset(); $('closetModal').hidden = false; if (!$('closetProps').hidden) renderPropAdjust();
+    renderCloset(); $('closetModal').hidden = false; if (!$('closetProps').hidden) renderPropsTab();
     ensureSkinLib().then(() => { if (closetFor === c && !$('closetModal').hidden) renderCloset(); });
   }
   const skinTextureList = c => store.get('skinTextures:' + c.key, []);
@@ -4615,6 +4616,7 @@ body.zen .poseMoveBar{display:none !important}
   const TAP_LINES = ['えへへ、なあに？','呼んだ？','今日はなにしてたの？','このおへや、気に入ってるんだ','いっしょにいると楽しいな','次はどこに行く？'];
   function tapCharacter(e){
     if (tapCloset(e)) return;
+    if (tapPlacedProp(e)) return;
     ndc.set(e.clientX/innerWidth*2 - 1, -(e.clientY/innerHeight)*2 + 1); ray.setFromCamera(ndc, camera);
     let best = null, bd = Infinity;
     chars.forEach(c => { if (c.mode === 'away' || c.place !== place) return; const h = ray.intersectObject(c.vrm.scene, true)[0]; if (h && h.distance < bd){ bd = h.distance; best = c; } });
@@ -6767,95 +6769,266 @@ body.zen .poseMoveBar{display:none !important}
   const endRail = e => { if (railDrag && e.pointerId === railDrag.id){ railDrag = null; rail.classList.remove('active'); } };
   rail.addEventListener('pointerup', endRail); rail.addEventListener('pointercancel', endRail);
 
-  // ================= PROP LIBRARY =================
-  // Procedural, lightweight props; each prop is parented to a normalized humanoid bone or the character root.
+  // ================= PROPS =================
+  // Imported 3D props are kept in this browser (the library); every character has a list of the props it is holding.
   const propSel = () => (!$('closetModal').hidden && closetFor) ? closetFor : sel;
-  const propLibrary = document.getElementById('propLibrary');
-  const propStatus = document.getElementById('propStatus');
-  const propAdjust = document.getElementById('propAdjust');
-  function propTarget(c,key){ if(key==='world') return c.group; const bone={rightHand:'rightHand',leftHand:'leftHand',neck:'neck',head:'head'}[key]; return c.nodes[bone]||c.nodes.hips||c.group; }
-  function renderPropAdjust(){
-    propAdjust.innerHTML=''; if(!propSel()||!propSel().selectedProp){propAdjust.innerHTML='<p class="hint">小道具を付けると、ここで調整できるよ。</p>';return;}
-    const r=propSel().selectedProp;
-    [['X位置','x',-.5,.5,.01],['Y位置','y',-.5,.5,.01],['Z位置','z',-.5,.5,.01],['大きさ','scale',.3,2,.05]].forEach(([label,key,min,max,step])=>{
-      const wrap=document.createElement('div');wrap.className='slider';const top=document.createElement('div');top.className='top';const l=document.createElement('span');l.textContent=label;const val=document.createElement('span');val.className='val';
-      const read=()=>key==='scale'?r.obj.scale.x:r.obj.position[key];val.textContent=read().toFixed(2);top.append(l,val);const input=document.createElement('input');input.type='range';input.min=min;input.max=max;input.step=step;input.value=read();input.oninput=()=>{const v=+input.value;if(key==='scale')r.obj.scale.setScalar(v);else r.obj.position[key]=v;val.textContent=v.toFixed(2);};wrap.append(top,input);propAdjust.appendChild(wrap);
-    });
-    [['X回転','x'],['Y回転','y'],['Z回転','z']].forEach(([label,key])=>{const wrap=document.createElement('div');wrap.className='slider';const top=document.createElement('div');top.className='top';const l=document.createElement('span');l.textContent=label;const val=document.createElement('span');val.className='val';val.textContent=Math.round(r.obj.rotation[key]*180/Math.PI)+'°';top.append(l,val);const input=document.createElement('input');input.type='range';input.min=-180;input.max=180;input.value=Math.round(r.obj.rotation[key]*180/Math.PI);input.oninput=()=>{r.obj.rotation[key]=+input.value*Math.PI/180;val.textContent=input.value+'°';};wrap.append(top,input);propAdjust.appendChild(wrap);});
+  const PROP_SPOTS = {rightHand:'右手', leftHand:'左手', neck:'首', head:'頭'};
+  const PROP_DEFAULT = {rightHand:{p:[0,.045,.055], r:[Math.PI/2,0,Math.PI/2]}, leftHand:{p:[0,.045,.055], r:[Math.PI/2,0,-Math.PI/2]},
+    neck:{p:[0,.02,.06], r:[0,0,0]}, head:{p:[0,.14,.02], r:[0,0,0]}};
+  function propTarget(c, key){ if (key === 'world') return c.group; return c.nodes[key] || c.nodes.hips || c.group; }
+  let propLib = [];                 // [{id, name, added}]
+  const propRoots = new Map();      // id -> Promise of a centred, size-normalised model
+  let propTidy = false, propAdjMode = 'pos', propGiveFor = null;
+  const propStatus = $('propStatus');
+  const propMsg = t => { propStatus.textContent = t || ''; };
+  async function parsePropModel(buffer, ext){
+    let root;
+    if (ext === 'fbx'){ if (!THREE.FBXLoader) throw new Error('FBXLoaderが読み込まれていません'); root = new THREE.FBXLoader().parse(buffer, ''); }
+    else if (ext === 'glb'){ const parsed = await new Promise((res, rej) => new THREE.GLTFLoader().parse(buffer, '', res, rej)); root = parsed.scene || (parsed.scenes && parsed.scenes[0]); }
+    else throw new Error('対応形式はFBX / GLBです');
+    if (!root) throw new Error('3Dモデルが見つかりません');
+    root.traverse(o => { if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m){ m.side = THREE.DoubleSide; m.needsUpdate = true; } }); });
+    root.updateMatrixWorld(true);
+    let box = new THREE.Box3().setFromObject(root); if (box.isEmpty()) throw new Error('表示できるメッシュがありません');
+    root.position.sub(box.getCenter(new THREE.Vector3())); root.updateMatrixWorld(true);
+    box = new THREE.Box3().setFromObject(root); const size = box.getSize(new THREE.Vector3());
+    const k = 0.32 / (Math.max(size.x, size.y, size.z) || 1); root.scale.multiplyScalar(k); root.position.multiplyScalar(k);
+    const holder = new THREE.Group(); holder.add(root); return holder;
   }
-  // External prop import: FBX and binary GLB models can be attached like built-in props.
-  let pendingImportedProp = null;
-  const propImportBtn = document.getElementById('propImportBtn');
-  const propImportFile = document.getElementById('propImportFile');
-  propImportBtn.onclick = () => propImportFile.click();
-  propImportFile.onchange = async () => {
-    const file = propImportFile.files && propImportFile.files[0];
-    if (!file) return;
-    try {
-      propStatus.textContent = file.name + ' を読み込み中…';
-      const buffer = await file.arrayBuffer();
-      let root;
-      const ext = file.name.toLowerCase().split('.').pop();
-      if (ext === 'fbx') {
-        if (!THREE.FBXLoader) throw new Error('FBXLoaderが読み込まれていません');
-        root = new THREE.FBXLoader().parse(buffer, '');
-      } else if (ext === 'glb') {
-        const parsed = await new Promise((resolve, reject) => new THREE.GLTFLoader().parse(buffer, '', resolve, reject));
-        root = parsed.scene || (parsed.scenes && parsed.scenes[0]);
-      } else {
-        throw new Error('対応形式はFBX / GLBです');
-      }
-      if (!root) throw new Error('3Dモデルが見つかりません');
-      root.traverse(o => {
-        if (o.isMesh) {
-          o.castShadow = true; o.receiveShadow = true;
-          if (o.material) {
-            const mats = Array.isArray(o.material) ? o.material : [o.material];
-            mats.forEach(m => { if (m) { m.side = THREE.DoubleSide; m.needsUpdate = true; } });
-          }
+  function propRoot(id){
+    if (!propRoots.has(id)){
+      const p = (async () => { const rec = await idb.get('prop:' + id); if (!rec || !rec.buf) throw new Error('保存データが見つからないよ'); return parsePropModel(rec.buf, rec.ext); })();
+      propRoots.set(id, p); p.catch(() => propRoots.delete(id));
+    }
+    return propRoots.get(id);
+  }
+  const savePropLib = () => idb.put('propLib', propLib);
+  function saveHeld(c){
+    if (!c || !c.key) return;
+    store.set('props:' + c.key, (c.props || []).filter(r => r.lib).map(r => ({lib:r.lib, target:r.target,
+      p:r.obj.position.toArray().map(v => +v.toFixed(4)), r:[r.obj.rotation.x, r.obj.rotation.y, r.obj.rotation.z].map(v => +v.toFixed(4)), s:+r.obj.scale.x.toFixed(3)})));
+  }
+  // the outer group carries the user's position / rotation / size; the model inside keeps its normalisation
+  function attachRec(c, rec, target, saved){
+    if (rec.obj.parent) rec.obj.parent.remove(rec.obj);
+    rec.target = target; propTarget(c, target).add(rec.obj);
+    const d = saved || PROP_DEFAULT[target] || {p:[0,0,0], r:[0,0,0]};
+    rec.obj.position.fromArray(d.p); rec.obj.rotation.set(d.r[0], d.r[1], d.r[2]); rec.obj.scale.setScalar(saved && saved.s ? saved.s : 1);
+  }
+  async function holdProp(c, libId, target, saved){
+    const item = propLib.find(x => x.id === libId); if (!c || !item) return null;
+    const tpl = await propRoot(libId);
+    const obj = new THREE.Group(); obj.add(THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(tpl) : tpl.clone(true));   // keeps rigged FBX props intact
+    const rec = {lib:libId, name:item.name, target, obj};
+    attachRec(c, rec, target, saved); c.props.push(rec); return rec;
+  }
+  function dropRec(c, rec){
+    if (rec.obj.parent) rec.obj.parent.remove(rec.obj);
+    c.props = c.props.filter(x => x !== rec); if (c.selectedProp === rec) c.selectedProp = null; saveHeld(c);
+  }
+  async function restoreHeldProps(c){
+    if (!c || !c.key) return; if (!propLib.length) propLib = (await idb.get('propLib')) || [];
+    for (const s of store.get('props:' + c.key, []) || []){ try { await holdProp(c, s.lib, s.target, s); } catch(e){ console.warn('prop restore', e); } }
+    if (c === propSel()) renderPropsTab();
+  }
+  // ---- props put down in a place (they stay there, and can be picked up again) ----
+  let placedProps = [];   // [{uid, lib, name, place, obj}]
+  function savePlaced(){
+    store.set('placedProps', placedProps.map(p => ({uid:p.uid, lib:p.lib, place:p.place,
+      p:p.obj.position.toArray().map(v => +v.toFixed(4)), ry:+p.obj.rotation.y.toFixed(4), s:+p.obj.scale.x.toFixed(3)})));
+  }
+  async function spawnPlaced(lib, where, pos, ry, s, uid, settle){
+    const item = propLib.find(x => x.id === lib), P = PLACES[where]; if (!item || !P) return null;
+    const tpl = await propRoot(lib);
+    const obj = new THREE.Group(); obj.add(THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(tpl) : tpl.clone(true));
+    obj.position.fromArray(pos); obj.rotation.y = ry || 0; obj.scale.setScalar(s || 1);
+    P.group.add(obj);
+    if (settle){   // rest it on the floor
+      obj.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(obj);
+      if (!b.isEmpty()) obj.position.y += (pos[1] || 0) - b.min.y;
+    }
+    const p = {uid: uid || ('d' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), lib, name:item.name, place:where, obj};
+    obj.userData.placedProp = p; placedProps.push(p); return p;
+  }
+  function unplace(p){ if (p.obj.parent) p.obj.parent.remove(p.obj); placedProps = placedProps.filter(x => x !== p); savePlaced(); }
+  async function putDown(c, rec){
+    const f = 0.45, x = c.pos.x + Math.sin(c.heading)*f, z = c.pos.z + Math.cos(c.heading)*f;
+    const p = await spawnPlaced(rec.lib, c.place, [x, c.pos.y || 0, z], c.heading, rec.obj.scale.x, null, true);
+    if (!p) return null;
+    dropRec(c, rec); savePlaced(); return p;
+  }
+  async function pickUp(c, p){
+    if (!c || c.place !== p.place) return null;
+    const s = p.obj.scale.x; unplace(p);
+    const it = propLib.find(x => x.id === p.lib), d = it && it.def;
+    const rec = await holdProp(c, p.lib, d ? d.target : 'rightHand', d || null); if (rec && !d && s !== 1) rec.obj.scale.setScalar(s);
+    c.selectedProp = rec; saveHeld(c); return rec;
+  }
+  // hand a held prop to someone else in the same place: it goes to the same spot (right hand stays right hand)
+  function giveProp(from, to, rec){
+    if (!from || !to || from === to || to.place !== from.place) return false;
+    const keep = {p:rec.obj.position.toArray(), r:[rec.obj.rotation.x, rec.obj.rotation.y, rec.obj.rotation.z], s:rec.obj.scale.x};
+    from.props = from.props.filter(x => x !== rec); if (from.selectedProp === rec) from.selectedProp = null;
+    attachRec(to, rec, rec.target, keep); to.props.push(rec); to.selectedProp = rec;
+    saveHeld(from); saveHeld(to);
+    // turn toward each other when they are free to
+    const free = x => !x.anim && !x.poseActive && !x.seat && x.mode === 'idle';
+    if (free(from)) from.heading = Math.atan2(to.pos.x - from.pos.x, to.pos.z - from.pos.z);
+    if (free(to)) to.heading = Math.atan2(from.pos.x - to.pos.x, from.pos.z - to.pos.z);
+    say('はい、' + (rec.name || 'これ') + '！', 1600, from); setTimeout(() => { say('ありがとう！', 1600, to); to.happyUntil = clock.elapsedTime + 2; if (free(to) && to.hop === 0) to.hopV = 2; }, 700);
+    return true;
+  }
+  // play the motion registered for this prop (tap again to stop)
+  async function useProp(c, rec){
+    const item = propLib.find(x => x.id === rec.lib); if (!item || !item.motion) return;
+    if (c.anim && c.anim.key === item.motion){ stopAnim(c); renderPropsTab(); return; }
+    const m = await getMotion(item.motion); if (!m){ propMsg('登録したモーションが見つからないよ。モーション一覧から消されたかも。'); return; }
+    if (c.poseActive) releasePose(c);
+    playMotion(c, item.motion, m, motionLoop); say((rec.name || '小道具') + 'つかうよ', 1400, c); renderPropsTab();
+  }
+  async function restorePlaced(){
+    for (const s of store.get('placedProps', []) || []){ try { await spawnPlaced(s.lib, s.place, s.p, s.ry, s.s, s.uid, false); } catch(e){ console.warn('placed prop', e); } }
+  }
+  // tap a prop lying around: the selected character picks it up
+  function tapPlacedProp(e){
+    const here = placedProps.filter(p => p.place === place); if (!here.length) return false;
+    ndc.set(e.clientX/innerWidth*2 - 1, -(e.clientY/innerHeight)*2 + 1); ray.setFromCamera(ndc, camera);
+    const h = ray.intersectObjects(here.map(p => p.obj), true)[0]; if (!h) return false;
+    let o = h.object; while (o && !o.userData.placedProp) o = o.parent; if (!o) return false;
+    const p = o.userData.placedProp;
+    if (!sel || sel.place !== place){ toast('拾うキャラを選んでね'); return true; }
+    pickUp(sel, p).then(rec => { if (rec){ say(p.name + 'ひろった！', 1600, sel); renderPropsTab(); } });
+    return true;
+  }
+  // ---- the 小道具 tab ----
+  function renderPropsTab(){
+    const c = propSel(), held = $('propHeld'), lib = $('propLibList'); if (!held || !lib) return;
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const btn = (text, cls, fn) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
+    held.innerHTML = '';
+    held.appendChild(el('div', 'tnSub', c ? c.name + 'の持ち物' : '持ち物'));
+    if (!c || !c.props.length) held.appendChild(el('div', 'tnNote', 'まだ何も持っていないよ。下のライブラリから「持たせる」を押してね。'));
+    else {
+      if (!c.props.includes(c.selectedProp)) c.selectedProp = c.props.at(-1);
+      c.props.forEach(r => {
+        const row = el('div', 'clRow' + (r === c.selectedProp ? ' on' : '')), t = el('div', 't', '🎀 ' + (r.name || '小道具'));
+        t.style.cursor = 'pointer'; t.onclick = () => { c.selectedProp = r; renderPropsTab(); };
+        const spot = document.createElement('select'); spot.className = 'tnCat'; spot.setAttribute('aria-label', '持つ場所');
+        Object.entries(PROP_SPOTS).forEach(([k, v]) => { const o = document.createElement('option'); o.value = k; o.textContent = v; if (k === r.target) o.selected = true; spot.appendChild(o); });
+        if (!PROP_SPOTS[r.target]){ const o = document.createElement('option'); o.value = r.target; o.textContent = 'その他'; o.selected = true; spot.appendChild(o); }
+        spot.onchange = () => { attachRec(c, r, spot.value, null); c.selectedProp = r; saveHeld(c); renderPropsTab(); };
+        const sm = el('small'); sm.append('持つ場所：', spot); t.appendChild(sm); spot.onclick = ev => ev.stopPropagation();
+        const item = propLib.find(x => x.id === r.lib), usingNow = item && item.motion && c.anim && c.anim.key === item.motion;
+        row.appendChild(t);
+        if (item && item.motion) row.appendChild(btn(usingNow ? '■ やめる' : '▶ 使う', 'primary', () => useProp(c, r)));
+        row.append(
+          btn('渡す', propGiveFor === r ? 'primary' : '', () => { propGiveFor = propGiveFor === r ? null : r; renderPropsTab(); }),
+          btn('置く', '', async () => { const p = await putDown(c, r); if (p){ propMsg((r.name || '小道具') + 'を足もとに置いたよ。タップすると拾えるよ。'); renderPropsTab(); } }),
+          btn('しまう', '', () => { dropRec(c, r); propMsg((r.name || '小道具') + 'をしまったよ。'); renderPropsTab(); }));
+        held.appendChild(row);
+        if (propGiveFor === r){
+          const pick = el('div', 'tnChips'), mates = chars.filter(o => o !== c && o.place === c.place && o.mode !== 'away');
+          pick.appendChild(el('span', 'tnNote', 'だれに渡す？'));
+          if (!mates.length) pick.appendChild(el('span', 'tnNote', '同じ場所にほかのキャラがいないよ。'));
+          mates.forEach(o => pick.appendChild(btn('👤 ' + o.name, 'small', () => { propGiveFor = null; if (giveProp(c, o, r)) propMsg((r.name || '小道具') + 'を' + o.name + 'に渡したよ。'); renderPropsTab(); })));
+          held.appendChild(pick);
         }
       });
-      // Center the model and normalize its longest dimension for easier placement.
-      root.updateMatrixWorld(true);
-      let box = new THREE.Box3().setFromObject(root);
-      if (box.isEmpty()) throw new Error('表示できるメッシュがありません');
-      const center = box.getCenter(new THREE.Vector3());
-      root.position.sub(center);
-      root.updateMatrixWorld(true);
-      box = new THREE.Box3().setFromObject(root);
-      const size = box.getSize(new THREE.Vector3());
-      const longest = Math.max(size.x, size.y, size.z) || 1;
-      root.scale.multiplyScalar(0.32 / longest);
-      root.updateMatrixWorld(true);
-      pendingImportedProp = { root, name: file.name };
-      propLibrary.dataset.kind = '__imported__';
-      propLibrary.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', 'false'));
-      propStatus.textContent = file.name + ' を読み込んだよ。右手・左手・首・頭・床から取り付け先を選んでね。';
-    } catch (err) {
-      console.error(err);
-      propStatus.textContent = '読み込み失敗：' + (err && err.message ? err.message : 'ファイルを確認してね');
-    } finally {
-      propImportFile.value = '';
     }
-  };
-  function addImportedProp(target) {
-    if (!propSel() || !pendingImportedProp) { propStatus.textContent = '先に3D素材を読み込んでね。'; return; }
-    const c = propSel(), obj = pendingImportedProp.root.clone(true), parent = propTarget(c, target);
-    parent.add(obj); obj.position.set(0,0,0); obj.rotation.set(0,0,0);
-    if (target === 'rightHand' || target === 'leftHand') { obj.position.set(0,.045,.055); obj.rotation.set(Math.PI/2,0,Math.PI/2); }
-    if (target === 'neck') obj.position.set(0,.02,0);
-    if (target === 'head') obj.position.set(0,.02,.09);
-    if (target === 'world') obj.position.set(0,.12,0);
-    const rec = {kind:'imported', name:pendingImportedProp.name, target, obj, offset:obj.position.clone(), rotation:obj.rotation.clone(), scale:obj.scale.clone()};
-    c.props.push(rec); c.selectedProp=rec; renderPropAdjust();
-    propStatus.textContent = pendingImportedProp.name + ' を' + ({rightHand:'右手',leftHand:'左手',neck:'首',head:'頭',world:'床'}[target]) + 'に取り付けたよ。';
+    renderPropAdjust();
+    const here = placedProps.filter(p => p.place === place), pl = $('propPlaced');
+    if (pl){ pl.innerHTML = '';
+      if (here.length){
+        pl.appendChild(el('div', 'tnSub', 'ここに置いてある小道具'));
+        here.forEach(p => { const row = el('div', 'clRow'); row.appendChild(el('div', 't', '📍 ' + p.name));
+          row.append(btn('拾う', 'primary', async () => { if (!c || c.place !== p.place){ propMsg('同じ場所にいるキャラだけ拾えるよ。'); return; } await pickUp(c, p); propMsg(p.name + 'を拾ったよ。'); renderPropsTab(); }),
+            btn('しまう', '', () => { unplace(p); propMsg(p.name + 'をしまったよ。'); renderPropsTab(); }));
+          pl.appendChild(row); });
+      } }
+    lib.innerHTML = '';
+    const top = el('div', 'tnTop');
+    top.append(btn('＋ 3D素材を読み込む', 'primary small', () => $('propImportFile').click()));
+    if (propLib.length){ const b = btn(propTidy ? '✓ 整理おわり' : '🧹 整理する', 'small', () => { propTidy = !propTidy; renderPropsTab(); }); b.setAttribute('aria-pressed', String(propTidy)); top.appendChild(b); }
+    lib.appendChild(el('div', 'tnSub', '小道具ライブラリ' + (propLib.length ? '（' + propLib.length + '個）' : '')));
+    lib.appendChild(top);
+    if (!propLib.length){ lib.appendChild(el('div', 'tnNote', 'まだ空っぽ。FBX / GLBの3D素材を読み込むと、ここに残って何度でも使えるよ。')); return; }
+    propLib.forEach(item => {
+      const row = el('div', 'clRow'), n = c ? c.props.filter(r => r.lib === item.id).length : 0;
+      const t = el('div', 't', item.name); if (n) t.appendChild(el('small', '', '持っている'));
+      row.appendChild(t);
+      if (!propTidy) row.appendChild(btn('持たせる', 'primary', async () => {
+        if (!c){ propMsg('先にキャラを選んでね。'); return; }
+        try { const d = item.def, rec = await holdProp(c, item.id, d ? d.target : 'rightHand', d || null); c.selectedProp = rec; saveHeld(c); propMsg(item.name + 'を' + (PROP_SPOTS[rec.target] || '手') + 'に持たせたよ。' + (d ? '' : '場所は持ち物から変えられるよ。')); renderPropsTab(); }
+        catch(e){ console.error(e); propMsg('出せなかったよ：' + (e.message || e)); } }));
+      else { const del = btn('✕', '', async () => {
+          if (!confirmDelete(item.name)) return;
+          chars.forEach(ch => (ch.props || []).filter(r => r.lib === item.id).forEach(r => dropRec(ch, r)));
+          placedProps.filter(p => p.lib === item.id).forEach(unplace);
+          propLib = propLib.filter(x => x !== item); propRoots.delete(item.id); await savePropLib(); await idb.del('prop:' + item.id);
+          propMsg(item.name + 'をライブラリから消したよ。'); renderPropsTab(); });
+        del.setAttribute('aria-label', item.name + 'をライブラリから消す'); row.appendChild(del); }
+      lib.appendChild(row);
+    });
   }
-  document.querySelectorAll('#propAttach button').forEach(b=>b.onclick=()=>{const kind=propLibrary.dataset.kind;if(kind==='__imported__'){addImportedProp(b.dataset.target);return;}propStatus.textContent='先に3D素材を読み込んでね。';});
-  document.getElementById('propRemove').onclick=()=>{if(!propSel()||!propSel().selectedProp)return;const r=propSel().selectedProp;r.obj.parent.remove(r.obj);propSel().props=propSel().props.filter(x=>x!==r);propSel().selectedProp=propSel().props.at(-1)||null;renderPropAdjust();};
-  document.getElementById('propClear').onclick=()=>{if(!propSel())return;propSel().props.forEach(r=>r.obj.parent.remove(r.obj));propSel().props=[];propSel().selectedProp=null;renderPropAdjust();propStatus.textContent='このキャラの小道具を外したよ。';};
-  // refresh the selected character's prop controls when switching characters
-  const _selectForProps=select;
-  select=function(c){_selectForProps(c);renderPropAdjust();};
+  const confirmDelete = name => { try { return window.confirm(name + ' をライブラリから消す？（持っているキャラからも外れるよ）'); } catch(e){ return true; } };
+  function renderPropAdjust(){
+    const box = $('propAdjust'), c = propSel(); if (!box) return; box.innerHTML = '';
+    const r = c && c.selectedProp; if (!r){ box.hidden = true; return; } box.hidden = false;
+    const head = document.createElement('div'); head.className = 'tnSub'; head.textContent = (r.name || '小道具') + 'の調整'; box.appendChild(head);
+    const seg = document.createElement('div'); seg.className = 'row clSub';
+    [['pos','位置'],['rot','角度'],['size','大きさ']].forEach(([k, l]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.setAttribute('aria-pressed', String(propAdjMode === k)); b.onclick = () => { propAdjMode = k; renderPropAdjust(); }; seg.appendChild(b); });
+    box.appendChild(seg);
+    const slider = (label, min, max, step, get, set, fmt) => {
+      const wrap = document.createElement('div'); wrap.className = 'slider';
+      const top = document.createElement('div'); top.className = 'top'; const l = document.createElement('span'); l.textContent = label; const val = document.createElement('span'); val.className = 'val';
+      const input = document.createElement('input'); input.type = 'range'; input.min = min; input.max = max; input.step = step; input.value = get(); val.textContent = fmt(get());
+      input.oninput = () => { set(+input.value); val.textContent = fmt(+input.value); }; input.onchange = () => saveHeld(c);
+      top.append(l, val); wrap.append(top, input); box.appendChild(wrap);
+    };
+    const o = r.obj, cm = v => (v*100).toFixed(0) + 'cm', deg = v => Math.round(v) + '°';
+    if (propAdjMode === 'pos') [['左右','x'],['上下','y'],['前後','z']].forEach(([l, k]) => slider(l, -.5, .5, .005, () => o.position[k], v => o.position[k] = v, cm));
+    else if (propAdjMode === 'rot') [['X回転','x'],['Y回転','y'],['Z回転','z']].forEach(([l, k]) => slider(l, -180, 180, 1, () => o.rotation[k]*180/Math.PI, v => o.rotation[k] = v*Math.PI/180, deg));
+    else slider('大きさ', .2, 4, .05, () => o.scale.x, v => o.scale.setScalar(v), v => '×' + v.toFixed(2));
+    const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'small'; reset.textContent = '位置をもとに戻す';
+    reset.onclick = () => { const it = propLib.find(x => x.id === r.lib); attachRec(c, r, r.target, it && it.def && it.def.target === r.target ? it.def : null); saveHeld(c); renderPropAdjust(); };
+    const item = propLib.find(x => x.id === r.lib);
+    const usual = document.createElement('button'); usual.type = 'button'; usual.className = 'small'; usual.textContent = '⭐ この持ち方をいつもにする';
+    usual.onclick = async () => { if (!item) return; item.def = {target:r.target, p:r.obj.position.toArray(), r:[r.obj.rotation.x, r.obj.rotation.y, r.obj.rotation.z], s:r.obj.scale.x}; await savePropLib();
+      propMsg('次から' + (r.name || 'この小道具') + 'は、この持ち方で出てくるよ。'); };
+    const row = document.createElement('div'); row.className = 'row'; row.append(reset, usual); box.appendChild(row);
+    if (item){
+      const mrow = document.createElement('div'); mrow.className = 'propUseRow'; mrow.append('使うときのモーション');
+      const ms = document.createElement('select'); ms.className = 'tnCat';
+      const none = document.createElement('option'); none.value = ''; none.textContent = 'なし'; ms.appendChild(none);
+      (typeof motionList !== 'undefined' ? motionList : []).forEach(x => { const o = document.createElement('option'); o.value = x.key; o.textContent = x.name || x.key; if (x.key === item.motion) o.selected = true; ms.appendChild(o); });
+      if (item.motion && !ms.value) { const o = document.createElement('option'); o.value = item.motion; o.textContent = '（見つからないモーション）'; o.selected = true; ms.appendChild(o); }
+      ms.onchange = async () => { item.motion = ms.value || null; await savePropLib(); propMsg(item.motion ? '「▶ 使う」でこのモーションが再生されるよ。' : 'モーションの登録を外したよ。'); renderPropsTab(); };
+      mrow.appendChild(ms); box.appendChild(mrow);
+      if (!motionList.length) box.appendChild(Object.assign(document.createElement('p'), {className:'tnNote', textContent:'モーション画面でVRMAを読み込むと、ここで選べるようになるよ。'}));
+    }
+  }
+  $('propImportFile').onchange = async () => {
+    const f = $('propImportFile'), file = f.files && f.files[0]; if (!file) return;
+    try {
+      propMsg(file.name + ' を読み込み中…');
+      const buf = await file.arrayBuffer(), ext = file.name.toLowerCase().split('.').pop();
+      const root = await parsePropModel(buf, ext);   // check it opens before keeping it
+      const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      await idb.put('prop:' + id, {buf, ext, name:file.name});
+      const item = {id, name:file.name.replace(/\.(fbx|glb)$/i, '').slice(0, 24) || '小道具', added:Date.now()};
+      propLib.push(item); propRoots.set(id, Promise.resolve(root)); await savePropLib();
+      const c = propSel();
+      if (c){ const rec = await holdProp(c, id, 'rightHand'); c.selectedProp = rec; saveHeld(c); propMsg(item.name + 'をライブラリに入れて、右手に持たせたよ。'); }
+      else propMsg(item.name + 'をライブラリに入れたよ。');
+      renderPropsTab();
+    } catch(err){ console.error(err); propMsg('読み込み失敗：' + (err && err.message ? err.message : 'ファイルを確認してね')); }
+    finally { f.value = ''; }
+  };
+  idb.get('propLib').then(async l => { if (l && !propLib.length) propLib = l; await restorePlaced(); renderPropsTab(); });
+  // refresh the prop controls when switching characters
+  const _selectForProps = select;
+  select = function(c){ _selectForProps(c); renderPropsTab(); };
 
   let closetSub = 'tansu';
   function showClosetSub(t){
@@ -6886,7 +7059,7 @@ body.zen .poseMoveBar{display:none !important}
   function showClosetTab(t){
     document.querySelectorAll('#closetModal [data-ctab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ctab === t));
     $('closetClothes').hidden = t !== 'clothes'; $('closetProps').hidden = t !== 'props';
-    if (t === 'props') renderPropAdjust();
+    if (t === 'props') renderPropsTab();
   }
   document.querySelectorAll('#closetModal [data-ctab]').forEach(b => b.onclick = () => showClosetTab(b.dataset.ctab));
   // ================= TALK (free conversation with Claude, using the player's own API key) =================
