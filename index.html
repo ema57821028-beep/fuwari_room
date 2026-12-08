@@ -8326,6 +8326,9 @@ body.zen .poseMoveBar{display:none !important}
         if (k) grow(x + d[i*3] + dOut[i*3], y + d[i*3+1] + dOut[i*3+1], z + d[i*3+2] + dOut[i*3+2]); }
     }
     yMid /= nV;
+    let rx0 = Infinity, rx1 = -Infinity, ry0 = Infinity, ry1 = -Infinity;
+    for (let i = 0; i < nV; i++){ const x = base[i*3], y = base[i*3+1]; if (x < rx0) rx0 = x; if (x > rx1) rx1 = x; if (y < ry0) ry0 = y; if (y > ry1) ry1 = y; }
+    const restW = rx1 - rx0, restT = ry1 - ry0;
     const pad = 0.014;
     const box = {x0:bb.x0 - pad, x1:bb.x1 + pad, y0:bb.y0 - pad*1.6, y1:bb.y1 + pad, s0:bb.s0, s1:bb.s1 + pad};
     // ---- collect the face around the mouth, in tongue space ----
@@ -8428,7 +8431,7 @@ body.zen .poseMoveBar{display:none !important}
     const seam = new Int32Array(nV).fill(-1); { const key = new Map();
       for (let i = 0; i < nV; i++){ const k = Math.round(base[i*3]*1e5) + ',' + Math.round(base[i*3+1]*1e5) + ',' + Math.round(base[i*3+2]*1e5);
         if (key.has(k)) seam[i] = key.get(k); else key.set(k, i); } }
-    const fit = {mesh, vrm:c.vrm, base, deltas, fwd, tipRest, tipOut, yMid, sBack, parts, grid,
+    const fit = {restW, restT, mesh, vrm:c.vrm, base, deltas, fwd, tipRest, tipOut, yMid, sBack, parts, grid,
       nb:new Int32Array(nb), nbStart, seam, pos:new Float32Array(nV*3), disp:new Float32Array(nV*3), disp2:new Float32Array(nV*3), outEff:0};
     // stations along the tongue (rest length): the tongue is fitted section by section,
     // so it bends, flattens and narrows smoothly instead of denting vertex by vertex
@@ -8544,7 +8547,28 @@ body.zen .poseMoveBar{display:none !important}
         if (isFinite(G.U[k]) && isFinite(G.D[k])) gap = Math.min(gap, G.U[k] - G.D[k]); }
       if (gap < minT + 2*m) barrier = s;
     }
-    const want = values[0] || 0, span = fit.tipOut - fit.tipRest;
+    // 2b. size of the lip opening (the narrowest place around the lips): with a small round "う" / "お"
+    //     the part of the tongue outside the mouth gets as narrow and thin as the opening, and comes out less far
+    let wNeed = 1, hNeed = 1;
+    { const gmin = new Float32Array(G.nx).fill(Infinity);
+      // per column: the gap at the front-most row that has both lips (= the lip opening itself)
+      for (let ix = 0; ix < G.nx; ix++) for (let is = G.ns - 1; is >= 0; is--){ const s = G.s0 + is*cs;
+        if (s > fit.sLip + 0.002) continue; if (s < fit.sLip - 0.006 || rampU(s) < 1) break;
+        const k = is*G.nx + ix; if (isFinite(G.U[k]) && isFinite(G.D[k])){ gmin[ix] = G.U[k] - G.D[k]; break; } }
+      let ixc = -1, best = -Infinity;
+      for (let dx = -5; dx <= 5; dx++){ const ix = xc + dx; if (ix >= 0 && ix < G.nx && isFinite(gmin[ix]) && gmin[ix] > best){ best = gmin[ix]; ixc = ix; } }
+      const need = minT + 2*m;
+      if (ixc >= 0 && best >= need){
+        let l = ixc, r = ixc;
+        while (l > 0 && !(gmin[l - 1] < need)) l--;
+        while (r < G.nx - 1 && !(gmin[r + 1] < need)) r++;
+        const apW = Math.min(0.06, (r - l + 1)*cs), apH = best;
+        wNeed = Math.max(0.36, Math.min(1, (apW - 2*m - 0.001)/fit.restW));
+        hNeed = Math.max(0.35, Math.min(1, (apH - 2*m)/fit.restT));
+        fit.aperture = [apW, apH];
+      } }
+    fit.wNeed = wNeed; fit.hNeed = hNeed;
+    const want = (values[0] || 0)*(0.9 + 0.1*Math.min(wNeed, hNeed)), span = fit.tipOut - fit.tipRest;
     const outEff = isFinite(barrier) && span > 0 ? Math.max(0, Math.min(want, (barrier - m - fit.tipRest)/span)) : want;
     fit.outEff = outEff;
     // 3. tongue blend shapes (with the stopped "out")
@@ -8597,12 +8621,17 @@ body.zen .poseMoveBar{display:none !important}
       N[k*2] = ns_/ln; N[k*2+1] = ny_/ln; }
     const secOf = (i, k) => { const x = pos[i*3], y = pos[i*3+1], s = pos[i*3+2]*fwd;
       lat[i] = x - C[k*3]; nn[i] = (s - C[k*3+2])*N[k*2] + (y - C[k*3+1])*N[k*2+1]; };
+    let fsPrev = 0;
     for (let k = 0; k < K; k++){
       const M = S.mem[k]; let tmin = Infinity, tmax = -Infinity, hw = 0;
       for (let q = 0; q < M.length; q++){ const i = M[q]; secOf(i, k); tmin = Math.min(tmin, nn[i]); tmax = Math.max(tmax, nn[i]); hw = Math.max(hw, Math.abs(lat[i])); }
       S.thick[k] = Math.max(0, tmax - tmin); S.hw[k] = hw;
       const Ns = N[k*2], Ny = N[k*2+1], cxk = C[k*3];
-      const test = (t, sc, ws, stopAt) => { let bad = 0;
+      // from just behind the lips forwards: as narrow / thin as the opening
+      const fo = Math.max(0, Math.min(1, (C[k*3+2] - (fit.sLip - 0.013))/0.009));
+      const fs = fsPrev = Math.max(fsPrev, fo*fo*(3 - 2*fo));   // once past the lips, the rest of the tongue stays narrow
+      const bw = 1 - fs*(1 - wNeed), bs = 1 - fs*(1 - hNeed);
+      const test = (t, sc, ws, stopAt) => { let bad = 0; sc *= bs; ws *= bw;
         for (let q = 0; q < M.length; q++){ const i = M[q], d = t + (sc - 1)*nn[i];
           if (inside(cxk + lat[i]*ws, pos[i*3+1] + d*Ny, pos[i*3+2]*fwd + d*Ns)){ bad++; if (bad > stopAt) return bad; } }
         return bad; };
@@ -8612,7 +8641,7 @@ body.zen .poseMoveBar{display:none !important}
         for (let ci = 0; ci < cand.length; ci++){ const cd = cand[ci], b = test(cd[0], cd[1], cd[2], bestBad === Infinity ? M.length : bestBad - 1);
           if (b < bestBad){ bestBad = b; bt = cd[0]; bsc = cd[1]; bws = cd[2]; if (!b) break; } }
       }
-      S.T[k] = bt; S.SC[k] = bsc; S.WS[k] = bws;
+      S.T[k] = bt; S.SC[k] = bsc*bs; S.WS[k] = bws*bw;
     }
     // smooth along the tongue (the neighbours of a pushed section follow part of the way)
     { const T0 = S.T.slice(), SC0 = S.SC.slice(), WS0 = S.WS.slice();
