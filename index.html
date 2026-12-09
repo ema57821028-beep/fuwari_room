@@ -3844,8 +3844,17 @@ body.zen .poseMoveBar{display:none !important}
     return {tRest, tByName, tUp, human, humanUp, posH, ref, bindInv:new THREE.Matrix4().copy(ref.bindMatrix).invert()};
   }
   // ---- points (with normals) a garment must stay outside of, in the wearer's bind frame ----
-  function wdCollider(meshes){
+  function wdCollider(meshes, skinOnly){
     const cell = .05, m = new Map(), key = (x, y, z) => x + ',' + y + ',' + z;
+    // the wearer's own skin weights (bone objects), for clothes that should move exactly like the body under them
+    const wc = .025, wg = new Map();
+    (skinOnly || []).forEach(ob => {
+      const ga = ob.geometry.attributes, pos = ga.position, si = ga.skinIndex, sw = ga.skinWeight; if (!pos || !si || !sw || !ob.skeleton) return;
+      const used = new Uint8Array(pos.count); mainTriIndices(ob).forEach(i => used[i] = 1); const p0 = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++){ if (!used[i]) continue; p0.fromBufferAttribute(pos, i).applyMatrix4(ob.bindMatrix);
+        const bs = [], ws = []; for (let j = 0; j < 4; j++){ const wt = attrComp(sw, i, j); if (wt > 0){ const b = ob.skeleton.bones[attrComp(si, i, j)]; if (b){ bs.push(b); ws.push(wt); } } }
+        if (!bs.length) continue;
+        const k = key(Math.floor(p0.x/wc), Math.floor(p0.y/wc), Math.floor(p0.z/wc)); let l = wg.get(k); if (!l) wg.set(k, l = []); l.push({x:p0.x, y:p0.y, z:p0.z, bs, ws}); } });
     const p = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3();
     meshes.forEach(ob => {
       const ga = ob.geometry.attributes, pos = ga.position, nor = ga.normal; if (!pos || !nor) return;
@@ -3863,6 +3872,17 @@ body.zen .poseMoveBar{display:none !important}
           for (let i = 0; i < a.length; i += 6){ const ex = a[i]-x, ey = a[i+1]-y, ez = a[i+2]-z, d = ex*ex + ey*ey + ez*ez; if (d < best){ best = d; bi = i; ba = a; } }
         }
         return ba ? ba.slice(bi, bi + 6) : null;
+      },
+      hasWeights: wg.size > 0,
+      // blended skin weights around a point: Map(bone -> weight)
+      weights(x, y, z){
+        const cx = Math.floor(x/wc), cy = Math.floor(y/wc), cz = Math.floor(z/wc);
+        for (const R of [.012, .025, .05, .09]){ const rr = Math.ceil(R/wc), R2 = R*R, acc = new Map(); let any = false;
+          for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++){ const l = wg.get(key(cx+a, cy+b, cz+c)); if (!l) continue;
+            for (const e of l){ const ex = e.x-x, ey = e.y-y, ez = e.z-z, d2 = ex*ex + ey*ey + ez*ez; if (d2 > R2) continue; const w = 1/(d2*d2 + 1e-12); any = true;
+              for (let j = 0; j < e.bs.length; j++) acc.set(e.bs[j], (acc.get(e.bs[j]) || 0) + e.ws[j]*w); } }
+          if (any) return acc; }
+        return null;
       }
     };
   }
@@ -3897,6 +3917,39 @@ body.zen .poseMoveBar{display:none !important}
       if (r.ai[i] >= 0){ const j = r.ai[i]; v = [sm[j*3], sm[j*3+1], sm[j*3+2]]; }
       else v = around(r.P[i*3], r.P[i*3+1], r.P[i*3+2], .025, sm);
       if (!v) continue; r.P[i*3] += v[0]; r.P[i*3+1] += v[1]; r.P[i*3+2] += v[2]; } });
+  }
+  // push the pieces of one garment out of the skin together: the same point on a seam moves the same way in every piece
+  function wdPushAll(recs, coll, scale){
+    const MARGIN = .004*Math.max(.6, scale), ids = new Map(), first = [];
+    recs.forEach(r => { r.vk = new Int32Array(r.n);
+      for (let i = 0; i < r.n; i++){ const k = Math.round(r.P[i*3]*1000) + ',' + Math.round(r.P[i*3+1]*1000) + ',' + Math.round(r.P[i*3+2]*1000);
+        let v = ids.get(k); if (v === undefined){ v = ids.size; ids.set(k, v); first.push(r.P[i*3], r.P[i*3+1], r.P[i*3+2]); } r.vk[i] = v; } });
+    const nv = ids.size, amt = new Float32Array(nv), dir = new Float32Array(nv*3);
+    for (let v = 0; v < nv; v++){ const x = first[v*3], y = first[v*3+1], z = first[v*3+2], q = coll.nearest(x, y, z); if (!q) continue;
+      const d = (x - q[0])*q[3] + (y - q[1])*q[4] + (z - q[2])*q[5];
+      if (d < MARGIN){ amt[v] = Math.min(.06, MARGIN - d); dir[v*3] = q[3]; dir[v*3+1] = q[4]; dir[v*3+2] = q[5]; } }
+    const adj = Array.from({length:nv}, () => []);
+    recs.forEach(r => { const idx = r.g0.index, tri = idx ? idx.array : null, tc = idx ? idx.count : r.n;
+      for (let t = 0; t + 2 < tc; t += 3){ const a = r.vk[tri ? tri[t] : t], b = r.vk[tri ? tri[t+1] : t+1], cc = r.vk[tri ? tri[t+2] : t+2]; adj[a].push(b, cc); adj[b].push(a, cc); adj[cc].push(a, b); } });
+    for (let it = 0; it < 3; it++){ const na = amt.slice(), nd = dir.slice();
+      for (let v = 0; v < nv; v++){ let best = 0, bv = -1; for (const u of adj[v]) if (amt[u] > best){ best = amt[u]; bv = u; }
+        if (bv >= 0 && best*.6 > na[v]){ na[v] = best*.6; if (!amt[v]){ nd[v*3] = dir[bv*3]; nd[v*3+1] = dir[bv*3+1]; nd[v*3+2] = dir[bv*3+2]; } } }
+      amt.set(na); dir.set(nd); }
+    recs.forEach(r => { for (let i = 0; i < r.n; i++){ const v = r.vk[i], a = amt[v]; if (a > 0){ r.P[i*3] += dir[v*3]*a; r.P[i*3+1] += dir[v*3+1]*a; r.P[i*3+2] += dir[v*3+2]*a; } } });
+  }
+  // close-fitting clothes take the skin weights of the body right under them, so they bend exactly like it
+  function wdTakeBodyWeights(recs, coll, rig, useBone){
+    const memo = new Map();
+    recs.forEach(r => { for (let i = 0; i < r.n; i++){
+      const x = r.P[i*3], y = r.P[i*3+1], z = r.P[i*3+2], k = Math.round(x*1000) + ',' + Math.round(y*1000) + ',' + Math.round(z*1000);
+      let top = memo.get(k);
+      if (top === undefined){ const wm = coll.weights(x, y, z); top = null;
+        if (wm){ const arr = [...wm].filter(e => rig.tRest.has(e[0])).sort((a, b) => b[1] - a[1]).slice(0, 4), s = arr.reduce((t, e) => t + e[1], 0);
+          if (s > 0) top = arr.map(e => [e[0], e[1]/s]); }
+        memo.set(k, top); }
+      if (!top) continue;
+      for (let j = 0; j < 4; j++){ const e = top[j]; r.SI[i*4+j] = e ? useBone(e[0]) : r.SI[i*4]; r.SW[i*4+j] = e ? e[1] : 0; }
+    } });
   }
   // ---- fit one garment of a source VRM onto character c ----
   function wdBuild(c, rig, src, g, coll){
@@ -3990,10 +4043,14 @@ body.zen .poseMoveBar{display:none !important}
       recs.push({dMesh, g0, ga, nor, n, P, N, SI, SW, fit: ga._fit || null});
     }
     // underwear hugs the wearer's body instead of floating at the donor's size
-    if (coll && recs.some(r => r.fit)) try { wdSnug(recs, coll, scale); } catch(e){ console.warn('snug', e); }
-    for (const {dMesh, g0, ga, nor, n, P, N, SI, SW} of recs){
+    if (coll && recs.some(r => r.fit)) try {
+      wdSnug(recs, coll, scale);
+      wdPushAll(recs.filter(r => r.fit), coll, scale);
+      if (coll.hasWeights) wdTakeBodyWeights(recs.filter(r => r.fit), coll, rig, useBone);
+    } catch(e){ console.warn('snug', e); }
+    for (const {dMesh, g0, ga, nor, n, P, N, SI, SW, fit} of recs){
       // push out where the wearer (or a lower layer) would show through
-      if (coll){
+      if (coll && !fit){
         const MARGIN = .004*Math.max(.6, scale), vk = new Int32Array(n), ids = new Map();
         for (let i = 0; i < n; i++){ const k = Math.round(P[i*3]*1000) + ',' + Math.round(P[i*3+1]*1000) + ',' + Math.round(P[i*3+2]*1000); if (!ids.has(k)) ids.set(k, ids.size); vk[i] = ids.get(k); }
         const nv = ids.size, amt = new Float32Array(nv), dir = new Float32Array(nv*3), rep = new Int32Array(nv).fill(-1);
@@ -4170,7 +4227,7 @@ body.zen .poseMoveBar{display:none !important}
       const rank = it.rank ?? wdCat(it.cat).rank;
       const under = own.filter(o => o.rank <= rank && !o.meshes.some(m => s.hidden.has(m))).flatMap(o => o.meshes).filter(m => m.visible);
       try {
-        const r = wdBuild(c, rig, src, g, wdCollider(skin.concat(under, s.meshes)));
+        const r = wdBuild(c, rig, src, g, wdCollider(skin.concat(under, s.meshes), skin));
         s.meshes.push(...r.meshes); s.bones.push(...r.bones); s.joints.push(...r.joints); s.srcs.add(it.src);
       } catch(e){ console.warn('wardrobe fit', e); failed++; }
       await new Promise(r => setTimeout(r, 0));
