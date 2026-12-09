@@ -6893,7 +6893,7 @@ body.zen .poseMoveBar{display:none !important}
   }
   const recPose = r => ({target:r.target, p:r.obj.position.toArray().map(v => +v.toFixed(4)), r:[r.obj.rotation.x, r.obj.rotation.y, r.obj.rotation.z].map(v => +v.toFixed(4)),
     s:+r.obj.scale.x.toFixed(3), grip: r.grip ? r.grip.map(v => +v.toFixed(3)) : null});
-  function saveHeld(c){ if (c && c.key){ store.set('props:' + c.key, (c.props || []).filter(r => r.lib).map(r => Object.assign({lib:r.lib}, recPose(r)))); saveEyeMask(c); } }
+  function saveHeld(c){ if (c && c.key){ store.set('props:' + c.key, (c.props || []).filter(r => r.lib).map(r => Object.assign({lib:r.lib}, recPose(r)))); saveEyeMask(c); saveBallGag(c); } }
   // ---- 😴 the built-in eye mask: measured on each character's own face, so it covers the eyes of any VRM ----
   // The face is read from the vertices that move with the head (hair left out), in head-local coordinates, so the
   // fit does not depend on the pose. Around a vertical axis behind the eyes, the outermost face point is found for
@@ -7036,6 +7036,170 @@ body.zen .poseMoveBar{display:none !important}
   function removeEyeMask(c){ const r = eyeMaskOf(c); if (r) dropRec(c, r); saveEyeMask(c); }
   function refitEyeMask(c){ const r = eyeMaskOf(c); if (r) dropRec(c, r); return wearEyeMask(c, null); }
 
+  // ---- 🔴 ball gag: a perforated ball at the lips and a strap round the head, fitted to each character like the eye mask ----
+  // The mouth line is read from the vertices the 'aa' expression moves (top of the lower lip), falling back to face
+  // proportions; the ball is sized from the face width, the strap follows the head's outline (hair too) at that height,
+  // rising a little towards the back (under long hair). The ball is mouthable, so the jaw opens around it.
+  const BALLGAG_COL = {ball:0xd0202e, hole:0x2a0406, strap:0x141416, metal:0xc8c8cd};
+  function ballGagMeasure(c){
+    const h = c.vrm.humanoid, head = c.nodes.head, hr = h.getRawBoneNode('head'); if (!head || !hr) return null;
+    c.group.updateMatrixWorld(true); h.update(); c.vrm.scene.updateWorldMatrix(true, true); head.updateWorldMatrix(true, false);
+    const under = new Set(); hr.traverse(o => under.add(o));
+    const face = [], all = [], perMesh = new Map(), v = new THREE.Vector3(), toHead = new THREE.Matrix4().copy(head.matrixWorld).invert();
+    const nameOf = o => [o.name, ...(Array.isArray(o.material) ? o.material : [o.material]).map(m => m && m.name)].join(' ');
+    c.vrm.scene.traverse(o => {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes.position || isPropObj(o)) return;
+      const hairMesh = EYEMASK_HAIR.test(nameOf(o)), a = o.geometry.attributes.position, pm = new Map();
+      if (o.isSkinnedMesh && o.skeleton){
+        const si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight; if (!si || !sw) return;
+        for (let i = 0; i < a.count; i++){
+          const ws = [sw.getX(i), sw.getY(i), sw.getZ(i), sw.getW(i)], m = Math.max(...ws);
+          const bn = o.skeleton.bones[[si.getX(i), si.getY(i), si.getZ(i), si.getW(i)][ws.indexOf(m)]];
+          if (!bn || !under.has(bn)) continue;
+          v.fromBufferAttribute(a, i); (o.applyBoneTransform || o.boneTransform).call(o, i, v); v.applyMatrix4(o.matrixWorld).applyMatrix4(toHead);
+          const p = [v.x, v.y, v.z]; all.push(p);
+          if (!hairMesh && m > 0.6 && (bn === hr || !EYEMASK_HAIR.test(bn.name))){ face.push(p); pm.set(i, p); }
+        }
+      } else {
+        let inHead = false; for (let p = o; p; p = p.parent) if (p === hr){ inHead = true; break; } if (!inHead) return;
+        o.updateWorldMatrix(true, false);
+        for (let i = 0; i < a.count; i++){ v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld).applyMatrix4(toHead); const p = [v.x, v.y, v.z]; all.push(p); if (!hairMesh){ face.push(p); pm.set(i, p); } }
+      }
+      if (pm.size) perMesh.set(o, pm);
+    });
+    if (face.length < 50) return null;
+    const loc = n => n ? head.worldToLocal(n.getWorldPosition(new THREE.Vector3())) : null;
+    const le = loc(c.nodes.leftEye), re = loc(c.nodes.rightEye);
+    let eye = le && re ? le.clone().add(re).multiplyScalar(0.5) : null; const eyeGap = le && re ? Math.abs(le.x - re.x) : 0;
+    if (!eye && c.vrm.lookAt && c.vrm.lookAt.offsetFromHeadBone) eye = c.vrm.lookAt.offsetFromHeadBone.clone();
+    let f = 1;
+    if (eye && Math.abs(eye.z) > 0.005) f = eye.z < 0 ? -1 : 1;
+    else { let s = 0; face.forEach(p => { if (Math.abs(p[0]) < 0.01) s += p[2]; }); f = s < 0 ? -1 : 1; }
+    const mir = p => [p[0]*f, p[1], p[2]*f];
+    const F = face.map(mir), A = all.map(mir);
+    const pct = (arr, q) => { if (!arr.length) return 0; const s = arr.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(q*(s.length - 1)))]; };
+    if (!eye) eye = new THREE.Vector3(0, pct(F.map(p => p[1]), 0.55), 0);
+    const ey = eye.y;
+    const band = F.filter(p => Math.abs(p[1] - ey) < 0.02);
+    let half = pct(band.map(p => Math.abs(p[0])), 0.97);
+    if (!(half > 0.03)) half = Math.max(0.06, eyeGap*1.3);
+    half = Math.max(half, eyeGap*0.95);
+    // chin: the lowest front-middle point of the face
+    const zMed = pct(F.map(p => p[2]), 0.5);
+    const mid = F.filter(p => Math.abs(p[0]) < half*0.2 && p[1] < ey && p[2] > zMed).map(p => p[1]);
+    const chinY = mid.length ? pct(mid, 0.01) : ey - half*1.2;
+    // mouth line from the 'aa' morph: the top of what moves most near the middle
+    let ym = null;
+    try {
+      const em = c.vrm.expressionManager, ex = em && em.getExpression && (em.getExpression('aa') || em.getExpression('a'));
+      const moved = []; let maxD = 0;
+      for (const b of (ex && (ex._binds || ex.binds)) || []){
+        if (!b || !b.primitives || b.index == null) continue;
+        for (const prim of b.primitives){
+          const pm = perMesh.get(prim), g = prim.geometry, md = g && g.morphAttributes && g.morphAttributes.position, da = md && md[b.index];
+          if (!pm || !da) continue;
+          const rel = g.morphTargetsRelative !== false, base = g.attributes.position;
+          for (const [i, p] of pm){
+            let dx = da.getX(i), dy = da.getY(i), dz = da.getZ(i);
+            if (!rel){ dx -= base.getX(i); dy -= base.getY(i); dz -= base.getZ(i); }
+            const d = Math.hypot(dx, dy, dz); if (d > 1e-6){ moved.push([mir(p), d]); if (d > maxD) maxD = d; }
+          }
+        }
+      }
+      const strong = moved.filter(([p, d]) => d > maxD*0.6 && Math.abs(p[0]) < half*0.35 && p[1] < ey - 0.01).map(([p]) => p[1]);
+      if (strong.length >= 3){ const y = pct(strong, 0.95); if (y < ey - 0.012 && y > chinY + 0.008) ym = y; }
+    } catch(e){ console.warn('ball gag mouth morph', e); }
+    if (ym == null) ym = ey - 0.62*(ey - chinY);
+    // lips: the frontmost middle point at the mouth line
+    const lip = F.filter(p => Math.abs(p[0]) < Math.max(0.006, half*0.12) && Math.abs(p[1] - ym) < 0.008).map(p => p[2]);
+    const zLip = lip.length ? Math.max(...lip) : pct(F.map(p => p[2]), 0.92);
+    const r = Math.min(0.026, Math.max(0.01, (ey - chinY)*0.2));
+    const bz = zLip - r*0.25;
+    // strap: around a vertical axis halfway between the lips and the back of the head, rising towards the back
+    const lift = 0.3*(ey - ym), yAt = t => ym + lift*(1 - Math.cos(t))/2;
+    const back = F.filter(p => Math.abs(p[0]) < half*0.25 && Math.abs(p[1] - (ym + lift)) < 0.015).map(p => p[2]);
+    const zBack = back.length ? Math.min(...back) : zLip - half*2.2;
+    const cz = (zLip + zBack)/2;
+    const NB = 48, bin = t => ((Math.round((t + Math.PI)/(2*Math.PI)*NB) % NB) + NB) % NB;
+    const S = new Array(NB).fill(0);
+    for (const [x, y, z] of F){ const t = Math.atan2(x, z - cz); if (Math.abs(y - yAt(t)) > 0.012) continue; const k = bin(t), rr = Math.hypot(x, z - cz); if (rr > S[k]) S[k] = rr; }
+    const def = (zLip - zBack)/2;
+    const fill = arr => { const ok = arr.map(x => x > 0.01); if (!ok.some(Boolean)) return arr.fill(def);
+      return arr.map((x, i) => { if (ok[i]) return x; for (let d = 1; d < NB; d++){ const a = arr[(i + d) % NB], b = arr[(i - d + NB) % NB]; if (a > 0.01 || b > 0.01) return Math.max(a, b); } return def; }); };
+    const smooth = arr => arr.map((_, i) => Math.max(arr[i], (arr[(i + NB - 1) % NB] + arr[i]*2 + arr[(i + 1) % NB])/4));
+    const Sf = smooth(fill(S)).map(x => Math.min(Math.max(x, def*0.3), def*1.6));
+    const St = t => { const u = ((t + Math.PI)/(2*Math.PI)*NB % NB + NB) % NB, i = Math.floor(u), w = u - i; return Sf[i]*(1 - w) + Sf[(i + 1) % NB]*w; };
+    return {f, half, ym, r, bz, cz, yAt, St};
+  }
+  function ballGagBallGeometry(r){
+    const g = new THREE.SphereGeometry(r, 128, 96), P = g.attributes.position, col = new Float32Array(P.count*3);
+    // holes spread evenly over the ball, none where the strap goes through (±x)
+    const holes = [], NH = 22, GA = Math.PI*(3 - Math.sqrt(5));
+    for (let i = 0; i < NH; i++){ const y = 1 - 2*(i + 0.5)/NH, rad = Math.sqrt(1 - y*y), th = GA*i, d = new THREE.Vector3(Math.cos(th)*rad, y, Math.sin(th)*rad);
+      if (Math.abs(d.x) < 0.72) holes.push(d); }
+    const A = 0.27, cB = new THREE.Color(BALLGAG_COL.ball), cH = new THREE.Color(BALLGAG_COL.hole), n = new THREE.Vector3(), cc = new THREE.Color();
+    for (let i = 0; i < P.count; i++){
+      n.fromBufferAttribute(P, i).normalize();
+      let dmin = Math.PI; for (const hd of holes){ const d = Math.acos(Math.min(1, Math.max(-1, n.dot(hd)))); if (d < dmin) dmin = d; }
+      let k = 0; if (dmin < A*0.78) k = 1; else if (dmin < A){ const s = (A - dmin)/(A*0.22); k = s*s*(3 - 2*s); }
+      P.setXYZ(i, n.x*r*(1 - 0.3*k), n.y*r*(1 - 0.3*k), n.z*r*(1 - 0.3*k));
+      cc.copy(cB).lerp(cH, Math.min(1, k*1.15)); col[i*3] = cc.r; col[i*3 + 1] = cc.g; col[i*3 + 2] = cc.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); g.computeBoundingBox();
+    return g;
+  }
+  function ballGagStrapGeometry(M){
+    const bw = Math.min(0.011, Math.max(0.006, M.half*0.12)), th = 0.0014, GAP = 0.003;
+    const tb = Math.atan2(M.r, M.bz - M.cz) + 0.03, NS = 72, pts = [], nrm = [];
+    const radial = t => [Math.sin(t), 0, Math.cos(t)];
+    pts.push([M.r*0.6, M.ym, M.bz]); nrm.push(radial(tb));
+    for (let i = 0; i <= NS; i++){ const t = tb + (2*Math.PI - 2*tb)*i/NS, rr = M.St(t) + GAP + th; pts.push([rr*Math.sin(t), M.yAt(t), M.cz + rr*Math.cos(t)]); nrm.push(radial(t)); }
+    pts.push([-M.r*0.6, M.ym, M.bz]); nrm.push(radial(2*Math.PI - tb));
+    const P = [], I = [], corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    pts.forEach((p, i) => { const nn = nrm[i]; corners.forEach(([u, w]) => P.push(p[0] + nn[0]*th*w, p[1] + bw*u, p[2] + nn[2]*th*w)); });
+    for (let i = 0; i < pts.length - 1; i++) for (let k = 0; k < 4; k++){ const a = i*4 + k, b = i*4 + (k + 1)%4, c2 = a + 4, d = b + 4; I.push(a, c2, d, a, d, b); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
+    return {g, bw, th, GAP};
+  }
+  function buildBallGag(c){
+    const M = ballGagMeasure(c); if (!M) return null;
+    const inner = new THREE.Group(); inner.rotation.y = M.f < 0 ? Math.PI : 0;
+    const std = (col, rough, metal, extra) => new THREE.MeshStandardMaterial(Object.assign({color:col, roughness:rough, metalness:metal, side:THREE.DoubleSide}, extra || {}));
+    const ball = new THREE.Mesh(ballGagBallGeometry(M.r), std(0xffffff, 0.35, 0, {vertexColors:true}));
+    ball.name = 'BallGagBall'; ball.position.set(0, M.ym, M.bz);
+    const S = ballGagStrapGeometry(M), strap = new THREE.Mesh(S.g, std(BALLGAG_COL.strap, 0.75, 0)); strap.name = 'BallGagStrap';
+    const metal = std(BALLGAG_COL.metal, 0.25, 1);
+    // buckle at the back
+    const bk = new THREE.Group(), bw = S.bw, fw = bw*1.5, fh = bw + 0.003, bt = 0.0016, rr = M.St(Math.PI) + S.GAP + S.th*2 + bt;
+    [[0, fh, fw*2, bt], [0, -fh, fw*2, bt], [fw, 0, bt, fh*2], [-fw, 0, bt, fh*2], [fw*0.15, 0, bt*0.8, fh*1.6]].forEach(([x, y, w, hh]) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, hh, bt), metal); m.position.set(x, y, 0); bk.add(m); });
+    bk.position.set(0, M.yAt(Math.PI), M.cz - rr); bk.rotation.y = Math.PI; bk.name = 'BallGagBuckle';
+    inner.add(ball, strap, bk);
+    // rings where the strap meets the ball
+    [1, -1].forEach(s => { const ring = new THREE.Mesh(new THREE.TorusGeometry(bw*1.05, 0.0012, 8, 24), metal);
+      ring.rotation.y = Math.PI/2; ring.position.set(s*(M.r + 0.0015), M.ym, M.bz); ring.name = 'BallGagRing'; inner.add(ring); });
+    inner.traverse(m => { if (m.isMesh){ m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; } });
+    // anchor at the ball, so size / angle sliders work around the mouth
+    const anchor = new THREE.Vector3(0, M.ym, M.bz).multiply(new THREE.Vector3(M.f, 1, M.f));
+    inner.position.copy(anchor).negate();
+    const holder = new THREE.Group(); holder.add(inner); holder.userData.size = new THREE.Vector3(M.half*2, M.r*2, M.half*2);
+    return {holder, anchor, ball};
+  }
+  const ballGagOf = c => (c && c.props) ? c.props.find(r => r.builtin === 'ballgag') || null : null;
+  function saveBallGag(c){ if (!c || !c.key) return; const r = ballGagOf(c); store.set('ballgag:' + c.key, r ? recPose(r) : null); }
+  function wearBallGag(c, saved){
+    if (!c || !c.vrm) return null; const had = ballGagOf(c); if (had) return had;
+    const b = buildBallGag(c); if (!b) return null;
+    const obj = new THREE.Group(); obj.add(b.holder); obj.userData.isProp = true;
+    const rec = {builtin:'ballgag', name:'ボールギャグ', target:'head', obj, grip:null, ball:b.ball};
+    const target = (saved && saved.target) || 'head';
+    attachRec(c, rec, target, saved && saved.p ? saved : {p:b.anchor.toArray(), r:[0, 0, 0], s:1});
+    makeMouthable(b.ball, {mode:'hold', only:c, reach:0.15, priority:2, shape:{aa:0.8, oh:0.25, ou:0, ee:0, ih:0}});
+    c.props.push(rec); c.selectedProp = rec; saveBallGag(c); return rec;
+  }
+  function removeBallGag(c){ const r = ballGagOf(c); if (r){ if (r.ball) unmakeMouthable(r.ball); dropRec(c, r); } saveBallGag(c); }
+  function refitBallGag(c){ const r = ballGagOf(c); if (r){ if (r.ball) unmakeMouthable(r.ball); dropRec(c, r); } return wearBallGag(c, null); }
+
   // ---- gripping ----
   const GRIP_FINGERS = ['Thumb', 'Index', 'Middle', 'Ring', 'Little'];
   const FINGER_JOINTS = f => f === 'Thumb' ? ['Metacarpal', 'Proximal', 'Distal'] : ['Proximal', 'Intermediate', 'Distal'];
@@ -7153,6 +7317,7 @@ body.zen .poseMoveBar{display:none !important}
     if (!c || !c.key) return; if (!propLib.length) propLib = (await idb.get('propLib')) || [];
     for (const s of store.get('props:' + c.key, []) || []){ try { await holdProp(c, s.lib, s.target, s); } catch(e){ console.warn('prop restore', e); } }
     const ems = store.get('eyemask:' + c.key, null); if (ems && !eyeMaskOf(c)){ try { wearEyeMask(c, ems); } catch(e){ console.warn('eye mask restore', e); } }
+    const bgs = store.get('ballgag:' + c.key, null); if (bgs && !ballGagOf(c)){ try { wearBallGag(c, bgs); } catch(e){ console.warn('ball gag restore', e); } }
     if (c === propSel()) renderPropsTab();
   }
 
@@ -7295,6 +7460,14 @@ body.zen .poseMoveBar{display:none !important}
         renderPropsTab(); }));
       held.appendChild(row);
     }
+    if (c && !ballGagOf(c)){
+      const row = el('div', 'clRow'), t = el('div', 't', '🔴 ボールギャグ（穴あき）'); t.appendChild(el('small', '', 'キャラの口と頭の大きさに合わせて自動でつけるよ'));
+      row.append(t, btn('つける', 'primary', () => { if (c.place !== place){ propMsg('いま見ている場所にいるキャラだけつけられるよ。'); return; }
+        try { const r = wearBallGag(c, null); propMsg(r ? 'ボールギャグをつけたよ。ずれていたら下の微調整で直せるよ。' : '顔の形を読み取れなかったよ。'); }
+        catch(e){ console.error(e); propMsg('つけられなかったよ：' + (e.message || e)); }
+        renderPropsTab(); }));
+      held.appendChild(row);
+    }
     if (!c || !c.props.length) held.appendChild(el('div', 'tnNote', 'まだ何も持っていないよ。下のライブラリから「持たせる」を押してね。'));
     else {
       if (!c.props.includes(c.selectedProp)) c.selectedProp = c.props.at(-1);
@@ -7303,6 +7476,13 @@ body.zen .poseMoveBar{display:none !important}
         t.style.cursor = 'pointer'; t.onclick = () => { c.selectedProp = r; renderPropsTab(); };
         t.appendChild(el('small', '', '場所：' + boneLabel(r)));
         row.appendChild(t);
+        if (r.builtin === 'ballgag'){
+          row.append(
+            btn('合わせ直す', '', () => { if (c.place !== place){ propMsg('いま見ている場所にいるキャラだけ合わせられるよ。'); return; } refitBallGag(c); propMsg('口の位置に合わせ直したよ。'); renderPropsTab(); }),
+            btn('📍 動かす', '', () => { if (c.place !== place){ propMsg('いま見ている場所にいるキャラだけ動かせるよ。'); return; } startPlacing(c, r); }),
+            btn('はずす', '', () => { removeBallGag(c); propMsg('ボールギャグをはずしたよ。'); renderPropsTab(); }));
+          held.appendChild(row); return;
+        }
         if (r.builtin === 'eyemask'){
           row.append(
             btn('合わせ直す', '', () => { if (c.place !== place){ propMsg('いま見ている場所にいるキャラだけ合わせられるよ。'); return; } refitEyeMask(c); propMsg('目の位置に合わせ直したよ。'); renderPropsTab(); }),
