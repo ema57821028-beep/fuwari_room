@@ -3866,33 +3866,37 @@ body.zen .poseMoveBar{display:none !important}
       }
     };
   }
-  // ---- pull close-fitting clothes (underwear) in to sit just over the wearer's skin ----
+  // ---- wrap close-fitting clothes (underwear) onto the wearer's skin ----
+  // every fabric vertex carries a clearance (_FIT, metres over the skin); -1 = trim / frill / bow that follows the fabric
   function wdSnug(recs, coll, scale){
-    const anc = [];   // x, y, z, dx, dy, dz per anchor point
-    recs.forEach(r => { r.D = new Float32Array(r.n*3); if (!r.fit) return;
+    const k = Math.max(.6, scale), anc = [];
+    recs.forEach(r => { r.ai = new Int32Array(r.n).fill(-1); if (!r.fit) return;
       for (let i = 0; i < r.n; i++){ const f = r.fit.getX(i); if (f < 0) continue;
         const x = r.P[i*3], y = r.P[i*3+1], z = r.P[i*3+2], q = coll.nearest(x, y, z); let dx = 0, dy = 0, dz = 0;
-        if (q){ const d = (x-q[0])*q[3] + (y-q[1])*q[4] + (z-q[2])*q[5], want = f*Math.max(.6, scale);
-          if (d > want && d < .08){ const m = Math.min(.05, d - want); dx = -q[3]*m; dy = -q[4]*m; dz = -q[5]*m; } }
-        anc.push(x, y, z, dx, dy, dz); } });
+        if (q){ const d = (x-q[0])*q[3] + (y-q[1])*q[4] + (z-q[2])*q[5];
+          // move along the cloth's own normal; where cloth and skin face very different ways (creases) leave it to bridge over
+          let cx = r.N[i*3], cy = r.N[i*3+1], cz = r.N[i*3+2], c = cx*q[3] + cy*q[4] + cz*q[5];
+          if (c < 0){ cx = -cx; cy = -cy; cz = -cz; c = -c; }
+          if (c > .35 && d > -.035 && d < .10){ const m = Math.max(-.08, Math.min(.035, (f*k - d)/c)); dx = cx*m; dy = cy*m; dz = cz*m; } }
+        r.ai[i] = anc.length/6; anc.push(x, y, z, dx, dy, dz); } });
     const na = anc.length/6; if (!na) return;
-    const cell = .02, key = (x, y, z) => x + ',' + y + ',' + z, grid = new Map();
+    const cell = .015, key = (x, y, z) => x + ',' + y + ',' + z, grid = new Map();
     for (let j = 0; j < na; j++){ const kk = key(Math.floor(anc[j*6]/cell), Math.floor(anc[j*6+1]/cell), Math.floor(anc[j*6+2]/cell)); let l = grid.get(kk); if (!l) grid.set(kk, l = []); l.push(j); }
-    // smooth the pulls so the cloth keeps a soft shape
-    const sm = new Float32Array(na*3), R2 = cell*cell;
-    for (let j = 0; j < na; j++){ const x = anc[j*6], y = anc[j*6+1], z = anc[j*6+2], cx = Math.floor(x/cell), cy = Math.floor(y/cell), cz = Math.floor(z/cell); let sx = 0, sy = 0, sz = 0, sw = 0;
-      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++){ const l = grid.get(key(cx+a, cy+b, cz+c)); if (!l) continue;
-        for (const o of l){ const ex = anc[o*6]-x, ey = anc[o*6+1]-y, ez = anc[o*6+2]-z, d2 = ex*ex + ey*ey + ez*ez; if (d2 > R2) continue; const w = 1 - d2/R2;
-          sx += anc[o*6+3]*w; sy += anc[o*6+4]*w; sz += anc[o*6+5]*w; sw += w; } }
-      if (sw > 0){ sm[j*3] = sx/sw; sm[j*3+1] = sy/sw; sm[j*3+2] = sz/sw; } }
-    const nearestAnchor = (x, y, z) => { const cx = Math.floor(x/cell), cy = Math.floor(y/cell), cz = Math.floor(z/cell);
-      for (let rr = 1; rr <= 3; rr++){ let best = Infinity, bj = -1;
-        for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++){ const l = grid.get(key(cx+a, cy+b, cz+c)); if (!l) continue;
-          for (const o of l){ const ex = anc[o*6]-x, ey = anc[o*6+1]-y, ez = anc[o*6+2]-z, d2 = ex*ex + ey*ey + ez*ez; if (d2 < best){ best = d2; bj = o; } } }
-        if (bj >= 0) return bj; }
-      return -1; };
-    recs.forEach(r => { for (let i = 0; i < r.n; i++){ const j = nearestAnchor(r.P[i*3], r.P[i*3+1], r.P[i*3+2]); if (j < 0) continue;
-      r.P[i*3] += sm[j*3]; r.P[i*3+1] += sm[j*3+1]; r.P[i*3+2] += sm[j*3+2]; } });
+    const around = (x, y, z, R, src) => { const cx = Math.floor(x/cell), cy = Math.floor(y/cell), cz = Math.floor(z/cell), rr = Math.ceil(R/cell), R2 = R*R;
+      let sx = 0, sy = 0, sz = 0, sw = 0, best = Infinity, bj = -1;
+      for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++){ const l = grid.get(key(cx+a, cy+b, cz+c)); if (!l) continue;
+        for (const o of l){ const ex = anc[o*6]-x, ey = anc[o*6+1]-y, ez = anc[o*6+2]-z, d2 = ex*ex + ey*ey + ez*ez;
+          if (d2 < best){ best = d2; bj = o; } if (d2 > R2) continue; const w = 1/(Math.sqrt(d2) + .004);
+          sx += src[o*3]*w; sy += src[o*3+1]*w; sz += src[o*3+2]*w; sw += w; } }
+      return sw > 0 ? [sx/sw, sy/sw, sz/sw] : (bj >= 0 ? [src[bj*3], src[bj*3+1], src[bj*3+2]] : null); };
+    // smooth the moves a little so the cloth keeps a soft, even surface
+    const raw = new Float32Array(na*3); for (let j = 0; j < na; j++){ raw[j*3] = anc[j*6+3]; raw[j*3+1] = anc[j*6+4]; raw[j*3+2] = anc[j*6+5]; }
+    const sm = new Float32Array(na*3);
+    for (let j = 0; j < na; j++){ const v = around(anc[j*6], anc[j*6+1], anc[j*6+2], .012, raw); if (v){ sm[j*3] = v[0]; sm[j*3+1] = v[1]; sm[j*3+2] = v[2]; } }
+    recs.forEach(r => { for (let i = 0; i < r.n; i++){ let v;
+      if (r.ai[i] >= 0){ const j = r.ai[i]; v = [sm[j*3], sm[j*3+1], sm[j*3+2]]; }
+      else v = around(r.P[i*3], r.P[i*3+1], r.P[i*3+2], .025, sm);
+      if (!v) continue; r.P[i*3] += v[0]; r.P[i*3+1] += v[1]; r.P[i*3+2] += v[2]; } });
   }
   // ---- fit one garment of a source VRM onto character c ----
   function wdBuild(c, rig, src, g, coll){
@@ -4024,7 +4028,7 @@ body.zen .poseMoveBar{display:none !important}
       g0.groups.forEach(gr => geo.addGroup(gr.start, gr.count, gr.materialIndex));
       geo.computeBoundingSphere();
       const mesh = new THREE.SkinnedMesh(geo, dMesh.material);
-      mesh.name = 'WD_' + g.key; mesh.userData.wardrobe = true; mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = dMesh.receiveShadow;
+      mesh.name = 'WD_' + g.key; mesh.userData.wardrobe = true; if (ga._fit) mesh.userData.snug = true; mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = dMesh.receiveShadow;
       mesh.renderOrder = dMesh.renderOrder; mesh.layers.mask = rig.ref.layers.mask;
       out.push(mesh);
     }
@@ -4074,14 +4078,14 @@ body.zen .poseMoveBar{display:none !important}
     garments.forEach(ob => {
       const pos = ob.geometry.attributes.position, nor = ob.geometry.attributes.normal; if (!nor) return;
       const M = ob.bindMatrix, NM = new THREE.Matrix3().getNormalMatrix(M), tri = mainTriIndices(ob);
-      const al = wdAlphaOf(wdMain(ob)), uv = ob.geometry.attributes.uv;
+      const al = wdAlphaOf(wdMain(ob)), uv = ob.geometry.attributes.uv, fa = ob.geometry.attributes._fit;
       for (let i = 0; i < tri.length; i += 3){
         if (al && uv){   // see-through cloth does not hide the skin
           const u0 = uv.getX(tri[i]), v0 = uv.getY(tri[i]), u1 = uv.getX(tri[i+1]), v1 = uv.getY(tri[i+1]), u2 = uv.getX(tri[i+2]), v2 = uv.getY(tri[i+2]);
           if (al.at(u0, v0) < al.cut || al.at(u1, v1) < al.cut || al.at(u2, v2) < al.cut || al.at((u0+u1+u2)/3, (v0+v1+v2)/3) < al.cut) continue; }
         a.fromBufferAttribute(pos, tri[i]).applyMatrix4(M); b.fromBufferAttribute(pos, tri[i+1]).applyMatrix4(M); cc.fromBufferAttribute(pos, tri[i+2]).applyMatrix4(M);
         na.fromBufferAttribute(nor, tri[i]).add(nb.fromBufferAttribute(nor, tri[i+1])).add(nc.fromBufferAttribute(nor, tri[i+2])).applyMatrix3(NM).normalize();
-        const t = T.length; T.push([a.x, a.y, a.z, b.x, b.y, b.z, cc.x, cc.y, cc.z, na.x, na.y, na.z]);
+        const fl = fa ? fa.getX(tri[i]) : -1; const t = T.length; T.push([a.x, a.y, a.z, b.x, b.y, b.z, cc.x, cc.y, cc.z, na.x, na.y, na.z, fl > 0 && fl < .004 ? 1 : 0]);
         const x0 = Math.floor(Math.min(a.x, b.x, cc.x)/cell), x1 = Math.floor(Math.max(a.x, b.x, cc.x)/cell);
         const y0 = Math.floor(Math.min(a.y, b.y, cc.y)/cell), y1 = Math.floor(Math.max(a.y, b.y, cc.y)/cell);
         const z0 = Math.floor(Math.min(a.z, b.z, cc.z)/cell), z1 = Math.floor(Math.max(a.z, b.z, cc.z)/cell);
@@ -4096,7 +4100,7 @@ body.zen .poseMoveBar{display:none !important}
       for (let t = T0; t <= T1 + 1e-6; t += cell*.5){
         const l = grid.get(key(Math.floor((px + nx*t)/cell), Math.floor((py + ny*t)/cell), Math.floor((pz + nz*t)/cell))); if (!l) continue;
         for (const ti of l){ if (seen.has(ti)) continue; seen.add(ti); const q = T[ti];
-          if (q[9]*nx + q[10]*ny + q[11]*nz < .2) continue;   // the cloth must face the same way as the skin
+          if (q[9]*nx + q[10]*ny + q[11]*nz < (q[12] ? -.35 : .2)) continue;   // the cloth must face the same way as the skin (underwear fabric: roughly, for creases)
           const e1x = q[3]-q[0], e1y = q[4]-q[1], e1z = q[5]-q[2], e2x = q[6]-q[0], e2y = q[7]-q[1], e2z = q[8]-q[2];
           const hx = ny*e2z - nz*e2y, hy = nz*e2x - nx*e2z, hz = nx*e2y - ny*e2x, det = e1x*hx + e1y*hy + e1z*hz; if (Math.abs(det) < 1e-10) continue;
           const f = 1/det, sx = px-q[0], sy = py-q[1], sz = pz-q[2], u = f*(sx*hx + sy*hy + sz*hz); if (u < 0 || u > 1) continue;
@@ -8982,6 +8986,10 @@ body.zen .poseMoveBar{display:none !important}
     await idb.put('prop:' + id, {buf, ext, name:file.name});
     const item = {id, name:file.name.replace(/\.(fbx|glb)$/i, '').slice(0, 24) || '小道具', added:Date.now()};
     if (LINGERIE_RE.test(file.name) || LINGERIE_RE.test(file.zipPath || '') || LINGERIE_RE.test(zipName || '')) item.cat = '下着';
+    if (item.cat === '下着') for (const old of propLib.filter(x => x.cat === '下着' && x.name === item.name)){   // a newer version replaces the old one
+      chars.forEach(ch => (ch.props || []).filter(r => r.lib === old.id).forEach(r => dropRec(ch, r)));
+      placedProps.filter(p => p.lib === old.id).forEach(unplace);
+      propLib = propLib.filter(x => x !== old); propRoots.delete(old.id); await idb.del('prop:' + old.id); }
     propLib.push(item); propRoots.set(id, Promise.resolve(root));
     if (!quiet) await savePropLib();
     return item;
@@ -8998,7 +9006,7 @@ body.zen .poseMoveBar{display:none !important}
         sEl.textContent = 'zipを読み込んでいます…（' + (k + 1) + '/' + files.length + '）';
         await new Promise(r => setTimeout(r, 0));
         try {
-          if (/\.vrm$/i.test(f.name)) { const added = await wdStore(await f.arrayBuffer(), f.name.replace(/\.vrm$/i, '').slice(0, 14)); clothes += added.length; added.forEach(x => cats.add(wdCat(x.cat).name)); }
+          if (/\.vrm$/i.test(f.name)) { const added = await wdStore(await f.arrayBuffer(), f.name.replace(/\.vrm$/i, '').slice(0, 14)); clothes += added.length; added.forEach(x => cats.add(wdCat(x.cat).name)); await wdReplaceOld(added); }
           else if (/\.glb$/i.test(f.name) && /着る|wear/i.test(f.zipPath || '')) {
             try { const added = await wdStore(await f.arrayBuffer(), f.name.replace(/\.glb$/i, '').slice(0, 14)); clothes += added.length; added.forEach(x => cats.add(wdCat(x.cat).name)); }
             catch(e){ if (e && e.message === 'notvrm'){ await addPropFile(f, true, zname); props++; } else throw e; } }
@@ -9013,6 +9021,16 @@ body.zen .poseMoveBar{display:none !important}
     toast(parts.length ? parts.join('、') + '入れたよ' + (bad ? '（' + bad + '個は読み込めなかったよ）' : '') : 'zipに使えるファイルが入ってなかったよ');
     try { renderTansu(); } catch(e){}
     try { renderPropsTab(); } catch(e){}
+  }
+  // a re-imported (updated) underwear replaces the older copy with the same name; whoever wore it keeps wearing the new one
+  async function wdReplaceOld(added){
+    for (const it of added){ if (it.cat !== 'lingerie') continue;
+      const olds = wdList().filter(x => x.key === it.key && x.id !== it.id && x.src !== it.src);
+      for (const o of olds){
+        for (const ch of chars){ const w = wdWearList(ch); if (w.includes(o.id)) store.set('wdWear:' + ch.key, w.map(x => x === o.id ? it.id : x)); }
+        await wdRemoveItem(o.id);
+      } }
+    for (const ch of chars) if (wdWearList(ch).some(id => added.some(x => x.id === id))) await wdApply(ch);
   }
   // scatter the underwear props around the floor of this place, and tidy them up again
   async function scatterLingerie(c){
