@@ -601,6 +601,7 @@ body.zen .poseMoveBar{display:none !important}
 </div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/exporters/GLTFExporter.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.6.9/umd/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/FBXLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/SkeletonUtils.js"></script>
@@ -7649,6 +7650,149 @@ body.zen .poseMoveBar{display:none !important}
     if (c === propSel()) renderPropsTab();
   }
 
+  // ---- 💾 save the VRM with its held props baked in ----
+  // The VRM file the character is wearing right now is kept byte for byte (humanoid, expressions, spring bones, MToon…);
+  // each held prop is exported with GLTFExporter and merged in as a child node of the same bone it hangs from,
+  // with the exact offset it has now, so it stays in place and follows that bone in any VRM app.
+  function readGLB(buf){
+    const dv = new DataView(buf); if (dv.getUint32(0, true) !== 0x46546C67) throw new Error('VRM(GLB)形式ではないみたい');
+    let off = 12, json = null, bin = new Uint8Array(0);
+    while (off + 8 <= dv.byteLength){
+      const len = dv.getUint32(off, true), type = dv.getUint32(off + 4, true), body = new Uint8Array(buf, off + 8, len);
+      if (type === 0x4E4F534A) json = JSON.parse(new TextDecoder().decode(body)); else if (type === 0x004E4942) bin = body;
+      off += 8 + len;
+    }
+    if (!json) throw new Error('VRMの中身を読めなかったよ'); return {json, bin};
+  }
+  function writeGLB(json, bin){
+    const pad4 = n => (n + 3) & ~3;
+    const jb = new TextEncoder().encode(JSON.stringify(json)), jl = pad4(jb.length), bl = pad4(bin.length);
+    const total = 12 + 8 + jl + (bin.length ? 8 + bl : 0), out = new Uint8Array(total), dv = new DataView(out.buffer);
+    dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, total, true);
+    dv.setUint32(12, jl, true); dv.setUint32(16, 0x4E4F534A, true); out.set(jb, 20); out.fill(0x20, 20 + jb.length, 20 + jl);
+    if (bin.length){ const o = 20 + jl; dv.setUint32(o, bl, true); dv.setUint32(o + 4, 0x004E4942, true); out.set(bin, o + 8); }
+    return out;
+  }
+  // glTF node index of a humanoid bone, VRM 1.0 or 0.x
+  function vrmBoneNodeIndex(json, key){
+    const ex = json.extensions || {};
+    if (ex.VRMC_vrm && ex.VRMC_vrm.humanoid){ const b = ex.VRMC_vrm.humanoid.humanBones[key]; return b ? b.node : -1; }
+    if (ex.VRM && ex.VRM.humanoid){
+      const v0 = ({leftThumbMetacarpal:'leftThumbProximal', leftThumbProximal:'leftThumbIntermediate', rightThumbMetacarpal:'rightThumbProximal', rightThumbProximal:'rightThumbIntermediate'})[key] || key;
+      const b = (ex.VRM.humanoid.humanBones || []).find(x => x.bone === v0); return b ? b.node : -1;
+    }
+    return -1;
+  }
+  // append a whole glTF (json + bin) into another; returns the remapped root node indexes
+  function mergeGLTF(dst, dbin, src, sbin){
+    const pad = (dbin.length + 15) & ~15, bin = new Uint8Array(pad + sbin.length); bin.set(dbin, 0); bin.set(sbin, pad);
+    const arr = k => (dst[k] = dst[k] || []);
+    const base = {}; ['bufferViews','accessors','images','samplers','textures','materials','meshes','skins','nodes'].forEach(k => base[k] = arr(k).length);
+    const tex = t => { if (t && typeof t.index === 'number') t.index += base.textures; };
+    (src.bufferViews || []).forEach(v => { v.buffer = 0; v.byteOffset = (v.byteOffset || 0) + pad; dst.bufferViews.push(v); });
+    (src.accessors || []).forEach(a => { if (a.bufferView != null) a.bufferView += base.bufferViews;
+      if (a.sparse){ a.sparse.indices.bufferView += base.bufferViews; a.sparse.values.bufferView += base.bufferViews; } dst.accessors.push(a); });
+    (src.images || []).forEach(i => { if (i.bufferView != null) i.bufferView += base.bufferViews; dst.images.push(i); });
+    (src.samplers || []).forEach(s => dst.samplers.push(s));
+    (src.textures || []).forEach(t => { if (t.sampler != null) t.sampler += base.samplers; if (t.source != null) t.source += base.images; dst.textures.push(t); });
+    (src.materials || []).forEach(m => { const p = m.pbrMetallicRoughness || {}; tex(p.baseColorTexture); tex(p.metallicRoughnessTexture);
+      tex(m.normalTexture); tex(m.occlusionTexture); tex(m.emissiveTexture); dst.materials.push(m); });
+    (src.meshes || []).forEach(m => { m.primitives.forEach(p => {
+      for (const k in p.attributes) p.attributes[k] += base.accessors; if (p.indices != null) p.indices += base.accessors;
+      if (p.material != null) p.material += base.materials;
+      if (p.targets) p.targets.forEach(t => { for (const k in t) t[k] += base.accessors; }); }); dst.meshes.push(m); });
+    (src.skins || []).forEach(s => { if (s.inverseBindMatrices != null) s.inverseBindMatrices += base.accessors;
+      s.joints = s.joints.map(j => j + base.nodes); if (s.skeleton != null) s.skeleton += base.nodes; dst.skins.push(s); });
+    const names = new Set(dst.nodes.map(n => n.name));
+    (src.nodes || []).forEach(n => { if (n.children) n.children = n.children.map(i => i + base.nodes);
+      if (n.mesh != null) n.mesh += base.meshes; if (n.skin != null) n.skin += base.skins; delete n.camera;
+      let nm = 'Prop_' + (n.name || 'node'), k = 2; while (names.has(nm)) nm = 'Prop_' + (n.name || 'node') + '_' + k++; names.add(nm); n.name = nm;
+      dst.nodes.push(n); });
+    ['extensionsUsed','extensionsRequired'].forEach(k => { if (src[k] && src[k].length){ const s = new Set(dst[k] || []); src[k].forEach(e => s.add(e)); dst[k] = [...s]; } });
+    ['bufferViews','accessors','images','samplers','textures','materials','meshes','skins'].forEach(k => { if (!dst[k].length) delete dst[k]; });
+    const sc = src.scenes && src.scenes[src.scene || 0];
+    return {bin, roots: ((sc && sc.nodes) || []).map(i => i + base.nodes), newMaterials: [base.materials, (src.materials || []).length]};
+  }
+  // a prop as a small GLB (its own nodes, relative to the prop's outer group)
+  function exportPropGLB(rec){
+    return new Promise((res, rej) => {
+      if (!THREE.GLTFExporter) return rej(new Error('GLTFExporterが読み込まれていません（ネット接続を確認してね）'));
+      // textures whose picture never loaded would stop the exporter: leave them out for the moment
+      const hidden = [];
+      rec.obj.traverse(o => { if (!o.isMesh) return; (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (!m) return;
+        for (const k of ['map','normalMap','emissiveMap','roughnessMap','metalnessMap','aoMap','alphaMap']){ const t = m[k]; const im = t && t.image;
+          if (t && !(im && (im.width > 0 || im.videoWidth > 0))){ hidden.push([m, k, t]); m[k] = null; } } }); });
+      const done = () => hidden.forEach(([m, k, t]) => { m[k] = t; });
+      try {
+        new THREE.GLTFExporter().parse(rec.obj.children, r => { done(); res(r); }, e => { done(); rej(e); }, {binary:true, onlyVisible:true, animations:[], maxTextureSize:2048});
+      } catch(e){ done(); rej(e); }
+    });
+  }
+  async function currentModelBuf(c){
+    const id = outfitNow(c);
+    let buf = (id === 'base' || id === 'none') ? await baseBuf(c) : ((await idb.get('outfit:' + c.key + ':' + id)) || {}).buf;
+    if (!buf) throw new Error('元のVRMファイルが見つからないよ');
+    return unpackVRM(buf.slice(0));
+  }
+  async function buildVrmWithProps(c){
+    if (propPlacing && propPlacing.c === c) endPlacing();
+    const {json, bin: baseBin} = readGLB(await currentModelBuf(c));
+    let bin = baseBin;
+    c.group.updateMatrixWorld(true); try { c.vrm.humanoid.update(); } catch(e){} c.vrm.scene.updateMatrixWorld(true);
+    const sceneInv = new THREE.Matrix4().copy(c.vrm.scene.matrixWorld).invert();
+    const saved = [], skipped = [];
+    for (const rec of (c.props || [])){
+      try {
+        rec.obj.updateMatrixWorld(true);
+        // which glTF node to hang it on, and its offset in that node's own space
+        let nodeIdx = -1, rel;
+        const raw = rec.target && rec.target !== 'world' ? c.vrm.humanoid.getRawBoneNode(rec.target) : null;
+        if (raw) nodeIdx = vrmBoneNodeIndex(json, rec.target);
+        if (nodeIdx >= 0) rel = new THREE.Matrix4().copy(raw.matrixWorld).invert().multiply(rec.obj.matrixWorld);
+        else rel = sceneInv.clone().multiply(rec.obj.matrixWorld);
+        const g = readGLB(await exportPropGLB(rec));
+        if (!(g.json.meshes || []).length) throw new Error('メッシュが空');
+        const m = mergeGLTF(json, bin, g.json, g.bin); bin = m.bin;
+        const wrapper = {name:'Prop_' + String(rec.name || '小道具').replace(/\s+/g, '_'), matrix: rel.elements.map(v => Math.abs(v) < 1e-9 ? 0 : v), children: m.roots};
+        const wi = json.nodes.push(wrapper) - 1;
+        if (nodeIdx >= 0){ const bn = json.nodes[nodeIdx]; bn.children = (bn.children || []).concat(wi); }
+        else { const sc = json.scenes[json.scene || 0]; sc.nodes = (sc.nodes || []).concat(wi); }
+        // VRM 0.x keeps per-material settings in a list: tell it the new materials are plain glTF ones
+        const v0 = json.extensions && json.extensions.VRM;
+        if (v0 && Array.isArray(v0.materialProperties)){
+          const [from, n] = m.newMaterials;
+          for (let i = v0.materialProperties.length; i < from + n; i++){
+            v0.materialProperties.push({name:(json.materials[i] && json.materials[i].name) || ('Prop_mat' + i), shader:'VRM_USE_GLTFSHADER', renderQueue:2000,
+              floatProperties:{}, vectorProperties:{}, textureProperties:{}, keywordMap:{}, tagMap:{}});
+          }
+        }
+        saved.push(rec.name || '小道具');
+      } catch(e){ console.warn('prop export', rec, e); skipped.push(rec.name || '小道具'); }
+    }
+    if (json.buffers && json.buffers[0]) json.buffers[0].byteLength = bin.length; else json.buffers = [{byteLength: bin.length}];
+    return {data: writeGLB(json, bin), saved, skipped};
+  }
+  async function saveVrmWithProps(c){
+    if (!c || !c.vrm) { propMsg('先にキャラを選んでね。'); return; }
+    if (!(c.props || []).length){ propMsg('持っている小道具がないよ。持たせてから保存してね。'); return; }
+    const sEl = document.createElement('div'); sEl.className = 'status'; sEl.textContent = '小道具ごとVRMを書き出しています…'; document.body.appendChild(sEl);
+    try {
+      await new Promise(r => setTimeout(r, 30));
+      const {data, saved, skipped} = await buildVrmWithProps(c);
+      if (!saved.length) throw new Error('小道具を書き出せなかったよ');
+      const fname = String(c.name || 'character').replace(/[\\/:*?"<>|]/g, '_') + '_小道具つき.vrm';
+      const blob = new Blob([data], {type:'model/gltf-binary'});
+      let shared = false;
+      try {
+        const file = new File([blob], fname, {type:'application/octet-stream'});
+        if (matchMedia('(pointer:coarse)').matches && navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file], title:fname}); shared = true; }
+      } catch(e){ if (e && e.name === 'AbortError') shared = true; }
+      if (!shared){ const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
+      propMsg('「' + fname + '」を保存したよ（' + saved.join('・') + '）' + (skipped.length ? '。' + skipped.join('・') + 'は書き出せなかったよ' : ''));
+    } catch(e){ console.error(e); propMsg('保存できなかったよ：' + (e.message || e)); }
+    finally { sEl.remove(); }
+  }
+
   // ---- 📍 placing a prop by tracing the body ----
   let propPlacing = null, propDragId = null, propLastHit = null;
   const placeBar = document.createElement('div'); placeBar.className = 'propPlaceBar'; placeBar.hidden = true;
@@ -7798,6 +7942,7 @@ body.zen .poseMoveBar{display:none !important}
     }
     if (!c || !c.props.length) held.appendChild(el('div', 'tnNote', 'まだ何も持っていないよ。下のライブラリから「持たせる」を押してね。'));
     else {
+      const sv = el('div', 'tnTop'); sv.appendChild(btn('💾 小道具ごとVRMを保存', 'primary small', () => saveVrmWithProps(c))); held.appendChild(sv);
       if (!c.props.includes(c.selectedProp)) c.selectedProp = c.props.at(-1);
       c.props.forEach(r => {
         const row = el('div', 'clRow' + (r === c.selectedProp ? ' on' : '')), t = el('div', 't', '🎀 ' + (r.name || '小道具'));
