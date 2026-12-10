@@ -462,7 +462,7 @@ body.zen .poseMoveBar{display:none !important}
     <div class="row clSub" role="tablist"><button type="button" data-csub="tansu" aria-pressed="true">👚 タンス</button><button type="button" data-csub="skin" aria-pressed="false">🎨 肌</button><button type="button" data-csub="outfit" aria-pressed="false">👗 衣装VRM</button></div>
     <div id="cpTansu" class="clPane">
       <div id="tansu"></div>
-      <input type="file" id="tansuFile" accept=".vrm,.glb,.zip,application/zip,application/octet-stream" hidden>
+      <input type="file" id="tansuFile" accept=".vrm,.glb,.zip,.png,.jpg,.jpeg,image/png,image/jpeg,application/zip,application/octet-stream" hidden>
     </div>
     <div id="cpSkin" class="clPane" hidden>
       <div class="row"><button class="primary small" id="closetSkinImport" type="button">＋ 肌テクスチャを追加</button></div>
@@ -4353,6 +4353,69 @@ body.zen .poseMoveBar{display:none !important}
     (s.culled || []).forEach(r => { r.g.setIndex(r.index); r.g.clearGroups(); r.groups.forEach(gr => r.g.addGroup(gr.start, gr.count, gr.materialIndex)); });
     c.wd = null;
   }
+  // ---- underwear drawn as a picture in the skin's UV layout ----
+  async function wdStoreTex(file, name){
+    const bmp = await createImageBitmap(new Blob([await file.arrayBuffer()]));
+    const W = bmp.width, H = bmp.height; if (W < 256 || H < 256) throw new Error('画像が小さすぎるみたい（256px以上にしてね）');
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d', {willReadFrequently:true}); cx.drawImage(bmp, 0, 0);
+    const im = cx.getImageData(0, 0, W, H), d = im.data; let hasA = false;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 250){ hasA = true; break; }
+    // no transparency (e.g. a JPG on black): treat the black background as see-through
+    if (!hasA){ for (let i = 0; i < d.length; i += 4){ const m = Math.max(d[i], d[i+1], d[i+2]); d[i+3] = m <= 12 ? 0 : m >= 40 ? 255 : (m - 12)/28*255; } cx.putImageData(im, 0, 0); }
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png')), png = await blob.arrayBuffer();
+    const srcId = 't' + wdHash(png);
+    const list = wdList(); if (list.some(x => x.src === srcId)) return [];
+    if (!(await idb.get('wdsrc:' + srcId))) await idb.put('wdsrc:' + srcId, {name, png, tex:true});
+    const nm = String(name || '').replace(/\.(png|jpe?g)$/i, '');
+    const kind = /(ブラ|(^|[^a-z])bra([^a-z]|$))/i.test(nm) ? 'ブラ' : /(ショーツ|パンツ|shorts|pant|t-?back|tバック|thong|string)/i.test(nm) ? 'ショーツ' : '';
+    const key = '下着' + kind + '_' + (nm.replace(/^(下着)?_?(ブラ|ショーツ)?[_ ]?/, '') || '画像');
+    const it = {id:'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), src:srcId, key, cat:'lingerie', rank:0, from:nm.slice(0, 14), at:Date.now(), tex:true, keyed:!hasA};
+    list.push(it); store.set('wardrobe', list);
+    return [it];
+  }
+  const wdTexImg = new Map();
+  function wdTexImage(srcId){
+    if (!wdTexImg.has(srcId)) wdTexImg.set(srcId, (async () => {
+      const r = await idb.get('wdsrc:' + srcId); if (!r || !r.png) throw new Error('missing');
+      const bmp = await createImageBitmap(new Blob([r.png], {type:'image/png'}), {imageOrientation:'none', premultiplyAlpha:'none'});
+      // a small alpha map to know which skin triangles the picture touches
+      const S = 256, cv = document.createElement('canvas'); cv.width = S; cv.height = S; const cx = cv.getContext('2d', {willReadFrequently:true}); cx.drawImage(bmp, 0, 0, S, S);
+      const a = cx.getImageData(0, 0, S, S).data, m = new Uint8Array(S*S);
+      for (let i = 0; i < S*S; i++) if (a[i*4+3] > 8) for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++){ const x = (i % S) + dx, y = Math.floor(i/S) + dy; if (x >= 0 && y >= 0 && x < S && y < S) m[y*S + x] = 1; }
+      return {bmp, mask:m, S};
+    })().catch(e => { wdTexImg.delete(srcId); throw e; }));
+    return wdTexImg.get(srcId);
+  }
+  // the picture goes on a copy of each body-skin mesh (same UVs, bones and weights), lifted by a hair
+  async function wdTexOverlay(c, it){
+    const {bmp, mask, S} = await wdTexImage(it.src);
+    const out = [];
+    c.vrm.scene.traverse(sk => {
+      if (!sk.isSkinnedMesh || !sk.visible || sk.userData.wardrobe || !sk.skeleton || !isBodySkinMat(wdMain(sk))) return;
+      const ga = sk.geometry.attributes, pos = ga.position, nor = ga.normal, uv = ga.uv; if (!pos || !nor || !uv || !ga.skinIndex) return;
+      const tri = mainTriIndices(sk), keep = [];
+      const hit = (u, v) => { const x = Math.min(S-1, Math.max(0, Math.floor((u - Math.floor(u))*S))), y = Math.min(S-1, Math.max(0, Math.floor((v - Math.floor(v))*S))); return mask[y*S + x]; };
+      for (let t = 0; t + 2 < tri.length; t += 3){ const i0 = tri[t], i1 = tri[t+1], i2 = tri[t+2];
+        const u0 = uv.getX(i0), v0 = uv.getY(i0), u1 = uv.getX(i1), v1 = uv.getY(i1), u2 = uv.getX(i2), v2 = uv.getY(i2);
+        if (hit(u0, v0) || hit(u1, v1) || hit(u2, v2) || hit((u0+u1+u2)/3, (v0+v1+v2)/3) || hit((u0+u1)/2, (v0+v1)/2) || hit((u1+u2)/2, (v1+v2)/2) || hit((u2+u0)/2, (v2+v0)/2)) keep.push(i0, i1, i2); }
+      if (!keep.length) return;
+      const geo = new THREE.BufferGeometry(), np = new Float32Array(pos.count*3);
+      for (let i = 0; i < pos.count; i++){ np[i*3] = pos.getX(i) + nor.getX(i)*.0006; np[i*3+1] = pos.getY(i) + nor.getY(i)*.0006; np[i*3+2] = pos.getZ(i) + nor.getZ(i)*.0006; }
+      geo.setAttribute('position', new THREE.BufferAttribute(np, 3)); geo.setAttribute('normal', nor.clone()); geo.setAttribute('uv', uv.clone());
+      geo.setAttribute('skinIndex', ga.skinIndex.clone()); geo.setAttribute('skinWeight', ga.skinWeight.clone());
+      geo.setIndex(pos.count > 65535 ? new THREE.Uint32BufferAttribute(keep, 1) : new THREE.Uint16BufferAttribute(keep, 1));
+      const tex = new THREE.Texture(bmp); tex.flipY = false; tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4; tex.needsUpdate = true;
+      const mat = new THREE.MeshStandardMaterial({map:tex, transparent:true, depthWrite:false, roughness:.5, metalness:0, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2});
+      const om = new THREE.SkinnedMesh(geo, mat);
+      om.name = 'WD_tex'; Object.assign(om.userData, {wardrobe:true, noCull:true, decal:true});
+      om.frustumCulled = false; om.renderOrder = (sk.renderOrder || 0) + 1; om.layers.mask = sk.layers.mask;
+      sk.parent.add(om); om.position.copy(sk.position); om.quaternion.copy(sk.quaternion); om.scale.copy(sk.scale);
+      om.bindMode = sk.bindMode; om.bind(sk.skeleton, sk.bindMatrix);
+      out.push(om);
+    });
+    if (!out.length) throw new Error('肌のメッシュが見つからなかったよ');
+    return out;
+  }
   async function wdApplyNow(c){
     if (!c || !c.vrm) return;
     const vrm = c.vrm;
@@ -4377,6 +4440,7 @@ body.zen .poseMoveBar{display:none !important}
     vrm.scene.traverse(ob => { if (ob.isSkinnedMesh && ob.visible && !ob.userData.wardrobe && isSkinMat(wdMain(ob))) skin.push(ob); });
     let failed = 0;
     for (const it of items){
+      if (it.tex){ try { s.meshes.push(...await wdTexOverlay(c, it)); } catch(e){ console.warn('wardrobe tex', e); failed++; } if (c.vrm !== vrm || c.wd !== s) return; continue; }
       let src; try { src = await wdSource(it.src); } catch(e){ console.warn('wardrobe source', e); failed++; continue; }
       if (c.vrm !== vrm || c.wd !== s) return;
       const g = src.garments.find(x => x.key === it.key); if (!g){ failed++; continue; }
@@ -4479,6 +4543,9 @@ body.zen .poseMoveBar{display:none !important}
   $('tansuFile').onchange = () => {
     const f = $('tansuFile').files[0]; if (!f) return;
     if (/\.zip$/i.test(f.name) || /zip/i.test(f.type)){ wdBusy('zipを開いています…', () => importBundle(f)); return; }
+    if (/\.(png|jpe?g)$/i.test(f.name) || /^image\//.test(f.type)){ $('tansuFile').value = '';
+      wdBusy('下着の画像を読み込んでいます…', async () => { const added = await wdStoreTex(f, f.name); await wdReplaceOld(added);
+        toast(added.length ? '「' + wdLabel(added[0]) + '」をタンスに入れたよ' + (added[0].keyed ? '（黒い背景は透明にしたよ）' : '') : 'もう入ってるみたい'); }); return; }
     if (f.size > 60*1024*1024){ toast('ファイルが大きすぎるみたい…'); return; }
     wdBusy('服を取り出しています…', async () => {
       const name = f.name.replace(/\.(vrm|glb)$/i, '').slice(0, 14) || 'VRM';
@@ -9160,7 +9227,7 @@ body.zen .poseMoveBar{display:none !important}
   // ポーズパネルの「コード」タブからもVRMAを追加・再生できるようにする。
   // ---------- zip import for motions: pull every .vrma / .glb out of a .zip (no library; uses the browser's deflate) ----------
   const isMotionEntry = n => /\.(vrma|glb)$/i.test(n) && !n.includes('__MACOSX/') && !n.split('/').pop().startsWith('.');
-  const isWearEntry = n => /\.(vrm|glb|fbx)$/i.test(n) && !n.includes('__MACOSX/') && !n.split('/').pop().startsWith('.');
+  const isWearEntry = n => /\.(vrm|glb|fbx|png|jpe?g)$/i.test(n) && !n.includes('__MACOSX/') && !n.split('/').pop().startsWith('.');
   function zipName(raw, utf8){
     if (!utf8){ try { return new TextDecoder('utf-8', {fatal:true}).decode(raw); } catch(_){ try { return new TextDecoder('shift_jis').decode(raw); } catch(__){} } }
     return new TextDecoder('utf-8').decode(raw);
@@ -9221,7 +9288,8 @@ body.zen .poseMoveBar{display:none !important}
         sEl.textContent = 'zipを読み込んでいます…（' + (k + 1) + '/' + files.length + '）';
         await new Promise(r => setTimeout(r, 0));
         try {
-          if (/\.vrm$/i.test(f.name)) { const added = await wdStore(await f.arrayBuffer(), f.name.replace(/\.vrm$/i, '').slice(0, 14)); clothes += added.length; added.forEach(x => cats.add(wdCat(x.cat).name)); await wdReplaceOld(added); }
+          if (/\.(png|jpe?g)$/i.test(f.name)) { const added = await wdStoreTex(f, f.name); clothes += added.length; added.forEach(x => cats.add(wdCat(x.cat).name)); await wdReplaceOld(added); }
+          else if (/\.vrm$/i.test(f.name)) { const added = await wdStore(await f.arrayBuffer(), f.name.replace(/\.vrm$/i, '').slice(0, 14)); clothes += added.length; added.forEach(x => cats.add(wdCat(x.cat).name)); await wdReplaceOld(added); }
           else if (/\.glb$/i.test(f.name) && /着る|wear/i.test(f.zipPath || '')) {
             try { const added = await wdStore(await f.arrayBuffer(), f.name.replace(/\.glb$/i, '').slice(0, 14)); clothes += added.length; added.forEach(x => cats.add(wdCat(x.cat).name)); }
             catch(e){ if (e && e.message === 'notvrm'){ await addPropFile(f, true, zname); props++; } else throw e; } }
