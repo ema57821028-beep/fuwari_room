@@ -3918,6 +3918,162 @@ body.zen .poseMoveBar{display:none !important}
       else v = around(r.P[i*3], r.P[i*3+1], r.P[i*3+2], .025, sm);
       if (!v) continue; r.P[i*3] += v[0]; r.P[i*3+1] += v[1]; r.P[i*3+2] += v[2]; } });
   }
+  // ---- underwear as paint on the skin ----
+  const wdLin2s = x => x <= .0031308 ? x*12.92 : 1.055*Math.pow(x, 1/2.4) - .055;
+  function wdSampler(mat){
+    const col = mat.color ? [wdLin2s(mat.color.r)*255, wdLin2s(mat.color.g)*255, wdLin2s(mat.color.b)*255] : [255, 255, 255];
+    const useA = !!(mat.transparent || mat.alphaTest > 0), op = mat.opacity ?? 1;
+    let data = null, W = 0, H = 0; const im = mat.map && mat.map.image;
+    if (im && im.width){ try { W = im.width; H = im.height; const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const cx = cv.getContext('2d', {willReadFrequently:true}); cx.drawImage(im, 0, 0); data = cx.getImageData(0, 0, W, H).data; } catch(e){ data = null; } }
+    return (u, v, out) => { let r = col[0], g = col[1], b = col[2], a = op;
+      if (data){ const fx = (u - Math.floor(u))*W - .5, fy = (v - Math.floor(v))*H - .5, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+        const X0 = (x0 % W + W) % W, X1 = (X0 + 1) % W, Y0 = (y0 % H + H) % H, Y1 = (Y0 + 1) % H;
+        const k00 = (Y0*W + X0)*4, k10 = (Y0*W + X1)*4, k01 = (Y1*W + X0)*4, k11 = (Y1*W + X1)*4, w00 = (1-tx)*(1-ty), w10 = tx*(1-ty), w01 = (1-tx)*ty, w11 = tx*ty;
+        r *= (data[k00]*w00 + data[k10]*w10 + data[k01]*w01 + data[k11]*w11)/255; g *= (data[k00+1]*w00 + data[k10+1]*w10 + data[k01+1]*w01 + data[k11+1]*w11)/255;
+        b *= (data[k00+2]*w00 + data[k10+2]*w10 + data[k01+2]*w01 + data[k11+2]*w11)/255; if (useA) a *= (data[k00+3]*w00 + data[k10+3]*w10 + data[k01+3]*w01 + data[k11+3]*w11)/255; }
+      out[0] = r; out[1] = g; out[2] = b; out[3] = useA ? a : 1; return out; };
+  }
+  // fabric, lace and piping are painted into a copy of the skin (in the skin's own UV layout); frills, bows and charms stay 3D
+  const wdDecalCache = new Map();
+  function wdDecal(skin, meshes, ck){
+    const coll = wdCollider(skin), flat = [], keep = [], v = new THREE.Vector3();
+    meshes.forEach(m => {
+      const fa = m.geometry.attributes._fit, pos = m.geometry.attributes.position;
+      if (fa && fa.getX(0) >= 0){ const f0 = fa.getX(0); ((f0 > .0042 && f0 < .006) ? keep : flat).push(m); return; }   // thin strings and straps stay 3D
+      // see-through layers lying on the fabric (lace) are painted too; piping, frills, bows and charms stay 3D
+      const mm = Array.isArray(m.material) ? m.material[0] : m.material;
+      if (!(mm && mm.transparent && mm.map)){ keep.push(m); return; }
+      const ds = [], step = Math.max(1, Math.floor(pos.count/200));
+      for (let i = 0; i < pos.count; i += step){ v.fromBufferAttribute(pos, i).applyMatrix4(m.bindMatrix); const q = coll.nearest(v.x, v.y, v.z);
+        ds.push(q ? Math.abs((v.x-q[0])*q[3] + (v.y-q[1])*q[4] + (v.z-q[2])*q[5]) : 1); }
+      ds.sort((a, b) => a - b);
+      (ds[Math.floor(ds.length*.8)] < .02 ? flat : keep).push(m);
+    });
+    if (!flat.length || !skin.length) return null;
+    // the cloth's triangles (bind frame), bucketed in a grid
+    const cell = .02, key = (x, y, z) => x + ',' + y + ',' + z, grid = new Map(), TR = [];
+    flat.forEach((m, order) => {
+      const g = m.geometry, pos = g.attributes.position, uv = g.attributes.uv, idx = g.index, n = idx ? idx.count : pos.count;
+      const smp = wdSampler(Array.isArray(m.material) ? m.material[0] : m.material), P = new Float32Array(pos.count*3);
+      for (let i = 0; i < pos.count; i++){ v.fromBufferAttribute(pos, i).applyMatrix4(m.bindMatrix); P[i*3] = v.x; P[i*3+1] = v.y; P[i*3+2] = v.z; }
+      for (let t = 0; t + 2 < n; t += 3){
+        const i0 = idx ? idx.getX(t) : t, i1 = idx ? idx.getX(t+1) : t+1, i2 = idx ? idx.getX(t+2) : t+2;
+        const ax = P[i0*3], ay = P[i0*3+1], az = P[i0*3+2], e1x = P[i1*3]-ax, e1y = P[i1*3+1]-ay, e1z = P[i1*3+2]-az, e2x = P[i2*3]-ax, e2y = P[i2*3+1]-ay, e2z = P[i2*3+2]-az;
+        let nx = e1y*e2z - e1z*e2y, ny = e1z*e2x - e1x*e2z, nz = e1x*e2y - e1y*e2x; const ln = Math.hypot(nx, ny, nz); if (ln < 1e-12) continue; nx /= ln; ny /= ln; nz /= ln;
+        const d00 = e1x*e1x + e1y*e1y + e1z*e1z, d01 = e1x*e2x + e1y*e2y + e1z*e2z, d11 = e2x*e2x + e2y*e2y + e2z*e2z, den = d00*d11 - d01*d01; if (Math.abs(den) < 1e-16) continue;
+        const r = {ax, ay, az, e1x, e1y, e1z, e2x, e2y, e2z, nx, ny, nz, d00, d01, d11, den, o:order, smp,
+          u0:uv ? uv.getX(i0) : 0, v0:uv ? uv.getY(i0) : 0, u1:uv ? uv.getX(i1) : 0, v1:uv ? uv.getY(i1) : 0, u2:uv ? uv.getX(i2) : 0, v2:uv ? uv.getY(i2) : 0};
+        const t0 = TR.length; TR.push(r);
+        const xs = [ax, ax+e1x, ax+e2x], ys = [ay, ay+e1y, ay+e2y], zs = [az, az+e1z, az+e2z];
+        const x0 = Math.floor(Math.min(...xs)/cell), x1 = Math.floor(Math.max(...xs)/cell), y0 = Math.floor(Math.min(...ys)/cell), y1 = Math.floor(Math.max(...ys)/cell), z0 = Math.floor(Math.min(...zs)/cell), z1 = Math.floor(Math.max(...zs)/cell);
+        if ((x1-x0+1)*(y1-y0+1)*(z1-z0+1) > 64) continue;
+        for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++){ const k = key(x, y, z); let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(t0); } }
+    });
+    const nearCloth = (x, y, z) => { const cx = Math.floor(x/cell), cy = Math.floor(y/cell), cz = Math.floor(z/cell);
+      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (let c = -2; c <= 2; c++) if (grid.has(key(cx+a, cy+b, cz+c))) return true; return false; };
+    // colour of the cloth right over a skin point (layers composited in order)
+    const mark = new Uint32Array(TR.length); let stamp = 0;
+    const nl = flat.length, bE = new Float32Array(nl), bestD = new Float32Array(nl), bestR = new Array(nl), bU = new Float32Array(nl), bV = new Float32Array(nl), col = [0, 0, 0, 0], out = [0, 0, 0, 0];
+    const smps = flat.map(m => null);
+    const probe = (x, y, z, sx, sy, sz) => {
+      bestD.fill(1e9); bestR.fill(null);
+      const gx = Math.floor(x/cell), gy = Math.floor(y/cell), gz = Math.floor(z/cell); stamp++;
+      for (let ca = -1; ca <= 1; ca++) for (let cb = -1; cb <= 1; cb++) for (let cz2 = -1; cz2 <= 1; cz2++){ const l = grid.get(key(gx+ca, gy+cb, gz+cz2)); if (!l) continue;
+      for (const ti of l){ if (mark[ti] === stamp) continue; mark[ti] = stamp; const r = TR[ti];
+        if (Math.abs(r.nx*sx + r.ny*sy + r.nz*sz) < .4) continue;
+        const px = x - r.ax, py = y - r.ay, pz = z - r.az, d = px*r.nx + py*r.ny + pz*r.nz, ad = Math.abs(d); if (ad > .05 || ad >= bestD[r.o]) continue;
+        const qx = px - d*r.nx, qy = py - d*r.ny, qz = pz - d*r.nz, d20 = qx*r.e1x + qy*r.e1y + qz*r.e1z, d21 = qx*r.e2x + qy*r.e2y + qz*r.e2z;
+        let b1 = (r.d11*d20 - r.d01*d21)/r.den, b2 = (r.d00*d21 - r.d01*d20)/r.den, b0 = 1 - b1 - b2;
+        // a little outside the triangle still counts (closes the gaps between faces on curved cloth), with a penalty
+        const mb = Math.min(b0, b1, b2); if (mb < -.3) continue;
+        const sc = ad + (mb < 0 ? -mb*.03 : 0); if (sc >= bestD[r.o]) continue;
+        if (mb < 0){ b0 = Math.max(0, b0); b1 = Math.max(0, b1); b2 = Math.max(0, b2); const bs = b0 + b1 + b2; b0 /= bs; b1 /= bs; b2 /= bs; }
+        bestD[r.o] = sc; bestR[r.o] = r; bE[r.o] = mb; bU[r.o] = b0*r.u0 + b1*r.u1 + b2*r.u2; bV[r.o] = b0*r.v0 + b1*r.v1 + b2*r.v2; } }
+      // only a clearly-outside best match means "no cloth here" (the cloth's edge)
+      for (let o = 0; o < nl; o++) if (bestR[o] && bE[o] < -.12) bestR[o] = null; };
+    TR.forEach(r => { smps[r.o] = r.smp; });
+    const over = (o, u, v) => { smps[o](u, v, col); const a = col[3]; if (a <= 0) return;
+      const oa = a + out[3]*(1 - a); out[0] = (col[0]*a + out[0]*out[3]*(1 - a))/oa; out[1] = (col[1]*a + out[1]*out[3]*(1 - a))/oa; out[2] = (col[2]*a + out[2]*out[3]*(1 - a))/oa; out[3] = oa; };
+    const result = [], T0 = performance.now();
+    for (const sk of skin){
+      const ga = sk.geometry.attributes, pos = ga.position, nor = ga.normal, uv = ga.uv; if (!pos || !nor || !uv || !sk.skeleton) continue;
+      const cKey = sk.uuid + '|' + ck; let cv, keepT;
+      const hit = ck && wdDecalCache.get(cKey);
+      if (hit){ cv = hit.cv; keepT = hit.keepT; } else {
+      const S = 2048, W = S, H = S;
+      const buf = new Uint8ClampedArray(W*H*4), seen = new Uint8Array(W*H);
+      const BP = new Float32Array(pos.count*3), BN = new Float32Array(pos.count*3), NM = new THREE.Matrix3().getNormalMatrix(sk.bindMatrix), nv = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++){ v.fromBufferAttribute(pos, i).applyMatrix4(sk.bindMatrix); BP[i*3] = v.x; BP[i*3+1] = v.y; BP[i*3+2] = v.z;
+        nv.fromBufferAttribute(nor, i).applyMatrix3(NM).normalize(); BN[i*3] = nv.x; BN[i*3+1] = nv.y; BN[i*3+2] = nv.z; }
+      const tri = mainTriIndices(sk), nvx = pos.count, jump = new Uint8Array(nl); keepT = [];
+      // cloth hit per skin vertex and layer (garment uv), computed once
+      const VH = new Uint8Array(nl*nvx), VU = new Float32Array(nl*nvx), VV = new Float32Array(nl*nvx), done = new Uint8Array(nvx);
+      const vprobe = i => { if (done[i]) return; done[i] = 1; probe(BP[i*3], BP[i*3+1], BP[i*3+2], BN[i*3], BN[i*3+1], BN[i*3+2]);
+        for (let o = 0; o < nl; o++) if (bestR[o]){ VH[o*nvx + i] = 1; VU[o*nvx + i] = bU[o]; VV[o*nvx + i] = bV[o]; } };
+      for (let t = 0; t + 2 < tri.length; t += 3){
+        const i0 = tri[t], i1 = tri[t+1], i2 = tri[t+2];
+        if (!nearCloth((BP[i0*3]+BP[i1*3]+BP[i2*3])/3, (BP[i0*3+1]+BP[i1*3+1]+BP[i2*3+1])/3, (BP[i0*3+2]+BP[i1*3+2]+BP[i2*3+2])/3)) continue;
+        vprobe(i0); vprobe(i1); vprobe(i2);
+        let full = 0, part = 0;
+        for (let o = 0; o < nl; o++){ const h = VH[o*nvx+i0] + VH[o*nvx+i1] + VH[o*nvx+i2]; if (h === 3) full++; else if (h) part++; }
+        if (!full && !part) continue;
+        const U0 = uv.getX(i0)*W, V0 = uv.getY(i0)*H, U1 = uv.getX(i1)*W, V1 = uv.getY(i1)*H, U2 = uv.getX(i2)*W, V2 = uv.getY(i2)*H;
+        const area = (U1-U0)*(V2-V0) - (U2-U0)*(V1-V0); if (Math.abs(area) < 1e-9) continue;
+        const xa = Math.max(0, Math.floor(Math.min(U0, U1, U2))), xb = Math.min(W-1, Math.ceil(Math.max(U0, U1, U2))), ya = Math.max(0, Math.floor(Math.min(V0, V1, V2))), yb = Math.min(H-1, Math.ceil(Math.max(V0, V1, V2)));
+        if ((xb-xa+1)*(yb-ya+1) > 250000) continue;
+        let any = false;
+        // where the cloth's own pattern coordinates jump inside one skin triangle, look pixel by pixel instead of interpolating
+        for (let o = 0; o < nl; o++){ const a0 = o*nvx; jump[o] = 0;
+          if (VH[a0+i0] && VH[a0+i1] && VH[a0+i2]){ const us = [VU[a0+i0], VU[a0+i1], VU[a0+i2]], vs = [VV[a0+i0], VV[a0+i1], VV[a0+i2]];
+            if (Math.max(...us) - Math.min(...us) > .35 || Math.max(...vs) - Math.min(...vs) > .35) jump[o] = 1; } }
+        for (let py = ya; py <= yb; py++) for (let px = xa; px <= xb; px++){
+          const X = px + .5, Y = py + .5;
+          const w0 = ((U1-X)*(V2-Y) - (U2-X)*(V1-Y))/area, w1 = ((U2-X)*(V0-Y) - (U0-X)*(V2-Y))/area, w2 = 1 - w0 - w1;
+          if (w0 < -.01 || w1 < -.01 || w2 < -.01) continue;
+          const k = py*W + px; seen[k] = 1;
+          out[0] = out[1] = out[2] = out[3] = 0; let probed = false;
+          for (let o = 0; o < nl; o++){ const a0 = o*nvx, h = VH[a0+i0] + VH[a0+i1] + VH[a0+i2] - (jump[o] ? 1 : 0);
+            if (h === 3) over(o, w0*VU[a0+i0] + w1*VU[a0+i1] + w2*VU[a0+i2], w0*VV[a0+i0] + w1*VV[a0+i1] + w2*VV[a0+i2]);
+            else if (h){ if (!probed){ probed = true;
+                let sx = w0*BN[i0*3] + w1*BN[i1*3] + w2*BN[i2*3], sy = w0*BN[i0*3+1] + w1*BN[i1*3+1] + w2*BN[i2*3+1], sz = w0*BN[i0*3+2] + w1*BN[i1*3+2] + w2*BN[i2*3+2];
+                const sl = Math.hypot(sx, sy, sz) || 1;
+                probe(w0*BP[i0*3] + w1*BP[i1*3] + w2*BP[i2*3], w0*BP[i0*3+1] + w1*BP[i1*3+1] + w2*BP[i2*3+1], w0*BP[i0*3+2] + w1*BP[i1*3+2] + w2*BP[i2*3+2], sx/sl, sy/sl, sz/sl); }
+              if (bestR[o]) over(o, bU[o], bV[o]); } }
+          if (out[3] <= 0) continue;
+          buf[k*4] = out[0]; buf[k*4+1] = out[1]; buf[k*4+2] = out[2]; buf[k*4+3] = out[3]*255; any = true;
+        }
+        if (any) keepT.push(i0, i1, i2);
+      }
+      if (!keepT.length) continue;
+      // grow the paint a couple of pixels past the UV island edges so filtering never shows a seam
+      for (let it = 0; it < 2; it++){ const src = buf.slice();
+        for (let py = 1; py < H-1; py++) for (let px = 1; px < W-1; px++){ const k = py*W + px; if (seen[k] || src[k*4+3]) continue;
+          for (const o of [-1, 1, -W, W]){ const j = k + o; if (src[j*4+3]){ buf[k*4] = src[j*4]; buf[k*4+1] = src[j*4+1]; buf[k*4+2] = src[j*4+2]; buf[k*4+3] = src[j*4+3]; break; } } } }
+      cv = document.createElement('canvas'); cv.width = W; cv.height = H; cv.getContext('2d').putImageData(new ImageData(buf, W, H), 0, 0);
+      if (ck){ if (wdDecalCache.size > 12) wdDecalCache.delete(wdDecalCache.keys().next().value); wdDecalCache.set(cKey, {cv, keepT}); }
+      }
+      if (!keepT.length) continue;
+      const tex = new THREE.CanvasTexture(cv); tex.flipY = false; tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4; tex.needsUpdate = true;
+      // a copy of the skin lifted by a hair, same bones and weights
+      const geo = new THREE.BufferGeometry(), np = new Float32Array(pos.count*3);
+      for (let i = 0; i < pos.count; i++){ np[i*3] = pos.getX(i) + nor.getX(i)*.0006; np[i*3+1] = pos.getY(i) + nor.getY(i)*.0006; np[i*3+2] = pos.getZ(i) + nor.getZ(i)*.0006; }
+      geo.setAttribute('position', new THREE.BufferAttribute(np, 3)); geo.setAttribute('normal', nor.clone()); geo.setAttribute('uv', uv.clone());
+      geo.setAttribute('skinIndex', ga.skinIndex.clone()); geo.setAttribute('skinWeight', ga.skinWeight.clone());
+      geo.setIndex(pos.count > 65535 ? new THREE.Uint32BufferAttribute(keepT, 1) : new THREE.Uint16BufferAttribute(keepT, 1));
+      const mat = new THREE.MeshStandardMaterial({map:tex, transparent:true, depthWrite:false, roughness:.5, metalness:0, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2});
+      const om = new THREE.SkinnedMesh(geo, mat);
+      om.name = 'WD_decal'; Object.assign(om.userData, {wardrobe:true, noCull:true, decal:true});
+      om.frustumCulled = false; om.renderOrder = (sk.renderOrder || 0) + 1; om.layers.mask = sk.layers.mask;
+      sk.parent.add(om); om.position.copy(sk.position); om.quaternion.copy(sk.quaternion); om.scale.copy(sk.scale);
+      om.bindMode = sk.bindMode; om.bind(sk.skeleton, sk.bindMatrix);
+      result.push(om);
+    }
+    if (!result.length) return null;
+    flat.forEach(m => { if (m.parent) m.parent.remove(m); m.geometry.dispose(); });
+    keep.forEach(m => { m.userData.noCull = true; });
+    return result.concat(keep);
+  }
   // push the pieces of one garment out of the skin together: the same point on a seam moves the same way in every piece
   function wdPushAll(recs, coll, scale){
     const MARGIN = .004*Math.max(.6, scale), ids = new Map(), first = [];
@@ -4128,7 +4284,7 @@ body.zen .poseMoveBar{display:none !important}
   }
   // ---- the wearer's skin that is covered by borrowed clothes is hidden, so it can't show through ----
   function wdCull(c, s){
-    const garments = s.meshes; if (!garments.length) return;
+    const garments = s.meshes.filter(m => !m.userData.noCull); if (!garments.length) return;
     const cell = .04, grid = new Map(), key = (x, y, z) => x + ',' + y + ',' + z;
     const T = [];   // triangles: 9 coords + averaged normal
     const a = new THREE.Vector3(), b = new THREE.Vector3(), cc = new THREE.Vector3(), na = new THREE.Vector3(), nb = new THREE.Vector3(), nc = new THREE.Vector3();
@@ -4191,7 +4347,7 @@ body.zen .poseMoveBar{display:none !important}
     const s = c.wd; if (!s) return;
     const sbm = c.vrm.springBoneManager;
     s.joints.forEach(j => { try { sbm && sbm.deleteJoint(j); } catch(e){} });
-    s.meshes.forEach(m => { if (m.parent) m.parent.remove(m); m.geometry.dispose(); });
+    s.meshes.forEach(m => { if (m.parent) m.parent.remove(m); m.geometry.dispose(); if (m.userData.decal){ if (m.material.map) m.material.map.dispose(); m.material.dispose(); } });
     s.bones.forEach(b => { if (b.parent) b.parent.remove(b); });
     s.hidden.forEach((vis, m) => { m.visible = vis; });
     (s.culled || []).forEach(r => { r.g.setIndex(r.index); r.g.clearGroups(); r.groups.forEach(gr => r.g.addGroup(gr.start, gr.count, gr.materialIndex)); });
@@ -4228,6 +4384,8 @@ body.zen .poseMoveBar{display:none !important}
       const under = own.filter(o => o.rank <= rank && !o.meshes.some(m => s.hidden.has(m))).flatMap(o => o.meshes).filter(m => m.visible);
       try {
         const r = wdBuild(c, rig, src, g, wdCollider(skin.concat(under, s.meshes), skin));
+        if (it.cat === 'lingerie' && r.meshes.some(m => m.geometry.attributes._fit)){
+          try { const d = wdDecal(skin, r.meshes, it.id); if (d) r.meshes = d; } catch(e){ console.warn('decal', e); } }
         s.meshes.push(...r.meshes); s.bones.push(...r.bones); s.joints.push(...r.joints); s.srcs.add(it.src);
       } catch(e){ console.warn('wardrobe fit', e); failed++; }
       await new Promise(r => setTimeout(r, 0));
