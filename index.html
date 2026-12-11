@@ -537,7 +537,7 @@ body.zen .poseMoveBar{display:none !important}
       <option value="rare">ときどき（12〜20秒ごと）</option></select></div>
     <div class="row"><button id="pvEdit" type="button">モーションのセリフを編集する</button></div>
     <h3 class="vwho" id="lineHead">セリフ</h3>
-    <p class="vnote" style="display:block">「＋」でその場面に言うセリフを追加（この子だけ／みんな）、「🚫」でそのセリフを使わないようにできます。「✎」で言い方を変えて「確定」で決まります（追加したセリフは、相手の変更もできます）。「削除」で追加したセリフを消せます。「▶」でいまの声で聞けます。「🎵」は音声ファイル（CoeFontなど）を割り当てるとき用です。特別室のモーションのセリフは「特別室のモーション」の中にあります。</p>
+    <p class="vnote" style="display:block">「＋」でその場面に言うセリフを追加（この子だけ／みんな）、「🚫」でそのセリフを使わないようにできます。「✎」で言い方を変えて「確定」で決まります（追加したセリフは、相手の変更もできます）。「削除」で追加したセリフを消せます。「▶」でいまの声で聞けます。「🎵」は音声ファイル（CoeFontなど）を割り当てるとき用です。特別室のモーションのセリフは「特別室のモーション」の中にあります。小道具ごとのセリフも追加でき、その小道具に自分のセリフがあるモーションでは、共通のセリフの代わりにそちらを話します。</p>
     <div class="row"><button id="clipBulk" type="button">まとめて読み込む</button><span class="vnote" id="clipCount" style="display:block;align-self:center"></span></div>
     <input type="file" id="clipFile" accept="audio/*,.mp3,.wav,.m4a,.ogg" hidden>
     <input type="file" id="clipFiles" accept="audio/*,.mp3,.wav,.m4a,.ogg" multiple hidden>
@@ -6694,6 +6694,7 @@ body.zen .poseMoveBar{display:none !important}
   const POOL_OF = new Map(); Object.entries(LINE_POOLS).forEach(([k, [, L]]) => L.forEach(t => { if (!POOL_OF.has(t)) POOL_OF.set(t, k); }));
   const sitOf = t => POOL_OF.has(t) ? 'pool:' + POOL_OF.get(t) : 'line:' + t;
   const sitLabel = t => POOL_OF.has(t) ? '「' + LINE_POOLS[POOL_OF.get(t)][0] + '」' : '「' + t + '」の場面';
+  const propSit = (id, kind) => 'pool:prop_' + id + '_' + kind;   // per-prop motion lines (only added lines; empty = use the shared ones)
   const addedAll = () => store.get('addLines:*', {}), addedMine = c => store.get('addLines:' + c.key, {});
   const hiddenOf = c => new Set(store.get('hideLines:' + c.key, []));
   function addedFor(c, sit){ return (addedAll()[sit] || []).map(t => ({t, all:true})).concat((addedMine(c)[sit] || []).map(t => ({t, all:false}))); }
@@ -6771,15 +6772,15 @@ body.zen .poseMoveBar{display:none !important}
       show(); return r;
     };
     // inline form: add a line to the situation of t
-    const addForm = (r, t) => {
+    const addForm = (r, t, sit0, lab0) => {
       const f = document.createElement('div'); f.className = 'clipRow edit'; f.style.flexWrap = 'wrap';
-      const lab = document.createElement('div'); lab.style.cssText = 'width:100%;font-size:12px;color:var(--soft)'; lab.textContent = sitLabel(t) + 'で言うセリフを追加'; f.appendChild(lab);
+      const lab = document.createElement('div'); lab.style.cssText = 'width:100%;font-size:12px;color:var(--soft)'; lab.textContent = (lab0 || sitLabel(t)) + 'で言うセリフを追加'; f.appendChild(lab);
       const inp = document.createElement('input'); inp.placeholder = '新しいセリフ'; inp.setAttribute('aria-label', '新しいセリフ'); inp.style.flex = '1'; inp.maxLength = 80; f.appendChild(inp);
       const who = document.createElement('select'); who.setAttribute('aria-label', '追加する相手');
       [['me', 'この子だけ'], ['all', 'みんな']].forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; who.appendChild(o); }); f.appendChild(who);
       const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'primary'; ok.textContent = '追加';
       const no = document.createElement('button'); no.type = 'button'; no.textContent = 'やめる';
-      const go = () => { const v = inp.value.trim(); if (!v) return; addLine(c, sitOf(t), v, who.value === 'all'); toast('セリフを追加したよ'); drawListRef && drawListRef(); };
+      const go = () => { const v = inp.value.trim(); if (!v) return; addLine(c, sit0 || sitOf(t), v, who.value === 'all'); toast('セリフを追加したよ'); drawListRef && drawListRef(); };
       ok.onclick = go; no.onclick = () => f.remove(); inp.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) go(); };
       f.append(ok, no); r.after(f); setTimeout(() => inp.focus(), 30);
     };
@@ -6833,11 +6834,33 @@ body.zen .poseMoveBar{display:none !important}
           if (lastOfSit) addedFor(c, sit).filter(x => !qq || x.t.includes(qq) || hit(t)).forEach(x => listBox.appendChild(addedRow(sit, x)));
         });
       };
+      // each prop: its own lines per motion; a motion with none of its own uses the shared lines above
+      const propSecs = () => {
+        let props = []; try { props = SPECIAL_PROPS; } catch(e){}
+        props.forEach(pr => {
+          const kinds = PROP_VOICE.map(([pk, pl]) => {
+            const kl = pk === 'special' ? pl + '（' + ((typeof SPECIAL_LABEL !== 'undefined' && SPECIAL_LABEL[pr.id]) || '特別') + '）' : pl;
+            const sit = propSit(pr.id, pk), add = addedFor(c, sit).filter(x => !qq || x.t.includes(qq) || pr.label.includes(qq));
+            return {pk, kl, sit, add};
+          }).filter(x => !qq || x.add.length || pr.label.includes(qq));
+          if (!kinds.length) return;
+          const h = document.createElement('div'); h.className = 'clipSec'; h.textContent = '特別室のモーション：' + pr.label + 'だけのセリフ'; listBox.appendChild(h);
+          kinds.forEach(({kl, sit, add}) => {
+            const r = document.createElement('div'); r.className = 'clipRow';
+            const tx = document.createElement('span'); tx.className = 't'; tx.textContent = '「' + kl + '」のとき';
+            const o = document.createElement('span'); o.className = 'o'; o.textContent = add.length ? 'この小道具だけのセリフ ' + add.length + '個' : '共通のセリフを使用中'; tx.appendChild(o); r.appendChild(tx);
+            const b = document.createElement('button'); b.type = 'button'; b.textContent = '＋'; b.setAttribute('aria-label', pr.label + 'の「' + kl + '」にセリフを追加');
+            b.onclick = () => addForm(r, null, sit, '「' + pr.label + '・' + kl + '」のとき'); r.appendChild(b);
+            listBox.appendChild(r);
+            add.forEach(x => listBox.appendChild(addedRow(sit, x)));
+          });
+        });
+      };
       const known = new Set(LINE_GENRES.flatMap(g => g[2])), rest = VOICE_LINES.filter(t => !known.has(t));
       const genres = qq ? LINE_GENRES.map(g => g[0]) : clipFilter === 'all' ? LINE_GENRES.map(g => g[0]) : clipFilter === 'here' ? (here.length ? here : LINE_GENRES.map(g => g[0])) : [clipFilter];
       if (!qq && (clipFilter === 'here' || clipFilter === 'all')) sec('最近話したセリフ', heard.slice(0, 12));
       genres.forEach(k => { const g = LINE_GENRES.find(x => x[0] === k); if (!g) return;
-        if (k === 'propmo'){ PROP_VOICE.forEach(([pk, pl, L]) => sec('特別室のモーション：' + (pk === 'special' ? pl + '（' + Object.values(SPECIAL_LABEL).filter((v, i, a) => a.indexOf(v) === i).join('・') + '）' : pl), L)); return; }
+        if (k === 'propmo'){ PROP_VOICE.forEach(([pk, pl, L]) => sec('特別室のモーション（全部の小道具共通）：' + (pk === 'special' ? pl + '（' + Object.values(SPECIAL_LABEL).filter((v, i, a) => a.indexOf(v) === i).join('・') + '）' : pl), L)); propSecs(); return; }
         sec(g[1], g[2].concat(k === 'misc' ? rest : [])); });
       if (!listBox.children.length){ const e = document.createElement('p'); e.className = 'vnote'; e.style.display = 'block'; e.textContent = 'みつからなかったよ'; listBox.appendChild(e); }
     };
@@ -8785,8 +8808,9 @@ body.zen .poseMoveBar{display:none !important}
     if (u.voiceKind !== kind){ u.voiceKind = kind; u.voiceNext = t + 0.5 + Math.random() * 1.2; return; }   // a new motion: speak soon
     if (t < (u.voiceNext || 0)) return;
     if (c.talking){ u.voiceNext = t + 1; return; }
-    const e = PROP_VOICE.find(x => x[0] === kind);
-    if (e) say(pickRand(e[2]), 2400, c);
+    const own = addedFor(c, propSit(u.id, kind)).map(x => x.t);   // lines set for this prop only
+    if (own.length) say(pickRand(own), 2400, c);
+    else { const e = PROP_VOICE.find(x => x[0] === kind); if (e) say(pickRand(e[2]), 2400, c); }
     u.voiceNext = t + gap[0] + Math.random() * (gap[1] - gap[0]);
   }
   // No permanent prop menu: props are placed in the room and become usable by proximity.
