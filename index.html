@@ -150,15 +150,18 @@ body.posing .bar,body.posing .more{display:none}
 .rail{position:fixed;z-index:22;right:calc(var(--safeR) + 10px);top:calc(var(--safeT) + 50px);display:flex;flex-direction:column;gap:8px}
 .rail button,.zenExit{width:42px;height:42px;padding:0;display:grid;place-items:center;background:var(--glass);border:1px solid var(--edge);box-shadow:0 3px 12px #0000001f}
 .rail button[aria-pressed="true"]{background:var(--chip-ink);color:var(--card)}
-.povNear{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 104px);transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:#2b2233d9;color:#fff;font-size:12px;box-shadow:0 3px 12px #0000003a;white-space:nowrap}
-.povNear input{width:min(46vw,200px);accent-color:#ff8fb1}
+.povNear{position:fixed;left:10px;top:calc(env(safe-area-inset-top,0px) + 106px);max-width:calc(100vw - 80px);box-sizing:border-box;z-index:30;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:#2b2233d9;color:#fff;font-size:12px;box-shadow:0 3px 12px #0000003a;white-space:nowrap}
+.povNear input{width:min(40vw,190px);min-width:90px;accent-color:#ff8fb1}
 .povNear b{font-weight:700;min-width:3.6em;text-align:right}
-.povHud{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 62px);transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:6px;padding:5px 6px 5px 12px;border-radius:999px;background:#2b2233d9;color:#fff;font-size:12px;box-shadow:0 3px 12px #0000003a;white-space:nowrap}
+.povHud{position:fixed;left:10px;top:calc(env(safe-area-inset-top,0px) + 62px);max-width:calc(100vw - 80px);box-sizing:border-box;overflow-x:auto;scrollbar-width:none;z-index:30;display:flex;align-items:center;gap:6px;padding:5px 6px 5px 12px;border-radius:999px;background:#2b2233d9;color:#fff;font-size:12px;box-shadow:0 3px 12px #0000003a;white-space:nowrap}
 .povHud[hidden]{display:none}
 .povHud button{min-width:28px;height:28px;padding:0 8px;border-radius:999px;border:0;background:#ffffff26;color:#fff;font-size:13px}
 .povHud .povEnd{background:#ff8fb1;color:#2b2233;font-weight:700}
-.povActs{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 84px);transform:translateX(-50%);z-index:30;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;max-width:94vw}
+.povActs{position:fixed;left:0;right:0;margin:0 auto;width:fit-content;bottom:calc(env(safe-area-inset-bottom,0px) + 84px);z-index:30;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;max-width:94vw}
 .povActs[hidden]{display:none}
+@media (max-width:440px){.povHud > span:first-child{display:none}.povHud{padding-left:8px;gap:4px}}
+body.povOn .propMotion{bottom:calc(env(safe-area-inset-bottom,0px) + 140px)}
+@supports (bottom:var(--dockH)){body.povOn .propMotion{bottom:calc(var(--safeB,0px) + 12px + var(--dockH,56px) + 14px + 66px)}}
 .povActs button{border:0;border-radius:999px;padding:9px 14px;background:#ff9cbc;color:#3a2030;font-weight:700;font-size:14px;box-shadow:0 3px 10px #0000002e}
 .povActs button.sub{background:#fff;color:#3a2030}
 .rail svg,.zenExit svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -2409,7 +2412,7 @@ body.zen .poseMoveBar{display:none !important}
     povSpawn(); pov.body = pov.yaw;
     povLookStart();
     camera.near = 0.03; camera.updateProjectionMatrix();
-    povHud.hidden = false; povEyeLabel();
+    povHud.hidden = false; document.body.classList.add('povOn'); povEyeLabel();
     $('povBtn').setAttribute('aria-pressed', 'true'); $('povBtn').setAttribute('aria-label', '主観モードを終わる'); $('povBtn').title = '主観モードを終わる';
     toast('主観モード：左側で歩いて、右側をドラッグで見回してね');
   }
@@ -2420,7 +2423,7 @@ body.zen .poseMoveBar{display:none !important}
     povRelease();
     pov = null; povActs.hidden = true; povActsKey = ''; povMoveId = null; povMv = {x:0, y:0}; stick.style.display = 'none'; povHand.visible = false; povArm.visible = false;
     camera.near = 0.1; camera.updateProjectionMatrix(); snapCam = true;
-    povHud.hidden = true; actionFn = null; actionBtn.hidden = true;
+    povHud.hidden = true; document.body.classList.remove('povOn'); actionFn = null; actionBtn.hidden = true;
     $('povBtn').setAttribute('aria-pressed', 'false'); $('povBtn').setAttribute('aria-label', '主観モードにする'); $('povBtn').title = '主観モードにする';
   }
   $('povBtn').onclick = () => { if (pov) endPov(); else startPov(); };
@@ -2452,7 +2455,9 @@ body.zen .poseMoveBar{display:none !important}
     head.parent.getWorldQuaternion(_pgQ); c.vrm.scene.getWorldQuaternion(_pgQ2); _pgQ.multiply(_pgQ2.invert());
     const f = new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading)).applyQuaternion(_pgQ);
     const G = povGazeTick(c, dt, Math.atan2(f.x, f.z), Math.asin(THREE.MathUtils.clamp(-f.y, -1, 1))/D); if (!G) return;
-    head.quaternion.multiply(_pgQ2.setFromEuler(new THREE.Euler(-G.down*0.55*D, G.yaw*0.55*D, 0, 'YXZ')));
+    // remember exactly what was added, so it is taken off again next frame and never builds up
+    c._gazeQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-G.down*0.55*D, G.yaw*0.55*D, 0, 'YXZ'));
+    head.quaternion.multiply(c._gazeQ);
   }
   function povCharTick(c, t, dt){
     if (c.place !== place || c.mode === 'away' || c.hiding) return;
@@ -3384,7 +3389,7 @@ body.zen .poseMoveBar{display:none !important}
     const props = (c.props || []).map(r => ({r, parent: r.obj.parent})); props.forEach(({r}) => r.obj.parent && r.obj.parent.remove(r.obj));
     const old = c.vrm; c.group.remove(old.scene); try { THREE_VRM.VRMUtils.deepDispose(old.scene); } catch(e){}
     c.group.add(v.scene); if (v.lookAt) v.lookAt.target = camera;
-    c.vrm = v; c.nodes = nodes; c.tongueMeshes = findTongues(v); c.wd = null; c.wdPatched = false; c._fit = null; c._mirrorMouthAutoFit = null; c.hipsRestY = nodes.hips.position.y;
+    c.vrm = v; c.nodes = nodes; c._gazeQ = null; c.tongueMeshes = findTongues(v); c.wd = null; c.wdPatched = false; c._fit = null; c._mirrorMouthAutoFit = null; c.hipsRestY = nodes.hips.position.y;
     c.origTex = new Map(); c.texCache = new Map(); c.garmentVisibility = new Map(); c.skinTexs = []; c.skinTexByMat = new Map(); c.clothesOff = false; c.solidCache = new Map();
     try { analyzeClosetVRM(c); } catch(e) { console.warn('VRM analysis', e); }
     try { applyBustSway(c); } catch(e){ console.warn('bust sway', e); }
@@ -11196,7 +11201,9 @@ body.zen .poseMoveBar{display:none !important}
   }
 
   function animate(c, t, dt, moving, running){
-    if (c.anim){ c._swayOff = 0; runAnim(c, dt); if (pov && c.anim && !c.hiding) povGazeAnim(c, dt); else if (c.povGaze) c.povGaze = null; if (!c.anim){ animate(c, t, dt, moving, running); return; } applyMotionFace(c, t, dt); applyPropGrip(c); c.vrm.update(dt); applyMirrorMouthMorphBoost(c); applyTongueMeshMorphs(c); return; }
+    if (c.anim){ c._swayOff = 0;
+      if (c._gazeQ){ const hn = c.nodes && c.nodes.head; if (hn) hn.quaternion.multiply(c._gazeQ.invert()); c._gazeQ = null; }
+      runAnim(c, dt); if (pov && c.anim && !c.hiding) povGazeAnim(c, dt); else if (c.povGaze) c.povGaze = null; if (!c.anim){ animate(c, t, dt, moving, running); return; } applyMotionFace(c, t, dt); applyPropGrip(c); c.vrm.update(dt); applyMirrorMouthMorphBoost(c); applyTongueMeshMorphs(c); return; }
     const editing = c.poseActive, onProp = usingProp(c);
     const N = c.nodes, posing = editing || onProp;
     const ps = poseStateFor(c);
