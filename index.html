@@ -151,6 +151,7 @@ body.posing .bar,body.posing .more{display:none}
 .rail button,.zenExit{width:42px;height:42px;padding:0;display:grid;place-items:center;background:var(--glass);border:1px solid var(--edge);box-shadow:0 3px 12px #0000001f}
 .rail button[aria-pressed="true"]{background:var(--chip-ink);color:var(--card)}
 .povNear{position:fixed;left:10px;top:calc(env(safe-area-inset-top,0px) + 106px);max-width:calc(100vw - 80px);box-sizing:border-box;z-index:30;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:#2b2233d9;color:#fff;font-size:12px;box-shadow:0 3px 12px #0000003a;white-space:nowrap}
+.povNear[hidden]{display:none}
 .povNear input{width:min(40vw,190px);min-width:90px;accent-color:#ff8fb1}
 .povNear b{font-weight:700;min-width:3.6em;text-align:right}
 .povHud{position:fixed;left:10px;top:calc(env(safe-area-inset-top,0px) + 62px);max-width:calc(100vw - 80px);box-sizing:border-box;overflow-x:auto;scrollbar-width:none;z-index:30;display:flex;align-items:center;gap:6px;padding:5px 6px 5px 12px;border-radius:999px;background:#2b2233d9;color:#fff;font-size:12px;box-shadow:0 3px 12px #0000003a;white-space:nowrap}
@@ -11235,7 +11236,9 @@ body.zen .poseMoveBar{display:none !important}
     const gaitW = (!posing && T._sway !== undefined) ? Math.min(1, c.speed) : 0, k = k0 + (1 - k0)*gaitW*0.85;   // prop motions are already smooth; follow them exactly so the rings stay put
     if (c.povLap && !posing && c.mode === 'sit'){ const hd = T.head || [0,0,0], sp = T.spine || [0,0,0], chs = T.chest || [0,0,0];
       T.head = [hd[0] + 30, hd[1] + c.povLap.yaw, hd[2] + c.povLap.tilt]; T.spine = [sp[0] + 16, sp[1], sp[2]]; T.chest = [chs[0] + 9, chs[1], chs[2]]; }
-    if (pov && !c.povKiss && !c.povLap && !c.hiding && c.mode !== 'lie' && c.mode !== 'away'){
+    // (not while touching you or right in front of you: you look at her head there too, and the two would chase each other round)
+    const povNearYou = pov && (Math.hypot(pov.x - c.pos.x, pov.z - c.pos.z) < 0.75 || (pov.pat && pov.pat.c === c) || (pov.hug && pov.hug.c === c) || (c.povWith && c.povWith.mode === 'hug'));
+    if (pov && !povNearYou && !c.povKiss && !c.povLap && !c.hiding && c.mode !== 'lie' && c.mode !== 'away'){
       const G = povGazeTick(c, dt, c.heading, 0);
       if (G){ const hd = T.head || [0,0,0], nk = T.neck || [0,0,0], hasNeck = !!N.neck;
         T.head = [hd[0] + G.down*(hasNeck ? 0.55 : 0.9), hd[1] + G.yaw*(hasNeck ? 0.6 : 0.9), hd[2]];
