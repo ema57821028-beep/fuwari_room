@@ -2268,7 +2268,8 @@ body.zen .poseMoveBar{display:none !important}
     if (c.place !== place || c.mode === 'away' || c.hiding) return;
     const dx = pov.x - c.pos.x, dz = pov.z - c.pos.z, d = Math.hypot(dx, dz);
     const free = !c.anim && !c.poseActive && !usingProp(c) && !c.pair;
-    if (pov.seat && c.mode === 'sit' && c.seat && Math.hypot(c.seat.x - pov.x, c.seat.z - pov.z) < 1.0) c.modeUntil = Math.max(c.modeUntil, t + 3);   // stays seated next to you
+    if (pov.seat && c.mode === 'sit' && c.seat && Math.hypot(c.seat.x - pov.x, c.seat.z - pov.z) < 1.0) c.modeUntil = Math.max(c.modeUntil, t + 3);
+    if (pov.lap && pov.lap.c === c){ c.modeUntil = Math.max(c.modeUntil, t + 5); return; }   // stays seated next to you
     if (d < 2.4 && c.mode === 'idle' && free && !c.povWith){
       c.heading += wrap(Math.atan2(dx, dz) - c.heading)*Math.min(1, dt*3);   // turn to the player
       c.nextIdea = Math.max(c.nextIdea, t + 1.5);                             // and stay while they're close
@@ -2307,6 +2308,7 @@ body.zen .poseMoveBar{display:none !important}
     if (povKeys.has('arrowleft')) pov.yaw += dt*1.8;
     if (povKeys.has('arrowright')) pov.yaw -= dt*1.8;
     const L = Math.hypot(ix, iy); if (L > 1){ ix /= L; iy /= L; }
+    if (pov.lap){ if (L > 0.6) povLapEnd(); ix = iy = 0; }
     if (pov.seat || pov.hug){ if (pov.seat && L > 0.6) povStand(); ix = iy = 0; }
     if (pov.body === undefined) pov.body = pov.yaw;
     { const off = wrap(pov.yaw - pov.body);
@@ -2333,7 +2335,7 @@ body.zen .poseMoveBar{display:none !important}
     pov.sitDrop += ((pov.seat ? 0.45 : 0) - pov.sitDrop)*Math.min(1, dt*5);
     if (place === 'special'){ endPov(); toast('特別室では主観モードは使えないよ'); return; }
     povArmsOff();
-    povHugTick(t, dt); povHoldArm();
+    povHugTick(t, dt); povHoldArm(); povLapTick(t, dt);
     const P = pov.pat;
     if (P){
       const u = t - P.t0, head = P.c.vrm && P.c.vrm.humanoid.getNormalizedBoneNode('head');
@@ -2358,6 +2360,9 @@ body.zen .poseMoveBar{display:none !important}
     }
   }
   function povCamera(){
+    if (pov.lap && pov.lap.eye){ const e = pov.lap.eye, cp = Math.cos(pov.pitch);
+      camera.position.copy(e); camera.lookAt(e.x - Math.sin(pov.yaw)*cp, e.y + Math.sin(pov.pitch), e.z - Math.cos(pov.yaw)*cp);
+      camPos.copy(camera.position); sun.position.set(e.x + 4, 9, e.z + 6); sun.target.position.set(e.x, 0, e.z); return; }
     const bob = pov.moving ? Math.sin(pov.walk*9)*0.012 : 0, cp = Math.cos(pov.pitch);
     const y = pov.h - pov.sitDrop + pov.lean + bob;
     camera.position.set(pov.x, y, pov.z);
@@ -2384,6 +2389,7 @@ body.zen .poseMoveBar{display:none !important}
   function povSetWith(c, w){ povIkOff(c); c.povWith = w; if (!w && pov && pov.hold === c) pov.hold = null; if (!w && pov && pov.hug && pov.hug.c === c) pov.hug = null; }
   function povRelease(){
     chars.forEach(c => { if (c.povWith) povSetWith(c, null); });
+    if (pov && pov.lap) povLapEnd(true);
     if (pov){ if (pov.seat){ if (pov.seat.by === POV_ME) pov.seat.by = null; pov.seat = null; } pov.hold = null; pov.hug = null; pov.pat = null; }
     povArmsOff(); povHand.visible = false; povArm.visible = false;
   }
@@ -2491,6 +2497,61 @@ body.zen .poseMoveBar{display:none !important}
     if (c){ povSetWith(c, null); povPrep(c); if (sitOnSofa(c, seat)) setTimeout(() => { if (c.mode === 'sit') say(pick(['となり、いい？','えへへ、となり座っちゃお','ふぅ、ひと休み']), 2000, c); }, 1600); }
   }
   function povStand(){ const s = pov.seat; if (!s) return; if (s.by === POV_ME) s.by = null; pov.seat = null; if (povOk(s.sx, s.z)){ pov.x = s.sx; pov.z = s.z; } }
+  // -- lap pillow: lie on the sofa with your head on her lap; she looks down at you and strokes your hair --
+  const LAP_LINES = ['よしよし','ねむくなったら寝ていいよ','ふふ、甘えんぼさん','いい子いい子','重くないよ、だいじょうぶ','{name}の髪、さらさら'];
+  function povLapStart(c){
+    if (pov.hold) povSetWith(pov.hold, null);
+    const s = c.seat; if (!s) return;
+    // lie along the sofa toward the side with more room; that seat is kept for you
+    const SH = seatsHere(), others = SH.filter(o => o !== s);
+    const side = others.length ? others.filter(o => !o.by || o.by === POV_ME).sort((a, b) => Math.abs(a.z - s.z) - Math.abs(b.z - s.z))[0] : null;
+    const dir = side ? Math.sign(side.z - s.z) || 1 : 1;
+    const keep = side && !side.by ? side : null; if (keep) keep.by = POV_ME;
+    if (pov.seat && pov.seat !== keep){ if (pov.seat.by === POV_ME) pov.seat.by = null; }
+    pov.seat = null; pov.sitDrop = 0;
+    pov.lap = {c, dir, keep, t0:clock.elapsedTime, sayAt:clock.elapsedTime + 1.2, eye:null, patOn:false, patT:0};
+    c.povLap = {yaw:0, tilt:0}; c.faceHold = {f:'relaxed', until:clock.elapsedTime + 9999}; c.happyUntil = clock.elapsedTime + 3;
+    const t = clock.elapsedTime;
+    if (t - (pov.love.get(c) ?? -99) > 6){ pov.love.set(c, t); affection++; store.set('affection', affection); showStats(); }
+    pov.lapLook = true;
+  }
+  function povLapEnd(silent){
+    const L = pov.lap; if (!L) return;
+    const c = L.c; pov.lap = null;
+    if (c){ c.povLap = null; c.faceHold = null; povIkOff(c); if (!silent) say(pick(['おはよ♪','もういいの？','またしてあげるね']), 1600, c); }
+    // get up: sit on the kept seat if there is one, otherwise stand in front of the sofa
+    if (L.keep && L.keep.by === POV_ME){ pov.seat = L.keep; pov.x = L.keep.x; pov.z = L.keep.z; pov.yaw = -Math.PI/2; pov.body = pov.yaw; pov.pitch = -8*D; }
+    else if (c && c.seat && povOk(c.seat.sx + 0.35, c.seat.z)){ pov.x = c.seat.sx + 0.35; pov.z = c.seat.z; pov.yaw = Math.PI/2; pov.body = pov.yaw; pov.pitch = -10*D; }
+  }
+  function povLapTick(t, dt){
+    const L = pov.lap; if (!L) return;
+    const c = L.c;
+    if (!c || c.place !== place || c.mode !== 'sit' || !c.seat){ povLapEnd(true); return; }
+    const hips = nodeW(c, 'hips'), head = nodeW(c, 'head'); if (!hips || !head) return;
+    const hf = new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading));
+    // your head rests on her thighs, a little to the side you lie toward
+    const eye = hips.clone().addScaledVector(hf, 0.44); eye.y += 0.09; eye.z += L.dir*0.03;
+    L.eye = eye;
+    pov.x = eye.x; pov.z = eye.z;
+    // look up at her (first frames), then you can look around
+    if (pov.lapLook){ const dx = head.x - eye.x, dz = head.z - eye.z, h = Math.hypot(dx, dz);
+      const a = t - L.t0 < 0.6 ? 1 : Math.min(1, dt*4); pov.yaw += wrap(Math.atan2(-dx, -dz) - pov.yaw)*a; pov.pitch += (Math.atan2(head.y - eye.y + 0.07, h) - pov.pitch)*a; }   // until you drag to look around
+    // she turns her face down toward you
+    const toEye = Math.atan2(eye.x - head.x, eye.z - head.z);
+    c.povLap.yaw += (THREE.MathUtils.clamp(wrap(toEye - c.heading)/D*0.5, -25, 25) - c.povLap.yaw)*Math.min(1, dt*3);
+    c.povLap.tilt += ((L.dir*8) - c.povLap.tilt)*Math.min(1, dt*2);
+    // she strokes your hair now and then
+    L.patT -= dt;
+    if (L.patT <= 0){ L.patOn = !L.patOn; L.patT = L.patOn ? 3 + Math.random()*2 : 2 + Math.random()*3; }
+    const side = 'right';
+    if (L.patOn){
+      if (!c.ik || !c.ik[side] || !c.ik[side].pov){ c.ik = c.ik || {};
+        c.ik[side] = {keep:true, pov:true, w:0, target:() => { const E = pov.lap && pov.lap.eye; if (!E) return null; const u = clock.elapsedTime;
+          // on top of your head (away from your body, which lies along the sofa) and stroking along it
+          return new THREE.Vector3(E.x - hf.x*0.02, E.y + 0.08, E.z - pov.lap.dir*(0.08 + Math.sin(u*4.5)*0.035)); }}; }
+    } else if (c.ik && c.ik[side] && c.ik[side].pov) c.ik[side].on = false;
+    if (t > L.sayAt){ L.sayAt = t + 10 + Math.random()*8; say(pick(LAP_LINES).replace('{name}', 'きみ'), 2200, c); }
+  }
   function povGoTo(where, viaDoor){
     if (where === place || !PLACES[where]) return;
     if (where === 'special'){ toast('特別室には主観モードでは入れないよ'); return; }
@@ -2526,14 +2587,19 @@ body.zen .poseMoveBar{display:none !important}
   function povUpdateActs(best, t){
     const L = [];
     if (pov.hug){ povSetActs([]); return; }
+    if (pov.lap){ povSetActs([{label:'起きる', fn:povLapEnd, sub:true}]); return; }
+    // someone sitting on the sofa next to you / in front of you: lap pillow
+    const lapC = chars.find(o => o.place === place && o.mode === 'sit' && o.seat && !o.anim && !o.poseActive && !usingProp(o) && Math.hypot(o.seat.x - pov.x, o.seat.z - pov.z) < (pov.seat ? 1.0 : 1.3));
     // the one in front of you
     const c = best && !best.hiding ? best : null;
     if (pov.seat){
       const nb = chars.find(o => o.place === place && o.mode === 'sit' && o.seat && Math.hypot(o.seat.x - pov.x, o.seat.z - pov.z) < 1.0);
       if (nb && !pov.pat) L.push({label:'なでる', fn:() => povPat(nb, clock.elapsedTime)});
+      if (lapC) L.push({label:'ひざまくらしてもらう', fn:() => povLapStart(lapC)});
       L.push({label:'立ち上がる', fn:povStand, sub:true});
       povSetActs(L); return;
     }
+    if (lapC && !pov.hold) L.push({label:'ひざまくらしてもらう', fn:() => povLapStart(lapC)});
     if (c){
       if (!pov.pat && pov.hold !== c) L.push({label:'なでる', fn:() => povPat(c, clock.elapsedTime)});
       if (povFree(c) || (c.povWith && c.povWith.mode !== 'hug')){
@@ -5475,7 +5541,7 @@ body.zen .poseMoveBar{display:none !important}
     if (cams.length === 2){ const [a,b] = cams.map(k => pinch.get(k)); const d = Math.hypot(a.x-b.x, a.y-b.y), center = {x:(a.x+b.x)/2,y:(a.y+b.y)/2}; if (pinchD) dist = THREE.MathUtils.clamp(dist*pinchD/Math.max(1,d), 0.35, 12); if (freeCamera && pinchCenter){ const dx=center.x-pinchCenter.x, dy=center.y-pinchCenter.y; const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)), up=new THREE.Vector3(0,1,0), scale=dist*0.0018; freeLook.addScaledVector(right,-dx*scale); freeLook.addScaledVector(up,dy*scale); freeLook.x=THREE.MathUtils.clamp(freeLook.x,-7,7); freeLook.y=THREE.MathUtils.clamp(freeLook.y,0.05,5.5); } pinchD = d; pinchCenter=center; dragMoved = 99; return; }
     if (e.pointerId !== camId) return;
     const dx = e.clientX - last.x, dy = e.clientY - last.y; dragMoved += Math.abs(dx) + Math.abs(dy);
-    if (pov){ pov.yaw -= dx*0.005; pov.pitch = THREE.MathUtils.clamp(pov.pitch - dy*0.004, -75*D, 75*D); last = {x:e.clientX, y:e.clientY}; return; }
+    if (pov){ pov.lapLook = false; pov.yaw -= dx*0.005; pov.pitch = THREE.MathUtils.clamp(pov.pitch - dy*0.004, -75*D, 75*D); last = {x:e.clientX, y:e.clientY}; return; }
     yaw -= dx*0.007;
     pitch = THREE.MathUtils.clamp(pitch + dy*0.004, -88*D, 88*D);
     last = {x:e.clientX, y:e.clientY};
@@ -10775,6 +10841,8 @@ body.zen .poseMoveBar{display:none !important}
     if (!posing && c.eating) eatTick(c, t, T);
     const k0 = (onProp && c.propUse.motion) ? 1 : 1 - Math.pow(0.002, dt);
     const gaitW = (!posing && T._sway !== undefined) ? Math.min(1, c.speed) : 0, k = k0 + (1 - k0)*gaitW*0.85;   // prop motions are already smooth; follow them exactly so the rings stay put
+    if (c.povLap && !posing && c.mode === 'sit'){ const hd = T.head || [0,0,0], sp = T.spine || [0,0,0], chs = T.chest || [0,0,0];
+      T.head = [hd[0] + 30, hd[1] + c.povLap.yaw, hd[2] + c.povLap.tilt]; T.spine = [sp[0] + 16, sp[1], sp[2]]; T.chest = [chs[0] + 9, chs[1], chs[2]]; }
     for (const n in N){ const b = N[n], q = T[n] || [0,0,0];
       b.rotation.x += (-q[0]*D - b.rotation.x)*k; b.rotation.y += (q[1]*D - b.rotation.y)*k; b.rotation.z += (-q[2]*D - b.rotation.z)*k; }
     const drop = (posing || c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'hide' || c.mode === 'wc') ? legDropOf(N) : c.mode === 'lie' ? 0 : T._sway !== undefined ? (T._drop !== undefined ? T._drop : legDropOf(N)) - (T._lift || 0) : -(T._bob || 0);
