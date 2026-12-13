@@ -2724,6 +2724,82 @@ body.zen .poseMoveBar{display:none !important}
     if (!a.normalized) return v;
     const A = a.array; return A instanceof Uint8Array ? v/255 : A instanceof Uint16Array ? v/65535 : A instanceof Int8Array ? Math.max(-1, v/127) : A instanceof Int16Array ? Math.max(-1, v/32767) : v;
   }
+  // Fit the edge of the transplanted patch onto the edge of the hole in this character's own skin.
+  // The donor body has a different shape, so where the patch meets the original skin (elbows, neckline,
+  // chest) its surface sits a few millimetres above or below it, which shows as a step and as outline
+  // lines. Each open edge vertex of the hole pulls the nearby patch surface onto itself (fading out over a
+  // few centimetres), and near the seam the patch takes over the skin weights of the original skin, so the
+  // seam stays closed when the elbow or shoulder bends.
+  function fitPatchEdge(tSkin, tri, keep, nt, n, P, N, SI, SW, useBone, tUp, tRest, SHRINK){
+    const R = .045, RW = .03, WELD = 2000, OUT = .0009;
+    // --- open edges of this character's skin (UV-seam duplicates welded by position) ---
+    const verts = [], keyOf = new Map(), edges = new Map(), tmp = new THREE.Vector3();
+    tSkin.forEach(({ob, tri: tt, M}) => {
+      const pos = ob.geometry.attributes.position, si = ob.geometry.attributes.skinIndex, sw = ob.geometry.attributes.skinWeight, bones = ob.skeleton ? ob.skeleton.bones : [];
+      const local = new Map();
+      const vid = i => { if (local.has(i)) return local.get(i);
+        tmp.fromBufferAttribute(pos, i).applyMatrix4(M);
+        const k = Math.round(tmp.x*WELD) + ',' + Math.round(tmp.y*WELD) + ',' + Math.round(tmp.z*WELD);
+        let id = keyOf.get(k);
+        if (id === undefined){
+          const w = [];
+          if (si && sw) for (let j = 0; j < 4; j++){ const wt = attrComp(sw, i, j); if (wt <= 0) continue; const bn = bones[si.normalized ? 0 : attrComp(si, i, j)]; const t = bn && tUp(bn); if (t && tRest.has(t)) w.push([useBone(t), wt]); }
+          id = verts.length; keyOf.set(k, id); verts.push({x:tmp.x, y:tmp.y, z:tmp.z, w});
+        }
+        local.set(i, id); return id; };
+      for (let i = 0; i + 2 < tt.length; i += 3){
+        const a = vid(tt[i]), b = vid(tt[i+1]), d = vid(tt[i+2]);
+        [[a, b], [b, d], [d, a]].forEach(([u, v]) => { if (u === v) return; const k = u < v ? u + '_' + v : v + '_' + u; edges.set(k, (edges.get(k) || 0) + 1); });
+      }
+    });
+    const isB = new Uint8Array(verts.length);
+    edges.forEach((cnt, k) => { if (cnt === 1){ const [u, v] = k.split('_'); isB[+u] = 1; isB[+v] = 1; } });
+    // --- patch vertices in use ---
+    const used = new Uint8Array(n);
+    for (let t = 0; t < nt; t++) if (keep[t]) { used[tri[t*3]] = 1; used[tri[t*3+1]] = 1; used[tri[t*3+2]] = 1; }
+    const pv = []; for (let i = 0; i < n; i++) if (used[i]) pv.push(i);
+    if (!pv.length) return;
+    const cell = R, grid = new Map(), gk = (x, y, z) => Math.floor(x/cell) + ',' + Math.floor(y/cell) + ',' + Math.floor(z/cell);
+    pv.forEach(i => { const k = gk(P[i*3], P[i*3+1], P[i*3+2]); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i); });
+    const nearPatch = (x, y, z) => { let best = -1, bd = R*R;
+      const cx = Math.floor(x/cell), cy = Math.floor(y/cell), cz = Math.floor(z/cell);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++){
+        const a = grid.get((cx+dx) + ',' + (cy+dy) + ',' + (cz+dz)); if (!a) continue;
+        for (const i of a){ const ex = P[i*3]-x, ey = P[i*3+1]-y, ez = P[i*3+2]-z, d = ex*ex + ey*ey + ez*ez; if (d < bd){ bd = d; best = i; } } }
+      return best; };
+    // --- hole-edge anchors: where the original skin's open edge is, and how far the patch surface is from it ---
+    const anchors = [];
+    for (let v = 0; v < verts.length; v++){ if (!isB[v]) continue; const b = verts[v], i = nearPatch(b.x, b.y, b.z); if (i < 0) continue;
+      // aim the patch a hair above the original edge: the overlap strip then covers the open edge, whose
+      // outline (about 0.8 mm wide on VRoid bodies) otherwise shows through as dark dashes along the seam
+      const nx = N[i*3], ny = N[i*3+1], nz = N[i*3+2];
+      anchors.push({x:b.x, y:b.y, z:b.z, dx:b.x + nx*OUT - P[i*3], dy:b.y + ny*OUT - P[i*3+1], dz:b.z + nz*OUT - P[i*3+2], w:b.w}); }
+    if (!anchors.length) return;
+    const ag = new Map(); anchors.forEach(a => { const k = gk(a.x, a.y, a.z); let l = ag.get(k); if (!l) ag.set(k, l = []); l.push(a); });
+    const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0)/(e1 - e0))); return t*t*(3 - 2*t); };
+    for (const i of pv){
+      const x = P[i*3], y = P[i*3+1], z = P[i*3+2];
+      const cx = Math.floor(x/cell), cy = Math.floor(y/cell), cz = Math.floor(z/cell);
+      let sw = 0, ox = 0, oy = 0, oz = 0, dmin = Infinity, nearest = null;
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++){
+        const l = ag.get((cx+dx) + ',' + (cy+dy) + ',' + (cz+dz)); if (!l) continue;
+        for (const a of l){ const ex = a.x-x, ey = a.y-y, ez = a.z-z, d = Math.sqrt(ex*ex + ey*ey + ez*ez); if (d >= R) continue;
+          if (d < dmin){ dmin = d; nearest = a; }
+          const k = 1/(d*d + 1e-6); sw += k; ox += a.dx*k; oy += a.dy*k; oz += a.dz*k; } }
+      if (!sw) continue;
+      const f = 1 - smooth(.008, R, dmin);   // full fit right at the seam, none a few cm into the patch
+      P[i*3] += ox/sw*f; P[i*3+1] += oy/sw*f; P[i*3+2] += oz/sw*f;
+      // skin weights: near the seam, follow the same bones as the original skin there
+      const t = 1 - smooth(.004, RW, dmin);
+      if (t > 0 && nearest && nearest.w.length){
+        const acc = new Map();
+        for (let j = 0; j < 4; j++){ const wt = SW[i*4+j]; if (wt > 0) acc.set(SI[i*4+j], (acc.get(SI[i*4+j]) || 0) + wt*(1 - t)); }
+        nearest.w.forEach(([k, wt]) => acc.set(k, (acc.get(k) || 0) + wt*t));
+        const top = [...acc.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4), tot = top.reduce((s, e) => s + e[1], 0) || 1;
+        for (let j = 0; j < 4; j++){ SI[i*4+j] = top[j] ? top[j][0] : 0; SW[i*4+j] = top[j] ? top[j][1]/tot : 0; }
+      }
+    }
+  }
   function buildBodyPatch(c, dv){
     const tMesh = bodySkinMesh(c.vrm), dMesh = bodySkinMesh(dv);
     if (!tMesh) throw new Error('このVRMの体の肌メッシュが見つかりません');
@@ -2733,10 +2809,12 @@ body.zen .poseMoveBar{display:none !important}
     // --- this character's skin surface, in its bind (rest) frame ---
     const tBindInv = new THREE.Matrix4().copy(tMesh.bindMatrix).invert();   // (bindMatrixInverse follows the moving character in 'attached' mode)
     const hash = pointHash(THR), p = v3(), q = v3(), r = v3();
+    const tSkin = [];   // this character's skin meshes, kept for fitting the patch's edge onto the hole's edge
     c.vrm.scene.traverse(ob => {
       if (!ob.isSkinnedMesh || ob.userData.bodyPatch) return;
       const m0 = Array.isArray(ob.material) ? ob.material[0] : ob.material; if (!isSkinMat(m0)) return;
       const pos = ob.geometry.attributes.position, tri = mainTriIndices(ob), M = m4().multiplyMatrices(tBindInv, ob.bindMatrix);
+      tSkin.push({ob, tri, M});
       const get = (i, out) => out.fromBufferAttribute(pos, i).applyMatrix4(M);
       for (let i = 0; i < tri.length; i += 3){
         get(tri[i], p); get(tri[i+1], q); get(tri[i+2], r);
@@ -2831,11 +2909,13 @@ body.zen .poseMoveBar{display:none !important}
         if (skip[a] && skip[b] && skip[cc]) continue;
         if (mark.has(vkey[a]) || mark.has(vkey[b]) || mark.has(vkey[cc])) keep[t] = 2;
       }
-      for (let t = 0; t < nt; t++) if (keep[t] === 2) keep[t] = 1;
+      for (let t = 0; t < nt; t++) if (keep[t] === 2) keep[t] = 3;   // 1 = fills the hole, 3 = overlap tucked under the existing skin
     }
+    fitPatchEdge(tSkin, tri, keep, nt, n, P, N, SI, SW, useBone, tUp, tRest, SHRINK);
     // --- compact into a new geometry ---
     const remap = new Int32Array(n).fill(-1), idxOut = []; let nv = 0;
-    for (let t = 0; t < nt; t++) if (keep[t]) for (let j = 0; j < 3; j++){ const v = tri[t*3+j]; if (remap[v] < 0) remap[v] = nv++; idxOut.push(remap[v]); }
+    for (const pass of [1, 3]) for (let t = 0; t < nt; t++) if (keep[t] === pass) for (let j = 0; j < 3; j++){ const v = tri[t*3+j]; if (remap[v] < 0) remap[v] = nv++; idxOut.push(remap[v]); }
+    let coreIdx = 0; for (let t = 0; t < nt; t++) if (keep[t] === 1) coreIdx += 3;
     const oP = new Float32Array(nv*3), oN = new Float32Array(nv*3), oU = new Float32Array(nv*2), oSI = new Uint16Array(nv*4), oSW = new Float32Array(nv*4);
     for (let v = 0; v < n; v++){ const o = remap[v]; if (o < 0) continue;
       oP.set(P.subarray(v*3, v*3+3), o*3); oN.set(N.subarray(v*3, v*3+3), o*3);
@@ -2847,7 +2927,9 @@ body.zen .poseMoveBar{display:none !important}
     geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(oSI, 4));
     geo.setAttribute('skinWeight', new THREE.BufferAttribute(oSW, 4));
     geo.setIndex(nv > 65535 ? new THREE.Uint32BufferAttribute(idxOut, 1) : new THREE.Uint16BufferAttribute(idxOut, 1));
-    if (Array.isArray(tMesh.material)) tMesh.material.forEach((_, i) => geo.addGroup(0, idxOut.length, i));   // main + outline, like the original
+    // main material on everything; the outline only on the part that fills the hole, so the overlap strip
+    // tucked under the existing skin doesn't push dark outline lines through it at the seam
+    if (Array.isArray(tMesh.material)) tMesh.material.forEach((_, i) => geo.addGroup(0, i === 0 ? idxOut.length : coreIdx, i));
     geo.computeBoundingSphere();
     const patch = new THREE.SkinnedMesh(geo, tMesh.material);
     patch.name = 'BodyPatch'; patch.userData.bodyPatch = true; patch.frustumCulled = false;
