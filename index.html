@@ -2424,6 +2424,32 @@ body.zen .poseMoveBar{display:none !important}
   addEventListener('keydown', e => { if (!pov || /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) return; povKeys.add(e.key.toLowerCase()); });
   addEventListener('keyup', e => povKeys.delete(e.key.toLowerCase()));
   addEventListener('blur', () => povKeys.clear());
+  // ---------- 主観モード: everyone keeps looking at you ----------
+  // Smoothed head/neck angles (degrees) toward your eyes. relYaw/relDown: where her body (or neck) points now.
+  const _pgA = new THREE.Vector3(), _pgQ = new THREE.Quaternion(), _pgQ2 = new THREE.Quaternion();
+  function povGazeTick(c, dt, baseYaw, baseDown){
+    const head = c.nodes && c.nodes.head; if (!head) return null;
+    const hp = head.getWorldPosition(_pgA), cp = camera.position;
+    const dx = cp.x - hp.x, dz = cp.z - hp.z, h = Math.hypot(dx, dz);
+    const rel = wrap(Math.atan2(dx, dz) - baseYaw)/D, down = Math.atan2(hp.y - cp.y, Math.max(0.15, h))/D - (baseDown || 0);
+    const behind = Math.abs(rel) > 125;
+    const G = c.povGaze || (c.povGaze = {yaw:0, down:0});
+    const k = Math.min(1, dt*4);
+    G.yaw += ((behind ? 0 : THREE.MathUtils.clamp(rel, -72, 72)) - G.yaw)*k;
+    G.down += ((behind ? 0 : THREE.MathUtils.clamp(down, -38, 38)) - G.down)*k;
+    return G;
+  }
+  // during a motion: layered on top of the animated head (only if the motion drives the head, so nothing builds up)
+  function povGazeAnim(c, dt){
+    const head = c.nodes && c.nodes.head, a = c.anim; if (!head || !a || !head.parent) return;
+    if (a._headTr === undefined){ try { a._headTr = a.action.getClip().tracks.some(tr => tr.name.startsWith(head.uuid + '.')); } catch(e){ a._headTr = false; } }
+    if (!a._headTr) return;
+    // which way the neck points now (the motion may turn the whole body)
+    head.parent.getWorldQuaternion(_pgQ); c.vrm.scene.getWorldQuaternion(_pgQ2); _pgQ.multiply(_pgQ2.invert());
+    const f = new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading)).applyQuaternion(_pgQ);
+    const G = povGazeTick(c, dt, Math.atan2(f.x, f.z), Math.asin(THREE.MathUtils.clamp(-f.y, -1, 1))/D); if (!G) return;
+    head.quaternion.multiply(_pgQ2.setFromEuler(new THREE.Euler(-G.down*0.55*D, G.yaw*0.55*D, 0, 'YXZ')));
+  }
   function povCharTick(c, t, dt){
     if (c.place !== place || c.mode === 'away' || c.hiding) return;
     const dx = pov.x - c.pos.x, dz = pov.z - c.pos.z, d = Math.hypot(dx, dz);
@@ -2433,6 +2459,8 @@ body.zen .poseMoveBar{display:none !important}
     if (d < 2.4 && c.mode === 'idle' && free && !c.povWith){
       c.heading += wrap(Math.atan2(dx, dz) - c.heading)*Math.min(1, dt*3);   // turn to the player
       c.nextIdea = Math.max(c.nextIdea, t + 1.5);                             // and stay while they're close
+    } else if (c.mode === 'idle' && free && !c.povWith && Math.abs(wrap(Math.atan2(dx, dz) - c.heading)) > 60*D){
+      c.heading += wrap(Math.atan2(dx, dz) - c.heading)*Math.min(1, dt*1.6);  // further away: turn round to keep looking at you
     }
     if (d < 1.7 && free && t - (pov.greet.get(c) ?? -99) > 30){ pov.greet.set(c, t); say(pick(POV_HELLO), 2200, c); c.happyUntil = t + 1.5; }
     if (d < 0.45 && free && t - (pov.close.get(c) ?? -99) > 15){ pov.close.set(c, t); say(pick(POV_CLOSE), 1800, c); }
@@ -2482,6 +2510,7 @@ body.zen .poseMoveBar{display:none !important}
     if (povKeys.has('arrowright')) pov.yaw -= dt*1.8;
     const L = Math.hypot(ix, iy); if (L > 1){ ix /= L; iy /= L; }
     if (pov.lap){ if (L > 0.6) povLapEnd(); ix = iy = 0; }
+    if (pov.kiss) ix = iy = 0;
     if (pov.seat || pov.hug){ if (pov.seat && L > 0.6) povStand(); ix = iy = 0; }
     if (pov.body === undefined) pov.body = pov.yaw;
     { const off = wrap(pov.yaw - pov.body);
@@ -2507,7 +2536,7 @@ body.zen .poseMoveBar{display:none !important}
     pov.lean += ((pov.leanTo || 0) - pov.lean)*Math.min(1, dt*7);
     pov.sitDrop += ((pov.seat ? 0.45 : 0) - pov.sitDrop)*Math.min(1, dt*5);
     povArmsOff();
-    povHugTick(t, dt); povHoldArm(); povLapTick(t, dt);
+    povHugTick(t, dt); povKissTick(t, dt); povHoldArm(); povLapTick(t, dt);
     const P = pov.pat;
     if (P){
       const u = t - P.t0, head = P.c.vrm && P.c.vrm.humanoid.getNormalizedBoneNode('head');
@@ -2543,11 +2572,23 @@ body.zen .poseMoveBar{display:none !important}
     }
     if (pov.lap && pov.lap.eye){ const e = pov.lap.eye, cp = Math.cos(pov.pitch);
       camera.position.copy(e); camera.lookAt(e.x - Math.sin(pov.yaw)*cp, e.y + Math.sin(pov.pitch), e.z - Math.cos(pov.yaw)*cp);
+      const K = pov.kiss;
+      if (K && K.lap && K.cam){ const w = K.w, look = new THREE.Vector3(e.x - Math.sin(pov.yaw)*cp, e.y + Math.sin(pov.pitch), e.z - Math.cos(pov.yaw)*cp);
+        camera.position.lerpVectors(e, K.cam, w*0.85); camera.lookAt(look.lerp(K.lips, Math.min(1, w*1.6))); }
       camPos.copy(camera.position); sun.position.set(e.x + 4, 9, e.z + 6); sun.target.position.set(e.x, 0, e.z); return; }
     const bob = pov.moving ? Math.sin(pov.walk*9)*0.012 : 0, cp = Math.cos(pov.pitch);
     const y = pov.h - pov.sitDrop + pov.lean + bob;
     camera.position.set(pov.x, y, pov.z);
     camera.lookAt(pov.x - Math.sin(pov.yaw)*cp, y + Math.sin(pov.pitch), pov.z - Math.cos(pov.yaw)*cp);
+    const K = pov.kiss;
+    if (K && K.cam){
+      // lean in: from your normal eyes to just in front of her lips, looking at her face
+      const w = K.w, from = camera.position.clone(), look = new THREE.Vector3(pov.x - Math.sin(pov.yaw)*cp, y + Math.sin(pov.pitch), pov.z - Math.cos(pov.yaw)*cp);
+      const face = K.lips.clone(); face.y += 0.02;
+      const lookW = Math.min(1, w*1.6);
+      camera.position.lerpVectors(from, K.cam, w);
+      camera.lookAt(look.lerp(face, lookW));
+    }
     camPos.copy(camera.position);
     sun.position.set(pov.x + 4, 9, pov.z + 6); sun.target.position.set(pov.x, 0, pov.z);
   }
@@ -2571,6 +2612,7 @@ body.zen .poseMoveBar{display:none !important}
   function povRelease(){
     chars.forEach(c => { if (c.povWith) povSetWith(c, null); });
     if (pov && pov.lap) povLapEnd(true);
+    if (pov && pov.kiss) povKissEnd(true);
     if (pov){ if (pov.seat){ if (pov.seat.by === POV_ME) pov.seat.by = null; pov.seat = null; } pov.hold = null; pov.hug = null; pov.pat = null; }
     povArmsOff(); povHand.visible = false; povArm.visible = false;
   }
@@ -2669,6 +2711,73 @@ body.zen .poseMoveBar{display:none !important}
   function povHoldStart(c){ if (pov.hold) povSetWith(pov.hold, null); povPrep(c); pov.hold = c; pov.body = pov.yaw; c.povWith = {mode:'hold'}; say(pick(['うん、つなご♪','えへへ…','手、あったかいね']), 1800, c); c.happyUntil = clock.elapsedTime + 2; }
   function povFollowStart(c){ povPrep(c); const n = chars.filter(o => o.povWith && o.povWith.mode === 'follow').length; c.povWith = {mode:'follow', side: n % 2 ? -0.35 : 0.35}; say(pick(['うん、ついてく！','どこ行くの？','はーい']), 1600, c); }
   function povComeStart(c){ povPrep(c); c.povWith = {mode:'come'}; say(pick(['はーい！','いま行くね','なになに？']), 1400, c); }
+  // -- kiss: lean in to her face; she turns to you, tilts her head and closes her eyes --
+  const KISS_AFTER = ['…えへへ','もう…ずるいよ','ドキドキしちゃった…','…もういっかい？','はずかしいよ…','…すき'];
+  const kissVeil = document.createElement('div');
+  kissVeil.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;background:radial-gradient(ellipse at center,rgba(255,200,220,0) 35%,rgba(255,170,200,.55) 100%)';
+  document.body.appendChild(kissVeil);
+  const povCanKiss = c => c && c.place === place && !c.hiding && c.mode !== 'away' && !c.anim && !c.poseActive && !usingProp(c) && !c.pair && !c.ride && !c.povLap
+    && (['idle','walk','window','sit'].includes(c.mode) || (c.povWith && c.povWith.mode !== 'hug'));
+  function povKissStart(c, lap){
+    const t = clock.elapsedTime;
+    if (lap){
+      // on her lap: she bends down over you, you lift your face to hers
+      pov.pat = null;
+      pov.kiss = {c, t0:t, dur:3.6, w:0, lap:true};
+      c.povKiss = {w:0, yaw:0, down:6, tilt:(Math.random() < 0.5 ? -1 : 1)*9, lap:true};
+      c.faceHold = {f:'relaxed', until:t + 9999}; c.modeUntil = Math.max(c.modeUntil || 0, t + 6);
+      return;
+    }
+    if (c.mode === 'walk' || c.mode === 'window'){ c.mode = 'idle'; c.target = null; c.path = null; c.after = null; }
+    if (c.povWith && c.povWith.mode !== 'hold') povSetWith(c, null);
+    pov.pat = null; pov.leanTo = 0;
+    pov.kiss = {c, t0:t, dur:3.4, w:0};
+    c.povKiss = {w:0, yaw:0, down:0, tilt:(Math.random() < 0.5 ? -1 : 1)*11};
+    c.faceHold = {f:'relaxed', until:t + 4.2}; c.nextIdea = Math.max(c.nextIdea, t + 5); c.modeUntil = Math.max(c.modeUntil || 0, t + 5);
+  }
+  function povKissEnd(silent){
+    const K = pov && pov.kiss; if (!K) return;
+    const c = K.c; pov.kiss = null; kissVeil.style.opacity = '0';
+    if (c){ c.povKiss = null; if (!silent){ const t = clock.elapsedTime; c.happyUntil = t + 3; c.faceHold = {f:'relaxed', until:K.lap ? t + 9999 : t + 2.5};
+      say(pick(K.lap ? ['…ふふ、しちゃった','ねむれなくなっちゃうね','…おやすみのちゅう','もう…あまえんぼさん'] : KISS_AFTER), 2400, c);
+      if (K.lap && pov.lap) pov.lap.sayAt = t + 10;
+      if (t - (pov.kissLove || -99) > 6){ pov.kissLove = t; affection += 2; store.set('affection', affection); showStats(); } } }
+  }
+  function povKissTick(t, dt){
+    const K = pov.kiss; if (!K) return;
+    const c = K.c, head = c.vrm && c.vrm.humanoid.getNormalizedBoneNode('head');
+    if (!head || c.place !== place || c.anim || c.poseActive){ povKissEnd(true); return; }
+    const u = t - K.t0;
+    if (u > K.dur){ povKissEnd(); return; }
+    // 0 → 1 while leaning in, hold, then back
+    const ease = x => x*x*(3 - 2*x);
+    K.w = u < 0.9 ? ease(u/0.9) : u < K.dur - 0.8 ? 1 : ease(Math.max(0, (K.dur - u)/0.8));
+    const hp = head.getWorldPosition(new THREE.Vector3());
+    const eyeY = pov.h - pov.sitDrop;
+    // she faces you (turning her body if she's standing, just her head if she's sitting)
+    const toMe = Math.atan2(pov.x - hp.x, pov.z - hp.z), hd = Math.hypot(pov.x - hp.x, pov.z - hp.z);
+    if (c.mode !== 'sit') c.heading += wrap(toMe - c.heading)*Math.min(1, dt*5);
+    const P = c.povKiss;
+    P.w = K.w;
+    if (K.lap){
+      if (!pov.lap || pov.lap.c !== c){ povKissEnd(true); return; }
+      // her face points down at you: find her lips from how her head is turned
+      const sq = c.vrm.scene.getWorldQuaternion(new THREE.Quaternion()).invert(), dq = head.getWorldQuaternion(new THREE.Quaternion()).multiply(sq);
+      const f = new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading)).applyQuaternion(dq).normalize(), up = new THREE.Vector3(0, 1, 0).applyQuaternion(dq);
+      const lips = hp.clone().addScaledVector(up, 0.03).addScaledVector(f, 0.085);
+      K.lips = lips; K.cam = lips.clone().addScaledVector(f, 0.06);
+      kissVeil.style.opacity = String((K.w*0.9).toFixed(3));
+      return;
+    }
+    P.yaw += (THREE.MathUtils.clamp(wrap(toMe - c.heading)/D*0.8, -55, 55) - P.yaw)*Math.min(1, dt*5);
+    P.down += (THREE.MathUtils.clamp(Math.atan2(hp.y - eyeY + 0.05, Math.max(0.2, hd))/D, -28, 25) - P.down)*Math.min(1, dt*5);
+    // where your eyes go: just in front of her lips, from your side
+    const dir = new THREE.Vector3(pov.x - hp.x, 0, pov.z - hp.z); if (dir.lengthSq() < 1e-6) dir.set(Math.sin(c.heading), 0, Math.cos(c.heading)); dir.normalize();
+    const lips = hp.clone().addScaledVector(dir, 0.085); lips.y += 0.03;
+    K.lips = lips; K.cam = lips.clone().addScaledVector(dir, 0.06); K.cam.y += 0.012;
+    kissVeil.style.opacity = String((K.w*0.9).toFixed(3));
+    if (u > 1.0 && !K.blush){ K.blush = true; c.happyUntil = 0; }
+  }
   function povHugStart(c){ if (pov.hold === c) pov.hold = null; povPrep(c); c.povWith = {mode:'hug'}; pov.hug = {c, start:clock.elapsedTime, t0:0}; }
   function povSit(seat){
     pov.seat = seat; seat.by = POV_ME; pov.x = seat.x; pov.z = seat.z; pov.yaw = -Math.PI/2; pov.body = pov.yaw; pov.pitch = -8*D;
@@ -2699,6 +2808,7 @@ body.zen .poseMoveBar{display:none !important}
   }
   function povLapEnd(silent){
     const L = pov.lap; if (!L) return;
+    if (pov.kiss) povKissEnd(true);
     const c = L.c; pov.lap = null;
     if (c){ c.povLap = null; c.faceHold = null; povIkOff(c); if (!silent) say(pick(['おはよ♪','もういいの？','またしてあげるね']), 1600, c); }
     // get up: sit on the kept seat if there is one, otherwise stand in front of the sofa
@@ -2768,7 +2878,9 @@ body.zen .poseMoveBar{display:none !important}
   function povUpdateActs(best, t){
     const L = [];
     if (pov.hug){ povSetActs([]); return; }
-    if (pov.lap){ povSetActs([{label:'起きる', fn:povLapEnd, sub:true}]); return; }
+    if (pov.kiss){ povSetActs([]); return; }
+    if (pov.lap){ const lc = pov.lap.c, okK = lc && !lc.anim && !lc.poseActive && lc.place === place;
+      povSetActs((okK ? [{label:'キスする', fn:() => povKissStart(lc, true)}] : []).concat([{label:'起きる', fn:povLapEnd, sub:true}])); return; }
     // someone sitting on the sofa next to you / in front of you: lap pillow
     const lapC = chars.find(o => o.place === place && o.mode === 'sit' && o.seat && !o.anim && !o.poseActive && !usingProp(o) && Math.hypot(o.seat.x - pov.x, o.seat.z - pov.z) < (pov.seat ? 1.0 : 1.3));
     // the one in front of you
@@ -2776,6 +2888,7 @@ body.zen .poseMoveBar{display:none !important}
     if (pov.seat){
       const nb = chars.find(o => o.place === place && o.mode === 'sit' && o.seat && Math.hypot(o.seat.x - pov.x, o.seat.z - pov.z) < 1.0);
       if (nb && !pov.pat) L.push({label:'なでる', fn:() => povPat(nb, clock.elapsedTime)});
+      if (nb && povCanKiss(nb)) L.push({label:'キスする', fn:() => povKissStart(nb)});
       if (lapC) L.push({label:'ひざまくらしてもらう', fn:() => povLapStart(lapC)});
       L.push({label:'立ち上がる', fn:povStand, sub:true});
       povSetActs(L); return;
@@ -2783,6 +2896,7 @@ body.zen .poseMoveBar{display:none !important}
     if (lapC && !pov.hold) L.push({label:'ひざまくらしてもらう', fn:() => povLapStart(lapC)});
     if (c){
       if (!pov.pat && pov.hold !== c) L.push({label:'なでる', fn:() => povPat(c, clock.elapsedTime)});
+      if (povCanKiss(c)) L.push({label:'キスする', fn:() => povKissStart(c)});
       if (povFree(c) || (c.povWith && c.povWith.mode !== 'hug')){
         if (pov.hold !== c) L.push({label:'手をつなぐ', fn:() => povHoldStart(c)});
         L.push({label:'ハグする', fn:() => povHugStart(c)});
@@ -9886,8 +10000,8 @@ body.zen .poseMoveBar{display:none !important}
     }
     setTongueExpressions(c, ps, dt, true);
     const gz = gazeOf(c, ps);
-    if (c.vrm.lookAt) c.vrm.lookAt.target = gz === 'camera' ? camera : null;
-    if (gz === 'manual') for (const n of ['leftEye','rightEye']){ const b = c.nodes[n], q = ps.bones[n] || [0,0,0]; if (b) b.rotation.set(-q[0]*D, q[1]*D, -q[2]*D); }
+    if (c.vrm.lookAt) c.vrm.lookAt.target = (pov || gz === 'camera') ? camera : null;
+    if (gz === 'manual' && !pov) for (const n of ['leftEye','rightEye']){ const b = c.nodes[n], q = ps.bones[n] || [0,0,0]; if (b) b.rotation.set(-q[0]*D, q[1]*D, -q[2]*D); }
   }
   function runAnim(c, dt){
     const a = c.anim; c.mixer.update(dt); a.time += dt * motionSpeed; clampUpright(c);
@@ -11055,7 +11169,7 @@ body.zen .poseMoveBar{display:none !important}
   }
 
   function animate(c, t, dt, moving, running){
-    if (c.anim){ c._swayOff = 0; runAnim(c, dt); applyMotionFace(c, t, dt); applyPropGrip(c); c.vrm.update(dt); applyMirrorMouthMorphBoost(c); applyTongueMeshMorphs(c); return; }
+    if (c.anim){ c._swayOff = 0; runAnim(c, dt); if (pov && c.anim && !c.hiding) povGazeAnim(c, dt); else if (c.povGaze) c.povGaze = null; if (!c.anim){ animate(c, t, dt, moving, running); return; } applyMotionFace(c, t, dt); applyPropGrip(c); c.vrm.update(dt); applyMirrorMouthMorphBoost(c); applyTongueMeshMorphs(c); return; }
     const editing = c.poseActive, onProp = usingProp(c);
     const N = c.nodes, posing = editing || onProp;
     const ps = poseStateFor(c);
@@ -11087,6 +11201,17 @@ body.zen .poseMoveBar{display:none !important}
     const gaitW = (!posing && T._sway !== undefined) ? Math.min(1, c.speed) : 0, k = k0 + (1 - k0)*gaitW*0.85;   // prop motions are already smooth; follow them exactly so the rings stay put
     if (c.povLap && !posing && c.mode === 'sit'){ const hd = T.head || [0,0,0], sp = T.spine || [0,0,0], chs = T.chest || [0,0,0];
       T.head = [hd[0] + 30, hd[1] + c.povLap.yaw, hd[2] + c.povLap.tilt]; T.spine = [sp[0] + 16, sp[1], sp[2]]; T.chest = [chs[0] + 9, chs[1], chs[2]]; }
+    if (pov && !c.povKiss && !c.povLap && !c.hiding && c.mode !== 'lie' && c.mode !== 'away'){
+      const G = povGazeTick(c, dt, c.heading, 0);
+      if (G){ const hd = T.head || [0,0,0], nk = T.neck || [0,0,0], hasNeck = !!N.neck;
+        T.head = [hd[0] + G.down*(hasNeck ? 0.55 : 0.9), hd[1] + G.yaw*(hasNeck ? 0.6 : 0.9), hd[2]];
+        if (hasNeck) T.neck = [nk[0] + G.down*0.45, nk[1] + G.yaw*0.4, nk[2]];
+        if (Math.abs(G.yaw) > 45 && !posing && c.mode !== 'sit'){ const uc = N.upperChest ? 'upperChest' : 'chest', ch = T[uc] || [0,0,0]; T[uc] = [ch[0], ch[1] + (G.yaw - Math.sign(G.yaw)*45)*0.5, ch[2]]; } }
+    } else if (c.povGaze){ c.povGaze = null; }
+    if (c.povKiss && !posing){ const P = c.povKiss, w = P.w, hd = T.head || [0,0,0], nk = T.neck || [0,0,0], sp = T.spine || [0,0,0];
+      T.head = [hd[0] + P.down*0.6*w, hd[1] + P.yaw*0.6*w, hd[2] + P.tilt*w]; T.neck = [nk[0] + P.down*0.4*w, nk[1] + P.yaw*0.4*w, nk[2]];
+      if (P.lap){ const ch = T.chest || [0,0,0]; T.spine = [sp[0] + 14*w, sp[1], sp[2]]; T.chest = [ch[0] + 8*w, ch[1], ch[2]]; }
+      else if (c.mode !== 'sit') T.spine = [sp[0] + 5*w, sp[1], sp[2]]; }
     for (const n in N){ const b = N[n], q = T[n] || [0,0,0];
       b.rotation.x += (-q[0]*D - b.rotation.x)*k; b.rotation.y += (q[1]*D - b.rotation.y)*k; b.rotation.z += (-q[2]*D - b.rotation.z)*k; }
     const drop = (posing || c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'hide' || c.mode === 'wc') ? legDropOf(N) : c.mode === 'lie' ? 0 : T._sway !== undefined ? (T._drop !== undefined ? T._drop : legDropOf(N)) - (T._lift || 0) : -(T._bob || 0);
@@ -11106,7 +11231,7 @@ body.zen .poseMoveBar{display:none !important}
         ['relaxed','surprised','sad','angry'].forEach(f => { if (f === hold){ c.faceW[f] += (0.9 - c.faceW[f])*0.15; em.setValue(f, c.faceW[f]); } else if (c.faceW[f] > 0.001){ c.faceW[f] *= 0.85; em.setValue(f, c.faceW[f]); } });
         c.faceW.happy = THREE.MathUtils.lerp(c.faceW.happy, hold ? 0 : t < c.happyUntil ? 1 : (c.mode === 'window' ? 0.4 : 0.15), 0.12); em.setValue('happy', c.faceW.happy); }
       let bl = 0; if (t > c.blinkAt){ const d = t - c.blinkAt; bl = d < 0.08 ? d/0.08 : d < 0.16 ? 1-(d-0.08)/0.08 : 0; if (d >= 0.16) c.blinkAt = t + 2 + Math.random()*3; }
-      em.setValue('blink', (c.mode === 'lie' && c.sleeping) ? 1 : bl*(1 - Math.min(1, c.faceW.happy + c.faceW.relaxed)*0.9));
+      em.setValue('blink', (c.mode === 'lie' && c.sleeping) ? 1 : (c.povKiss && c.povKiss.w > 0.35) ? Math.min(1, (c.povKiss.w - 0.35)/0.4) : bl*(1 - Math.min(1, c.faceW.happy + c.faceW.relaxed)*0.9));
       // Keep the selected Japanese vowel shape active while other face controls animate.
       const vowel = c.propFaceMouth || c.mouthVowel || 'neutral';
       // Priority: transparent-mirror motion/contact > speech lip-sync > measured
@@ -11114,7 +11239,9 @@ body.zen .poseMoveBar{display:none !important}
       const mirrorMouthPriority = !!(c.transparentMirrorActive && c.propUse && c.propUse.id === 'mirror' && c.propUse.motion);
       const talk = c.talking && !mirrorMouthPriority ? 0.25 + 0.6*Math.abs(Math.sin(t*15 + Math.sin(t*4.3)*2)) : 0;
       const fitM = mouthFitTick(c, t, dt), useFit = fitM && !talk;
-      ['aa','ih','ou','ee','oh'].forEach(n => {
+      const kissW = c.povKiss && !talk ? c.povKiss.w : 0;
+      if (kissW > 0.01){ ['aa','ih','ee','oh'].forEach(n => { try { em.setValue(n, 0); } catch(e){} }); try { em.setValue('ou', 0.35*kissW); } catch(e){} }
+      else ['aa','ih','ou','ee','oh'].forEach(n => {
         try {
           em.setValue(n, useFit ? Math.min(1, fitM[n] || 0)
             : (talk && vowel === 'neutral') ? (n === 'aa' ? talk : n === 'oh' ? talk*0.3 : 0)
@@ -11148,7 +11275,7 @@ body.zen .poseMoveBar{display:none !important}
     }
     setTongueExpressions(c, ps, dt, posing);
     // Manual eye sliders take control during pose editing; restore camera tracking outside pose mode.
-    if (c.vrm.lookAt) c.vrm.lookAt.target = posing ? (ps.gaze === 'camera' ? camera : null) : camera;
+    if (c.vrm.lookAt) c.vrm.lookAt.target = (pov || !posing) ? camera : (ps.gaze === 'camera' ? camera : null);
     applyPropGrip(c);
     c.vrm.update(dt);
     applyMirrorMouthMorphBoost(c);
