@@ -2245,7 +2245,7 @@ body.zen .poseMoveBar{display:none !important}
     if (freeCamera){ freeCamera = false; setCamLabel(); $('camModeBtn').setAttribute('aria-pressed', 'false'); }
     controlled = false; updateBar();
     pov = {x:0, z:0, yaw:0, pitch:0, h:store.get('povEye', 1.55), lean:0, leanTo:0, sitDrop:0, seat:null, hold:null, hug:null, place, walk:0, moving:false, pat:null, greet:new Map(), close:new Map(), love:new Map()};
-    povSpawn();
+    povSpawn(); pov.body = pov.yaw;
     camera.near = 0.03; camera.updateProjectionMatrix();
     povHud.hidden = false; povEyeLabel();
     $('povBtn').setAttribute('aria-pressed', 'true'); $('povBtn').setAttribute('aria-label', '主観モードを終わる'); $('povBtn').title = '主観モードを終わる';
@@ -2297,7 +2297,7 @@ body.zen .poseMoveBar{display:none !important}
     if (t - (pov.love.get(c) ?? -99) > 6){ pov.love.set(c, t); affection++; store.set('affection', affection); showStats(); }
   }
   function povFrame(t, dt){
-    if (pov.place !== place){ povRelease(); pov.place = place; povSpawn(); }
+    if (pov.place !== place){ povRelease(); pov.place = place; povSpawn(); pov.body = pov.yaw; }
     // walk
     let ix = povMv.x, iy = povMv.y;
     if (povKeys.has('w') || povKeys.has('arrowup')) iy -= 1;
@@ -2308,6 +2308,10 @@ body.zen .poseMoveBar{display:none !important}
     if (povKeys.has('arrowright')) pov.yaw -= dt*1.8;
     const L = Math.hypot(ix, iy); if (L > 1){ ix /= L; iy /= L; }
     if (pov.seat || pov.hug){ if (pov.seat && L > 0.6) povStand(); ix = iy = 0; }
+    if (pov.body === undefined) pov.body = pov.yaw;
+    { const off = wrap(pov.yaw - pov.body);
+      if (Math.hypot(ix, iy) > 0.05 || pov.hug) pov.body += off*Math.min(1, dt*5);        // walking (or hugging): the body faces where you look
+      else if (Math.abs(off) > 1.75) pov.body += off - Math.sign(off)*1.75; }        // looking far behind: turn the body a little
     pov.moving = Math.hypot(ix, iy) > 0.05;
     if (pov.moving){
       const sp = (pov.hold ? 0.8 : 1.3)*dt, fx = -Math.sin(pov.yaw), fz = -Math.cos(pov.yaw), rx = Math.cos(pov.yaw), rz = -Math.sin(pov.yaw);
@@ -2386,13 +2390,18 @@ body.zen .poseMoveBar{display:none !important}
   const pFwd = () => new THREE.Vector3(-Math.sin(pov.yaw), 0, -Math.cos(pov.yaw));
   const pRight = () => new THREE.Vector3(Math.cos(pov.yaw), 0, -Math.sin(pov.yaw));
   const pHead = () => (pov.yaw + Math.PI);   // the heading (character convention) the player faces
+  // The player's body direction is kept apart from where they look: it turns with walking, but looking
+  // around while standing still doesn't turn it (until you look more than ~100° away). Whoever holds your
+  // hand stays at your body's side, so you can turn your head to look at her without her walking off.
+  const bFwd = () => new THREE.Vector3(-Math.sin(pov.body), 0, -Math.cos(pov.body));
+  const bRight = () => new THREE.Vector3(Math.cos(pov.body), 0, -Math.sin(pov.body));
   const nodeW = (c, n) => c.nodes && c.nodes[n] ? c.nodes[n].getWorldPosition(new THREE.Vector3()) : null;
   // second hand + arm (left), for hugs
   const povHandL = povHand.clone(); povHandL.visible = false; scene.add(povHandL);
   const povArmL = povArm.clone(); povArmL.visible = false; scene.add(povArmL);
   function povArmsOff(){ povHandL.visible = false; povArmL.visible = false; if (!pov || !pov.pat){ povHand.visible = false; povArm.visible = false; } }
   function povPlaceArm(hand, arm, at, side, rotY, roll){
-    const r = pRight(), f = pFwd(), eye = pov.h - pov.sitDrop + pov.lean;
+    const r = bRight(), f = bFwd(), eye = pov.h - pov.sitDrop + pov.lean;
     hand.position.copy(at); hand.rotation.set(-0.15, rotY, roll || 0); hand.visible = true; hand.updateMatrixWorld();
     const wrist = new THREE.Vector3(0, 0, 0.05).applyMatrix4(hand.matrixWorld);
     const sh = new THREE.Vector3(pov.x, eye - 0.36, pov.z).addScaledVector(r, 0.22*side).addScaledVector(f, 0.02);
@@ -2402,13 +2411,19 @@ body.zen .poseMoveBar{display:none !important}
   }
   // -- companions' movement (called from the per-character chain while c.povWith is set) --
   function povMove(c, t, dt){
-    const w = c.povWith, f = pFwd(), r = pRight();
+    const w = c.povWith, f = pFwd(), r = pRight(), bf = bFwd(), br = bRight();
     if (c.place !== place || c.hiding){ povSetWith(c, null); return false; }
     let tx, tz, stopTurn = null, near = 0.08;
-    if (w.mode === 'hold'){ tx = pov.x + r.x*0.5; tz = pov.z + r.z*0.5; stopTurn = pHead();
+    if (w.mode === 'hold'){ tx = pov.x + br.x*0.55; tz = pov.z + br.z*0.55; stopTurn = pov.body + Math.PI;
+      // standing still and looking at her: she turns toward you (keeping hold of your hand)
+      if (!pov.moving){ const vx = c.pos.x - pov.x, vz = c.pos.z - pov.z, vl = Math.hypot(vx, vz) || 1;
+        if ((vx*f.x + vz*f.z)/vl > Math.cos(35*D)){ w.lookT = (w.lookT || 0) + dt; } else w.lookT = 0;
+        if (w.lookT > 0.4){ const toMe = Math.atan2(pov.x - c.pos.x, pov.z - c.pos.z); stopTurn += wrap(toMe - stopTurn)*0.65;
+          if (!w.said){ w.said = true; say(pick(['ん？どうしたの？','えへへ…','なあに？']), 1600, c); } } }
+      else { w.lookT = 0; w.said = false; }
       if (!c.ik || !c.ik.left || !c.ik.left.pov){ c.ik = c.ik || {}; c.ik.left = {keep:true, pov:true, w:0, target:() => povHoldPoint(c)}; }
       if (Math.hypot(c.pos.x - pov.x, c.pos.z - pov.z) > 3){ say('あっ、手がはなれちゃった', 1600, c); povSetWith(c, null); return false; } }
-    else if (w.mode === 'follow'){ tx = pov.x - f.x*0.9 + r.x*(w.side || 0.35); tz = pov.z - f.z*0.9 + r.z*(w.side || 0.35); near = 0.35;
+    else if (w.mode === 'follow'){ tx = pov.x - bf.x*0.9 + br.x*(w.side || 0.35); tz = pov.z - bf.z*0.9 + br.z*(w.side || 0.35); near = 0.35;
       stopTurn = Math.atan2(pov.x - c.pos.x, pov.z - c.pos.z); }
     else if (w.mode === 'come'){ tx = pov.x + f.x*0.8; tz = pov.z + f.z*0.8; near = 0.12; stopTurn = Math.atan2(pov.x - c.pos.x, pov.z - c.pos.z);
       if (Math.hypot(tx - c.pos.x, tz - c.pos.z) < near){ povSetWith(c, null); c.heading = stopTurn; c.nextIdea = t + 5; say(pick(['なあに？','来たよ〜','呼んだ？']), 1800, c); return false; } }
@@ -2426,13 +2441,13 @@ body.zen .poseMoveBar{display:none !important}
   }
   function povHoldPoint(c){
     const hips = nodeW(c, 'hips'); if (!hips) return null;
-    const f = pFwd();
+    const f = bFwd();
     return new THREE.Vector3((c.pos.x + pov.x)/2 + f.x*0.07, hips.y - 0.04, (c.pos.z + pov.z)/2 + f.z*0.07);
   }
   function povHoldArm(){
     const c = pov.hold; if (!c || pov.pat) return;
     const p = povHoldPoint(c); if (!p) return;
-    povPlaceArm(povHand, povArm, p, 1, pov.yaw + 0.5, -1.1);
+    povPlaceArm(povHand, povArm, p, 1, pov.body + 0.5, -1.1);
   }
   // -- hugs --
   function povHugTick(t, dt){
@@ -2463,12 +2478,12 @@ body.zen .poseMoveBar{display:none !important}
     }
   }
   // -- actions --
-  function povHoldStart(c){ if (pov.hold) povSetWith(pov.hold, null); povPrep(c); pov.hold = c; c.povWith = {mode:'hold'}; say(pick(['うん、つなご♪','えへへ…','手、あったかいね']), 1800, c); c.happyUntil = clock.elapsedTime + 2; }
+  function povHoldStart(c){ if (pov.hold) povSetWith(pov.hold, null); povPrep(c); pov.hold = c; pov.body = pov.yaw; c.povWith = {mode:'hold'}; say(pick(['うん、つなご♪','えへへ…','手、あったかいね']), 1800, c); c.happyUntil = clock.elapsedTime + 2; }
   function povFollowStart(c){ povPrep(c); const n = chars.filter(o => o.povWith && o.povWith.mode === 'follow').length; c.povWith = {mode:'follow', side: n % 2 ? -0.35 : 0.35}; say(pick(['うん、ついてく！','どこ行くの？','はーい']), 1600, c); }
   function povComeStart(c){ povPrep(c); c.povWith = {mode:'come'}; say(pick(['はーい！','いま行くね','なになに？']), 1400, c); }
   function povHugStart(c){ if (pov.hold === c) pov.hold = null; povPrep(c); c.povWith = {mode:'hug'}; pov.hug = {c, start:clock.elapsedTime, t0:0}; }
   function povSit(seat){
-    pov.seat = seat; seat.by = POV_ME; pov.x = seat.x; pov.z = seat.z; pov.yaw = -Math.PI/2 + 0; pov.pitch = -8*D;
+    pov.seat = seat; seat.by = POV_ME; pov.x = seat.x; pov.z = seat.z; pov.yaw = -Math.PI/2; pov.body = pov.yaw; pov.pitch = -8*D;
     // the one with you (or the nearest who's free) comes and sits next to you
     const cand = (pov.hold && pov.hold.place === place ? [pov.hold] : []).concat(chars.filter(c => c.povWith && c.povWith.mode === 'follow'))
       .concat(chars.filter(c => povFree(c) && c.mode !== 'sit' && Math.hypot(c.pos.x - pov.x, c.pos.z - pov.z) < 4).sort((a, b) => Math.hypot(a.pos.x - pov.x, a.pos.z - pov.z) - Math.hypot(b.pos.x - pov.x, b.pos.z - pov.z)));
@@ -2494,12 +2509,12 @@ body.zen .poseMoveBar{display:none !important}
       if (where === 'street'){ pov.x = HOME.x; pov.z = HOME.z + 2.0; pov.yaw = 0; }
       else if (ad && ad.arrive){ const [ax, az, ah] = ad.arrive; pov.x = ax; pov.z = az; pov.yaw = ah + Math.PI; }
       else povSpawn();
-      pov.pitch = -4*D;
+      pov.pitch = -4*D; pov.body = pov.yaw;
       // companions line up beside / behind you
       const f = pFwd(), r = pRight();
       movers.forEach((c, i) => { if (!c.povWith && where !== 'street') return;
         const hold = c.povWith && c.povWith.mode === 'hold';
-        let x = pov.x + r.x*(hold ? 0.5 : (i % 2 ? -0.5 : 0.5)) + f.x*(hold ? 0 : 0.8 + 0.4*Math.floor(i/2)), z = pov.z + r.z*(hold ? 0.5 : (i % 2 ? -0.5 : 0.5)) + f.z*(hold ? 0 : 0.7 + 0.4*Math.floor(i/2));
+        let x = pov.x + r.x*(hold ? 0.55 : (i % 2 ? -0.5 : 0.5)) + f.x*(hold ? 0 : 0.8 + 0.4*Math.floor(i/2)), z = pov.z + r.z*(hold ? 0.55 : (i % 2 ? -0.5 : 0.5)) + f.z*(hold ? 0 : 0.7 + 0.4*Math.floor(i/2));
         if (!inBounds(x, z) || inObstacle(x, z)) [x, z] = freeSpot();
         c.pos.set(x, 0, z); c.heading = hold ? pHead() : Math.atan2(pov.x - x, pov.z - z); });
       for (let k = 0; k < 10 && !povOk(pov.x, pov.z); k++){ pov.x += f.x*0.2; pov.z += f.z*0.2; }
