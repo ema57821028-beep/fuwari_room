@@ -150,6 +150,10 @@ body.posing .bar,body.posing .more{display:none}
 .rail{position:fixed;z-index:22;right:calc(var(--safeR) + 10px);top:calc(var(--safeT) + 50px);display:flex;flex-direction:column;gap:8px}
 .rail button,.zenExit{width:42px;height:42px;padding:0;display:grid;place-items:center;background:var(--glass);border:1px solid var(--edge);box-shadow:0 3px 12px #0000001f}
 .rail button[aria-pressed="true"]{background:var(--chip-ink);color:var(--card)}
+.povHud{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 62px);transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:6px;padding:5px 6px 5px 12px;border-radius:999px;background:#2b2233d9;color:#fff;font-size:12px;box-shadow:0 3px 12px #0000003a;white-space:nowrap}
+.povHud[hidden]{display:none}
+.povHud button{min-width:28px;height:28px;padding:0 8px;border-radius:999px;border:0;background:#ffffff26;color:#fff;font-size:13px}
+.povHud .povEnd{background:#ff8fb1;color:#2b2233;font-weight:700}
 .rail svg,.zenExit svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .bar button[hidden],.more button[hidden],.rail button[hidden]{display:none}
 .zenExit{position:fixed;z-index:40;right:calc(var(--safeR) + 12px);bottom:calc(var(--safeB) + 12px);display:none;opacity:.5}
@@ -382,6 +386,7 @@ body.zen .poseMoveBar{display:none !important}
 <div class="rail" id="rail">
   <button id="centerBtn" type="button" aria-label="カメラを戻す" title="カメラを戻す"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/></svg></button>
   <button id="camModeBtn" type="button" aria-pressed="false" aria-label="フリーカメラにする" title="フリーカメラにする"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></button>
+  <button id="povBtn" type="button" aria-pressed="false" aria-label="主観モードにする" title="主観モードにする"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/><path d="M12 2v2M12 20v2"/></svg></button>
   <button id="fsBtn" type="button" aria-pressed="false" aria-label="全画面にする" title="全画面にする"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
   <button id="hideUiBtn" type="button" aria-label="ボタンを隠す" title="ボタンを隠す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.9 4.2A10 10 0 0 1 12 4c5 0 9 4.5 10 8a13 13 0 0 1-2.2 3.6M6.6 6.6C4.4 8 2.8 10 2 12c1 3.5 5 8 10 8 1.9 0 3.6-.6 5.1-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2M2 2l20 20"/></svg></button>
 </div>
@@ -2194,6 +2199,156 @@ body.zen .poseMoveBar{display:none !important}
     setCamLabel(); toast(freeCamera ? 'フリーカメラ：ドラッグで自由に見回せます' : '追従カメラに戻しました');
     $('camModeBtn').setAttribute('aria-pressed', String(freeCamera));
   };
+  // ================= 主観モード (first person) =================
+  // The player stands in the room at eye height: the left side of the screen is a walking stick, dragging
+  // elsewhere looks around (WASD / arrow keys on a computer). Characters nearby turn to the player, look
+  // at them, greet them, and can be patted on the head (the action button shows up when one is close and
+  // in front). Tapping a character still talks to her, as in the normal view.
+  const POV_HELLO = ['あ、来てくれたんだ！','やっほー！','ん？どうしたの？','いらっしゃい♪','わ、びっくりした〜'];
+  const POV_CLOSE = ['ち、近いよ〜','わっ、顔ちかい…','えへへ、なあに？'];
+  const POV_PAT = ['えへへ…','くすぐったいよ〜','もっとなでて？','なでなで、すき','ふふ、どうしたの？','…うれしい'];
+  const pick = a => a[Math.floor(Math.random()*a.length)];
+  const povHud = document.createElement('div'); povHud.className = 'povHud'; povHud.hidden = true;
+  povHud.innerHTML = '<span>👁 主観</span><span class="povH"></span><button type="button" class="povDown" aria-label="目線を下げる">−</button><button type="button" class="povUp" aria-label="目線を上げる">＋</button><button type="button" class="povEnd">終了</button>';
+  document.body.appendChild(povHud);
+  const povEyeLabel = () => { povHud.querySelector('.povH').textContent = '目線 ' + Math.round((pov ? pov.h : store.get('povEye', 1.55))*100) + 'cm'; };
+  const povSetEye = d => { if (!pov) return; pov.h = THREE.MathUtils.clamp(Math.round((pov.h + d)*100)/100, 0.9, 1.85); store.set('povEye', pov.h); povEyeLabel(); };
+  povHud.querySelector('.povDown').onclick = () => povSetEye(-0.05);
+  povHud.querySelector('.povUp').onclick = () => povSetEye(0.05);
+  povHud.querySelector('.povEnd').onclick = () => endPov();
+  // a simple hand for patting
+  const povHand = new THREE.Group(); povHand.visible = false; scene.add(povHand);
+  { const skin = new THREE.MeshLambertMaterial({color:0xffdcc8});
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.045, 14, 10), skin); palm.scale.set(1, 0.38, 1.1); povHand.add(palm);
+    [-0.03, -0.01, 0.01, 0.03].forEach((x, i) => { const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.045 - Math.abs(i - 1.5)*0.006, 4, 8), skin);
+      f.rotation.x = Math.PI/2 + 0.25; f.position.set(x, -0.006, -0.06); povHand.add(f); });
+    const th = new THREE.Mesh(new THREE.CapsuleGeometry(0.01, 0.03, 4, 8), skin); th.rotation.set(Math.PI/2, 0, 0.9); th.position.set(-0.05, -0.008, -0.01); povHand.add(th); }
+  // the player's forearm, from the hand back toward the bottom of the view, so the hand reads as "mine"
+  const povArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.021, 1, 4, 10), new THREE.MeshLambertMaterial({color:0xffdcc8})); povArm.visible = false; scene.add(povArm);
+  const povOk = (x, z) => inBounds(x, z) && !inObstacle(x, z) &&
+    !chars.some(o => o.place === place && o.mode !== 'away' && Math.hypot(o.pos.x - x, o.pos.z - z) < 0.3);
+  function povSpawn(){
+    const c = sel && sel.place === place && sel.mode !== 'away' ? sel : null;
+    if (c){ for (const d of [1.4, 1.1, 1.8, 0.9]) for (const a of [0, 0.6, -0.6, 1.2, -1.2, Math.PI]){
+        const x = c.pos.x + Math.sin(c.heading + a)*d, z = c.pos.z + Math.cos(c.heading + a)*d;
+        if (povOk(x, z)){ pov.x = x; pov.z = z; pov.yaw = Math.atan2(x - c.pos.x, z - c.pos.z); pov.pitch = -6*D; return; } } }
+    const b = bounds(); pov.x = (b.x0 + b.x1)/2; pov.z = (b.z0 + b.z1)/2; pov.yaw = 0; pov.pitch = -4*D;
+    for (let i = 0; i < 40 && !povOk(pov.x, pov.z); i++){ pov.x = b.x0 + 0.4 + Math.random()*(b.x1 - b.x0 - 0.8); pov.z = b.z0 + 0.4 + Math.random()*(b.z1 - b.z0 - 0.8); }
+  }
+  function startPov(){
+    if (poseMode){ toast('ポーズモード中は主観モードにできないよ'); return; }
+    if (freeCamera){ freeCamera = false; setCamLabel(); $('camModeBtn').setAttribute('aria-pressed', 'false'); }
+    controlled = false; updateBar();
+    pov = {x:0, z:0, yaw:0, pitch:0, h:store.get('povEye', 1.55), lean:0, leanTo:0, place, walk:0, moving:false, pat:null, greet:new Map(), close:new Map(), love:new Map()};
+    povSpawn();
+    camera.near = 0.03; camera.updateProjectionMatrix();
+    povHud.hidden = false; povEyeLabel();
+    $('povBtn').setAttribute('aria-pressed', 'true'); $('povBtn').setAttribute('aria-label', '主観モードを終わる'); $('povBtn').title = '主観モードを終わる';
+    toast('主観モード：左側で歩いて、右側をドラッグで見回してね');
+  }
+  function endPov(){
+    if (!pov) return;
+    pov = null; povMoveId = null; povMv = {x:0, y:0}; stick.style.display = 'none'; povHand.visible = false; povArm.visible = false;
+    camera.near = 0.1; camera.updateProjectionMatrix(); snapCam = true;
+    povHud.hidden = true; actionFn = null; actionBtn.hidden = true;
+    $('povBtn').setAttribute('aria-pressed', 'false'); $('povBtn').setAttribute('aria-label', '主観モードにする'); $('povBtn').title = '主観モードにする';
+  }
+  $('povBtn').onclick = () => { if (pov) endPov(); else startPov(); };
+  const povKeys = new Set();
+  addEventListener('keydown', e => { if (!pov || /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) return; povKeys.add(e.key.toLowerCase()); });
+  addEventListener('keyup', e => povKeys.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => povKeys.clear());
+  function povCharTick(c, t, dt){
+    if (c.place !== place || c.mode === 'away' || c.hiding) return;
+    const dx = pov.x - c.pos.x, dz = pov.z - c.pos.z, d = Math.hypot(dx, dz);
+    const free = !c.anim && !c.poseActive && !usingProp(c) && !c.pair;
+    if (d < 2.4 && c.mode === 'idle' && free){
+      c.heading += wrap(Math.atan2(dx, dz) - c.heading)*Math.min(1, dt*3);   // turn to the player
+      c.nextIdea = Math.max(c.nextIdea, t + 1.5);                             // and stay while they're close
+    }
+    if (d < 1.7 && free && t - (pov.greet.get(c) ?? -99) > 30){ pov.greet.set(c, t); say(pick(POV_HELLO), 2200, c); c.happyUntil = t + 1.5; }
+    if (d < 0.45 && free && t - (pov.close.get(c) ?? -99) > 15){ pov.close.set(c, t); say(pick(POV_CLOSE), 1800, c); }
+  }
+  function povPat(c, t){
+    if (c.mode === 'walk'){ c.mode = 'idle'; c.target = null; c.path = null; c.after = null; }
+    // how high the top of her head (hair included) is above the head bone: the hand rests there
+    // (measured a little toward the player, on the front of the crown, so the hand stays in view from below)
+    let top = 0.16; const head = c.vrm && c.vrm.humanoid.getNormalizedBoneNode('head');
+    const tx = pov.x - c.pos.x, tz = pov.z - c.pos.z, tl = Math.hypot(tx, tz) || 1, FWD = 0.06;
+    if (head){ const hp = head.getWorldPosition(new THREE.Vector3()), rc = new THREE.Raycaster();
+      const meshes = []; c.vrm.scene.traverse(o => { if (o.isMesh && o.visible) meshes.push(o); });
+      // several rays over the crown; the lowest hit ignores thin things sticking up (ahoge, ribbons, headdresses)
+      const ys = [];
+      for (const [a, b] of [[0, 0], [0.035, 0], [-0.035, 0], [0, 0.03], [0, -0.03]]){
+        const sx = hp.x + tx/tl*(FWD + b) + (-tz/tl)*a, sz = hp.z + tz/tl*(FWD + b) + (tx/tl)*a;
+        rc.set(new THREE.Vector3(sx, hp.y + 0.6, sz), new THREE.Vector3(0, -1, 0)); rc.far = 0.6;
+        const h = rc.intersectObjects(meshes, false)[0]; if (h) ys.push(h.point.y - hp.y); }
+      if (ys.length) top = THREE.MathUtils.clamp(Math.min(...ys), 0.06, 0.4); }
+    pov.pat = {c, t0:t, top, ox:tx/tl*FWD, oz:tz/tl*FWD};
+    c.happyUntil = t + 3; c.faceHold = {f:'relaxed', until:t + 3.2}; c.nextIdea = Math.max(c.nextIdea, t + 4);
+    say(pick(POV_PAT), 2200, c);
+    if (t - (pov.love.get(c) ?? -99) > 6){ pov.love.set(c, t); affection++; store.set('affection', affection); showStats(); }
+  }
+  function povFrame(t, dt){
+    if (pov.place !== place){ pov.place = place; povSpawn(); }
+    // walk
+    let ix = povMv.x, iy = povMv.y;
+    if (povKeys.has('w') || povKeys.has('arrowup')) iy -= 1;
+    if (povKeys.has('s') || povKeys.has('arrowdown')) iy += 1;
+    if (povKeys.has('a')) ix -= 1;
+    if (povKeys.has('d')) ix += 1;
+    if (povKeys.has('arrowleft')) pov.yaw += dt*1.8;
+    if (povKeys.has('arrowright')) pov.yaw -= dt*1.8;
+    const L = Math.hypot(ix, iy); if (L > 1){ ix /= L; iy /= L; }
+    pov.moving = L > 0.05;
+    if (pov.moving){
+      const sp = 1.3*dt, fx = -Math.sin(pov.yaw), fz = -Math.cos(pov.yaw), rx = Math.cos(pov.yaw), rz = -Math.sin(pov.yaw);
+      const mx = (fx*(-iy) + rx*ix)*sp, mz = (fz*(-iy) + rz*ix)*sp;
+      if (povOk(pov.x + mx, pov.z)) pov.x += mx;
+      if (povOk(pov.x, pov.z + mz)) pov.z += mz;
+      pov.walk += dt*Math.min(1, L);
+    }
+    // the action button: pat the character in front
+    let best = null, bd = 1.05;
+    const fx = -Math.sin(pov.yaw), fz = -Math.cos(pov.yaw);
+    chars.forEach(o => { if (o.place !== place || o.mode === 'away' || o.hiding) return;
+      const dx = o.pos.x - pov.x, dz = o.pos.z - pov.z, d = Math.hypot(dx, dz); if (d >= bd || d < 0.05) return;
+      if ((dx*fx + dz*fz)/d < Math.cos(45*D)) return; best = o; bd = d; });
+    if (best && !pov.pat){ const o = best; actionFn = () => povPat(o, clock.elapsedTime); actionBtn.textContent = 'なでる'; actionBtn.hidden = false; }
+    else { actionFn = null; actionBtn.hidden = true; }
+    // the patting hand
+    pov.lean += ((pov.leanTo || 0) - pov.lean)*Math.min(1, dt*7);
+    const P = pov.pat;
+    if (P){
+      const u = t - P.t0, head = P.c.vrm && P.c.vrm.humanoid.getNormalizedBoneNode('head');
+      if (u > 2.6 || !head || P.c.place !== place){ pov.pat = null; povHand.visible = false; povArm.visible = false; pov.leanTo = 0; }
+      else {
+        const hp = head.getWorldPosition(new THREE.Vector3()), k = Math.max(0, Math.min(1, (u - 0.25)/0.25, (2.6 - u)/0.3));
+        const rx = Math.cos(pov.yaw), rz = -Math.sin(pov.yaw), sw = Math.sin(u*9)*0.035;
+        povHand.position.set(hp.x + P.ox + rx*sw, hp.y + P.top + 0.012 + 0.08*(1 - k) + Math.abs(Math.cos(u*9))*0.006, hp.z + P.oz + rz*sw);
+        // lean in a little (so the eyes are above her head and the hand can be seen) and look at her
+        const ddx = hp.x - pov.x, ddz = hp.z - pov.z, hd = Math.hypot(ddx, ddz), a = Math.min(1, dt*5);
+        pov.leanTo = Math.max(0, hp.y + P.top + 0.1 - pov.h);
+        const eye = pov.h + pov.lean;
+        if (hd > 0.1){ pov.yaw += wrap(Math.atan2(-ddx, -ddz) - pov.yaw)*a; pov.pitch += (Math.atan2(hp.y + P.top*0.6 - eye, hd) - pov.pitch)*a; }
+        povHand.rotation.set(-0.15, pov.yaw, sw*2);
+        povHand.visible = true;
+        const wrist = new THREE.Vector3(0, 0, 0.05).applyMatrix4(povHand.updateMatrixWorld() || povHand.matrixWorld);
+        const shoulder = new THREE.Vector3(pov.x + rx*0.24, pov.h + pov.lean - 0.36, pov.z + rz*0.24).addScaledVector(new THREE.Vector3(fx, 0, fz), 0.02);
+        const dir = shoulder.clone().sub(wrist), len = dir.length();
+        povArm.position.copy(wrist).addScaledVector(dir, 0.5); povArm.scale.set(1, len, 1);
+        povArm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()); povArm.visible = true;
+      }
+    }
+  }
+  function povCamera(){
+    const bob = pov.moving ? Math.sin(pov.walk*9)*0.012 : 0, cp = Math.cos(pov.pitch);
+    const y = pov.h + pov.lean + bob;
+    camera.position.set(pov.x, y, pov.z);
+    camera.lookAt(pov.x - Math.sin(pov.yaw)*cp, y + Math.sin(pov.pitch), pov.z - Math.cos(pov.yaw)*cp);
+    camPos.copy(camera.position);
+    sun.position.set(pov.x + 4, 9, pov.z + 6); sun.target.position.set(pov.x, 0, pov.z);
+  }
   function setCamLabel(){ const t = freeCamera ? '追従カメラに戻す' : 'フリーカメラにする'; $('camModeBtn').setAttribute('aria-label', t); $('camModeBtn').title = t; }
   const actionBtn = $('action'); let actionFn = null;
   actionBtn.onclick = () => { if (actionFn) actionFn(); };
@@ -4991,6 +5146,7 @@ body.zen .poseMoveBar{display:none !important}
   let moveId = null, moveO = {x:0,y:0}, mv = {x:0,y:0}, camId = null, last = {x:0,y:0}, dragMoved = 0;
   let yaw = 0.25, pitch = 24*D, dist = 5.0, snapCam = true;
   let freeCamera = false;
+  let pov = null, povMoveId = null, povMv = {x:0, y:0};   // first-person ("主観") mode
   const freeLook = new THREE.Vector3(0, 1.0, 0);
   let ringDrag = null, bodyDrag = null;
   // pose mode: what touching a character does. 'lock' = nothing (the camera turns), 'move' = drag to move, 'turn' = drag to turn
@@ -5062,12 +5218,17 @@ body.zen .poseMoveBar{display:none !important}
         e.preventDefault(); return;
       }
     }
+    if (pov && e.clientX < innerWidth*0.45 && povMoveId === null){   // first-person: the left side is the player's own walking stick
+      povMoveId = e.pointerId; moveO = {x:e.clientX, y:e.clientY};
+      stick.style.left = e.clientX+'px'; stick.style.top = e.clientY+'px'; stick.style.display = 'block'; knob.style.transform = 'translate(-50%,-50%)'; return; }
     if (canMove() && !poseMode && !(sel && sel.anim) && e.clientX < innerWidth*0.45 && moveId === null){ /* no move stick during a motion: the swipe turns the camera instead */ moveId = e.pointerId; moveO = {x:e.clientX, y:e.clientY};
       stick.style.left = e.clientX+'px'; stick.style.top = e.clientY+'px'; stick.style.display = 'block'; knob.style.transform = 'translate(-50%,-50%)'; return; }
     if (camId === null){ camId = e.pointerId; last = {x:e.clientX, y:e.clientY}; dragMoved = 0; }
   });
   addEventListener('pointermove', e => {
     if (pinch.has(e.pointerId)) pinch.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if (pov && e.pointerId === povMoveId){ let dx = e.clientX - moveO.x, dy = e.clientY - moveO.y, L = Math.hypot(dx,dy), M = 48; if (L > M){ dx *= M/L; dy *= M/L; }
+      povMv = {x:dx/M, y:dy/M}; knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`; return; }
     if (propDragId !== null && e.pointerId === propDragId && propPlacing){ const h = bodyHit(propPlacing.c, e.clientX, e.clientY); if (h) dragPropTo(h); e.preventDefault(); return; }
     if (closetSpin && e.pointerId === closetSpin.id){ const sc = closetSpin.c, dh = (e.clientX - closetSpin.lastX)*0.012; sc.spinTween = null; sc.heading += dh; if (sc.pair && sc.anim){ sc.pair.heading = sc.heading; sc.pair.pos.copy(sc.pos); } closetSpin.lastX = e.clientX; e.preventDefault(); return; }
     if (ringDrag && e.pointerId === ringDrag.id){
@@ -5097,11 +5258,13 @@ body.zen .poseMoveBar{display:none !important}
     if (cams.length === 2){ const [a,b] = cams.map(k => pinch.get(k)); const d = Math.hypot(a.x-b.x, a.y-b.y), center = {x:(a.x+b.x)/2,y:(a.y+b.y)/2}; if (pinchD) dist = THREE.MathUtils.clamp(dist*pinchD/Math.max(1,d), 0.35, 12); if (freeCamera && pinchCenter){ const dx=center.x-pinchCenter.x, dy=center.y-pinchCenter.y; const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)), up=new THREE.Vector3(0,1,0), scale=dist*0.0018; freeLook.addScaledVector(right,-dx*scale); freeLook.addScaledVector(up,dy*scale); freeLook.x=THREE.MathUtils.clamp(freeLook.x,-7,7); freeLook.y=THREE.MathUtils.clamp(freeLook.y,0.05,5.5); } pinchD = d; pinchCenter=center; dragMoved = 99; return; }
     if (e.pointerId !== camId) return;
     const dx = e.clientX - last.x, dy = e.clientY - last.y; dragMoved += Math.abs(dx) + Math.abs(dy);
+    if (pov){ pov.yaw -= dx*0.005; pov.pitch = THREE.MathUtils.clamp(pov.pitch - dy*0.004, -75*D, 75*D); last = {x:e.clientX, y:e.clientY}; return; }
     yaw -= dx*0.007;
     pitch = THREE.MathUtils.clamp(pitch + dy*0.004, -88*D, 88*D);
     last = {x:e.clientX, y:e.clientY};
   });
   const up = e => { pinch.delete(e.pointerId); if (pinch.size < 2){ pinchD = 0; pinchCenter = null; }
+    if (e.pointerId === povMoveId){ povMoveId = null; povMv = {x:0, y:0}; stick.style.display = 'none'; return; }
     if (propDragId !== null && e.pointerId === propDragId){ propDragId = null; settleDraggedProp(); return; }
     if (closetSpin && e.pointerId === closetSpin.id){ closetSpin = null; return; }
     if (ringDrag && e.pointerId === ringDrag.id){ ringDrag = null; return; }
@@ -10588,6 +10751,7 @@ body.zen .poseMoveBar{display:none !important}
       else if (c.faceTo && t >= c.modeUntil) c.faceTo = null;
       c.speed += ((moving ? (running ? 1.25 : 1) : 0) - c.speed)*Math.min(1, dt*6);
       if (c.hopV !== 0 || c.hop > 0){ c.hop += c.hopV*dt; c.hopV -= 9.8*dt; if (c.hop <= 0){ c.hop = 0; c.hopV = 0; } }
+      if (pov) povCharTick(c, t, dt);
       c.group.position.set(c.pos.x, c.pos.y + c.hop + ((c.poseActive || usingProp(c)) ? (c.poseFloorOffset || 0) : 0), c.pos.z); c.group.rotation.y = c.heading;
       animate(c, t, dt, moving, running);
     });
@@ -10665,8 +10829,10 @@ body.zen .poseMoveBar{display:none !important}
       if (Math.hypot(cn.m.position.x - c.pos.x, cn.m.position.z - c.pos.z) < 0.8){ cn.m.visible = false; cn.back = t + 25; coinCount += 20; store.set('coins', coinCount); showStats(); say('コインみっけ！ +20', 1200); }
     });
 
-    // Camera: character-follow mode or independent room free-camera mode.
-    if (freeCamera || !c || c.place !== place || hideGame){
+    if (pov) povFrame(t, dt);
+    // Camera: first-person, character-follow mode or independent room free-camera mode.
+    if (pov){ povCamera(); }
+    else if (freeCamera || !c || c.place !== place || hideGame){
       const want = new THREE.Vector3(freeLook.x + Math.sin(yaw)*Math.cos(pitch)*dist, freeLook.y + Math.sin(pitch)*dist, freeLook.z + Math.cos(yaw)*Math.cos(pitch)*dist);
       if (place === 'street'){ const dir = want.clone().sub(freeLook); const full = dir.length(); dir.normalize(); ray.set(freeLook, dir); ray.far = full; const hit = ray.intersectObjects(occluders, false)[0]; if (hit) want.copy(freeLook).addScaledVector(dir, Math.max(0.45, hit.distance - 0.2)); }
       if (snapCam){ camPos.copy(want); snapCam = false; } else camPos.lerp(want, Math.min(1, dt*6));
