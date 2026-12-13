@@ -150,6 +150,9 @@ body.posing .bar,body.posing .more{display:none}
 .rail{position:fixed;z-index:22;right:calc(var(--safeR) + 10px);top:calc(var(--safeT) + 50px);display:flex;flex-direction:column;gap:8px}
 .rail button,.zenExit{width:42px;height:42px;padding:0;display:grid;place-items:center;background:var(--glass);border:1px solid var(--edge);box-shadow:0 3px 12px #0000001f}
 .rail button[aria-pressed="true"]{background:var(--chip-ink);color:var(--card)}
+.povNear{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 104px);transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:#2b2233d9;color:#fff;font-size:12px;box-shadow:0 3px 12px #0000003a;white-space:nowrap}
+.povNear input{width:min(46vw,200px);accent-color:#ff8fb1}
+.povNear b{font-weight:700;min-width:3.6em;text-align:right}
 .povHud{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 62px);transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:6px;padding:5px 6px 5px 12px;border-radius:999px;background:#2b2233d9;color:#fff;font-size:12px;box-shadow:0 3px 12px #0000003a;white-space:nowrap}
 .povHud[hidden]{display:none}
 .povHud button{min-width:28px;height:28px;padding:0 8px;border-radius:999px;border:0;background:#ffffff26;color:#fff;font-size:13px}
@@ -2412,6 +2415,7 @@ body.zen .poseMoveBar{display:none !important}
   }
   function endPov(){
     if (!pov) return;
+    povNearShow(null);
     if (pov.me && window.__pairOnPovEnd) window.__pairOnPovEnd(true);
     povRelease();
     pov = null; povActs.hidden = true; povActsKey = ''; povMoveId = null; povMv = {x:0, y:0}; stick.style.display = 'none'; povHand.visible = false; povArm.visible = false;
@@ -2486,6 +2490,7 @@ body.zen .poseMoveBar{display:none !important}
     if (t - (pov.love.get(c) ?? -99) > 6){ pov.love.set(c, t); affection++; store.set('affection', affection); showStats(); }
   }
   function povFrame(t, dt){
+    povNearShow(pov.kiss ? 'kiss' : (pov.me && window.__pairSelf) ? 'pair' : null);
     // 2人用モーションに自分で参加中: 体はモーションに任せて、見回すだけ
     if (pov.me){
       const G = window.__pairSelf;
@@ -2566,15 +2571,17 @@ body.zen .poseMoveBar{display:none !important}
       const G = window.__pairSelf, e = G.eye(), f = e.fwd;
       const yaw = Math.atan2(-f.x, -f.z) + pov.yaw;
       const pitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(f.y, -1, 1)) + pov.pitch, -85*D, 85*D), cp = Math.cos(pitch);
-      camera.position.copy(e.pos);
-      camera.lookAt(e.pos.x - Math.sin(yaw)*cp, e.pos.y + Math.sin(pitch), e.pos.z - Math.cos(yaw)*cp);
+      const ld = new THREE.Vector3(-Math.sin(yaw)*cp, Math.sin(pitch), -Math.cos(yaw)*cp), back = povPairDist();
+      camera.position.copy(e.pos).addScaledVector(ld, -back);
+      if (back > 0.01) camera.position.y = Math.max(camera.position.y, 0.15);
+      camera.lookAt(camera.position.clone().add(ld));
       camPos.copy(camera.position); sun.position.set(e.pos.x + 4, 9, e.pos.z + 6); sun.target.position.set(e.pos.x, 0, e.pos.z); return;
     }
     if (pov.lap && pov.lap.eye){ const e = pov.lap.eye, cp = Math.cos(pov.pitch);
       camera.position.copy(e); camera.lookAt(e.x - Math.sin(pov.yaw)*cp, e.y + Math.sin(pov.pitch), e.z - Math.cos(pov.yaw)*cp);
       const K = pov.kiss;
       if (K && K.lap && K.cam){ const w = K.w, look = new THREE.Vector3(e.x - Math.sin(pov.yaw)*cp, e.y + Math.sin(pov.pitch), e.z - Math.cos(pov.yaw)*cp);
-        camera.position.lerpVectors(e, K.cam, w*0.85); camera.lookAt(look.lerp(K.lips, Math.min(1, w*1.6))); }
+        camera.position.lerpVectors(e, K.cam, w); camera.lookAt(look.lerp(K.lips, Math.min(1, w*1.6))); }
       camPos.copy(camera.position); sun.position.set(e.x + 4, 9, e.z + 6); sun.target.position.set(e.x, 0, e.z); return; }
     const bob = pov.moving ? Math.sin(pov.walk*9)*0.012 : 0, cp = Math.cos(pov.pitch);
     const y = pov.h - pov.sitDrop + pov.lean + bob;
@@ -2716,6 +2723,25 @@ body.zen .poseMoveBar{display:none !important}
   const kissVeil = document.createElement('div');
   kissVeil.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;background:radial-gradient(ellipse at center,rgba(255,200,220,0) 35%,rgba(255,170,200,.55) 100%)';
   document.body.appendChild(kissVeil);
+  // 近接カメラの距離: how far your view pulls back during a kiss / a 2-person motion you're in
+  const povNear = document.createElement('div'); povNear.className = 'povNear'; povNear.hidden = true;
+  povNear.innerHTML = '<span>📷 距離</span><input type="range" min="0" max="100" step="1" aria-label="カメラの距離"><b></b>';
+  document.body.appendChild(povNear);
+  const povNearIn = povNear.querySelector('input'), povNearOut = povNear.querySelector('b');
+  const povNearV = {kiss: Number(store.get('povNearKiss', 0)) || 0, pair: Number(store.get('povNearPair', 0)) || 0};
+  let povNearCtx = null;
+  const povKissDist = () => 0.06 + (povNearV.kiss/100)*0.64;   // 6cm (lips) … 70cm (her whole face)
+  const povPairDist = () => (povNearV.pair/100)*1.4;            // 0 (your eyes) … 1.4m back
+  function povNearShow(ctx){
+    if (ctx === povNearCtx) return;
+    povNearCtx = ctx; povNear.hidden = !ctx;
+    if (ctx){ povNearIn.value = String(povNearV[ctx]); povNearLabel(); }
+  }
+  function povNearLabel(){ const ctx = povNearCtx; if (!ctx) return;
+    povNearOut.textContent = ctx === 'kiss' ? Math.round(povKissDist()*100) + 'cm' : (povPairDist() < 0.01 ? '目線' : Math.round(povPairDist()*100) + 'cm'); }
+  povNearIn.addEventListener('input', () => { const ctx = povNearCtx; if (!ctx) return;
+    povNearV[ctx] = Number(povNearIn.value); store.set(ctx === 'kiss' ? 'povNearKiss' : 'povNearPair', povNearV[ctx]); povNearLabel(); });
+  ['pointerdown','touchstart','mousedown','wheel'].forEach(ev => povNear.addEventListener(ev, e => e.stopPropagation(), {passive:true}));
   const povCanKiss = c => c && c.place === place && !c.hiding && c.mode !== 'away' && !c.anim && !c.poseActive && !usingProp(c) && !c.pair && !c.ride && !c.povLap
     && (['idle','walk','window','sit'].includes(c.mode) || (c.povWith && c.povWith.mode !== 'hug'));
   function povKissStart(c, lap){
@@ -2748,10 +2774,11 @@ body.zen .poseMoveBar{display:none !important}
     const c = K.c, head = c.vrm && c.vrm.humanoid.getNormalizedBoneNode('head');
     if (!head || c.place !== place || c.anim || c.poseActive){ povKissEnd(true); return; }
     const u = t - K.t0;
-    if (u > K.dur){ povKissEnd(); return; }
-    // 0 → 1 while leaning in, hold, then back
+    // 0 → 1 while leaning in, then hold until you choose 離れる (or after a long while), then back
     const ease = x => x*x*(3 - 2*x);
-    K.w = u < 0.9 ? ease(u/0.9) : u < K.dur - 0.8 ? 1 : ease(Math.max(0, (K.dur - u)/0.8));
+    if (K.leaveT){ const v = (t - K.leaveT)/0.8; if (v >= 1){ povKissEnd(); return; } K.w = ease(1 - v); }
+    else { K.w = u < 0.9 ? ease(u/0.9) : 1; if (u > 30) K.leaveT = t; }
+    c.faceHold = {f:'relaxed', until:t + (K.lap ? 9999 : 1.5)}; c.nextIdea = Math.max(c.nextIdea, t + 2); c.modeUntil = Math.max(c.modeUntil || 0, t + 2);
     const hp = head.getWorldPosition(new THREE.Vector3());
     const eyeY = pov.h - pov.sitDrop;
     // she faces you (turning her body if she's standing, just her head if she's sitting)
@@ -2765,8 +2792,8 @@ body.zen .poseMoveBar{display:none !important}
       const sq = c.vrm.scene.getWorldQuaternion(new THREE.Quaternion()).invert(), dq = head.getWorldQuaternion(new THREE.Quaternion()).multiply(sq);
       const f = new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading)).applyQuaternion(dq).normalize(), up = new THREE.Vector3(0, 1, 0).applyQuaternion(dq);
       const lips = hp.clone().addScaledVector(up, 0.03).addScaledVector(f, 0.085);
-      K.lips = lips; K.cam = lips.clone().addScaledVector(f, 0.06);
-      kissVeil.style.opacity = String((K.w*0.9).toFixed(3));
+      K.lips = lips; K.cam = lips.clone().addScaledVector(f, povKissDist());
+      kissVeil.style.opacity = String((K.w*0.9*(1 - povNearV.kiss/100*0.75)).toFixed(3));
       return;
     }
     P.yaw += (THREE.MathUtils.clamp(wrap(toMe - c.heading)/D*0.8, -55, 55) - P.yaw)*Math.min(1, dt*5);
@@ -2774,8 +2801,8 @@ body.zen .poseMoveBar{display:none !important}
     // where your eyes go: just in front of her lips, from your side
     const dir = new THREE.Vector3(pov.x - hp.x, 0, pov.z - hp.z); if (dir.lengthSq() < 1e-6) dir.set(Math.sin(c.heading), 0, Math.cos(c.heading)); dir.normalize();
     const lips = hp.clone().addScaledVector(dir, 0.085); lips.y += 0.03;
-    K.lips = lips; K.cam = lips.clone().addScaledVector(dir, 0.06); K.cam.y += 0.012;
-    kissVeil.style.opacity = String((K.w*0.9).toFixed(3));
+    K.lips = lips; K.cam = lips.clone().addScaledVector(dir, povKissDist()); K.cam.y += 0.012;
+    kissVeil.style.opacity = String((K.w*0.9*(1 - povNearV.kiss/100*0.75)).toFixed(3));
     if (u > 1.0 && !K.blush){ K.blush = true; c.happyUntil = 0; }
   }
   function povHugStart(c){ if (pov.hold === c) pov.hold = null; povPrep(c); c.povWith = {mode:'hug'}; pov.hug = {c, start:clock.elapsedTime, t0:0}; }
@@ -2878,7 +2905,7 @@ body.zen .poseMoveBar{display:none !important}
   function povUpdateActs(best, t){
     const L = [];
     if (pov.hug){ povSetActs([]); return; }
-    if (pov.kiss){ povSetActs([]); return; }
+    if (pov.kiss){ povSetActs(pov.kiss.leaveT ? [] : [{label:'離れる', fn:() => { if (pov.kiss && !pov.kiss.leaveT) pov.kiss.leaveT = clock.elapsedTime; }}]); return; }
     if (pov.lap){ const lc = pov.lap.c, okK = lc && !lc.anim && !lc.poseActive && lc.place === place;
       povSetActs((okK ? [{label:'キスする', fn:() => povKissStart(lc, true)}] : []).concat([{label:'起きる', fn:povLapEnd, sub:true}])); return; }
     // someone sitting on the sofa next to you / in front of you: lap pillow
