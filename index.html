@@ -2213,22 +2213,181 @@ body.zen .poseMoveBar{display:none !important}
   const POV_PAT = ['えへへ…','くすぐったいよ〜','もっとなでて？','なでなで、すき','ふふ、どうしたの？','…うれしい'];
   const pick = a => a[Math.floor(Math.random()*a.length)];
   const povHud = document.createElement('div'); povHud.className = 'povHud'; povHud.hidden = true;
-  povHud.innerHTML = '<span>👁 主観</span><span class="povH"></span><button type="button" class="povDown" aria-label="目線を下げる">−</button><button type="button" class="povUp" aria-label="目線を上げる">＋</button><button type="button" class="povEnd">終了</button>';
+  povHud.innerHTML = '<span>👁 主観</span><span class="povH"></span><button type="button" class="povDown" aria-label="目線を下げる">−</button><button type="button" class="povUp" aria-label="目線を上げる">＋</button><button type="button" class="povLook" aria-label="腕の見た目を変える" title="腕の見た目（どのキャラに似せるか）">🙋</button><button type="button" class="povSleeve" aria-label="袖を変える" title="袖">👕</button><button type="button" class="povEnd">終了</button>';
   document.body.appendChild(povHud);
   const povEyeLabel = () => { povHud.querySelector('.povH').textContent = '目線 ' + Math.round((pov ? pov.h : store.get('povEye', 1.55))*100) + 'cm'; };
   const povSetEye = d => { if (!pov) return; pov.h = THREE.MathUtils.clamp(Math.round((pov.h + d)*100)/100, 0.9, 1.85); store.set('povEye', pov.h); povEyeLabel(); };
   povHud.querySelector('.povDown').onclick = () => povSetEye(-0.05);
   povHud.querySelector('.povUp').onclick = () => povSetEye(0.05);
   povHud.querySelector('.povEnd').onclick = () => endPov();
-  // a simple hand for patting
-  const povHand = new THREE.Group(); povHand.visible = false; scene.add(povHand);
-  { const skin = new THREE.MeshLambertMaterial({color:0xffdcc8});
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.045, 14, 10), skin); palm.scale.set(1, 0.38, 1.1); povHand.add(palm);
-    [-0.03, -0.01, 0.01, 0.03].forEach((x, i) => { const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.045 - Math.abs(i - 1.5)*0.006, 4, 8), skin);
-      f.rotation.x = Math.PI/2 + 0.25; f.position.set(x, -0.006, -0.06); povHand.add(f); });
-    const th = new THREE.Mesh(new THREE.CapsuleGeometry(0.01, 0.03, 4, 8), skin); th.rotation.set(Math.PI/2, 0, 0.9); th.position.set(-0.05, -0.008, -0.01); povHand.add(th); }
-  // the player's forearm, from the hand back toward the bottom of the view, so the hand reads as "mine"
-  const povArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.021, 1, 4, 10), new THREE.MeshLambertMaterial({color:0xffdcc8})); povArm.visible = false; scene.add(povArm);
+  povHud.querySelector('.povLook').onclick = () => {
+    const L = povLookList(), want = store.get('povLookName', null);
+    let i = want === '' ? L.length : L.findIndex(x => x.name === want); if (i < 0) i = sel ? Math.max(0, L.indexOf(sel)) : 0;
+    const n = (i + 1) % (L.length + 1), c = n < L.length ? L[n] : null;
+    store.set('povLookName', c ? c.name : ''); povLookFrom(c);
+    toast(c ? '腕の見た目：' + c.name + 'っぽく' : '腕の見た目：ふつう');
+  };
+  povHud.querySelector('.povSleeve').onclick = () => {
+    const i = POV_SLEEVES.findIndex(x => x[0] === povSleeve), nx = POV_SLEEVES[(i + 1) % POV_SLEEVES.length];
+    povSleeve = nx[0]; store.set('povSleeve', povSleeve); povSleeveApply(); toast('袖：' + nx[1]);
+  };
+  // ---------- the player's own hand & forearm, drawn like a VRM (MToon-style) character ----------
+  // Cel shading in two tones with a coloured shadow, a thin dark outline, a slim wrist, tapered fingers with
+  // nails, and an optional sleeve. Skin / shade / sleeve colours are borrowed from a loaded VRM character.
+  const povBody = (() => {
+    const grad = new THREE.DataTexture(new Uint8Array([200, 170, 170, 255, 255, 255, 255, 255]), 2, 1, THREE.RGBAFormat);
+    grad.minFilter = grad.magFilter = THREE.NearestFilter; grad.generateMipmaps = false; grad.needsUpdate = true;
+    const gradS = new THREE.DataTexture(new Uint8Array([190, 190, 200, 255, 255, 255, 255, 255]), 2, 1, THREE.RGBAFormat);
+    gradS.minFilter = gradS.magFilter = THREE.NearestFilter; gradS.generateMipmaps = false; gradS.needsUpdate = true;
+    const skin = new THREE.MeshToonMaterial({color:0xffe6da, gradientMap:grad});
+    const nail = new THREE.MeshToonMaterial({color:0xffd2d0, gradientMap:grad});
+    const cloth = new THREE.MeshToonMaterial({color:0xf4f2f8, gradientMap:gradS});
+    const cuff = new THREE.MeshToonMaterial({color:0xdcd8e6, gradientMap:gradS});
+    // outline: the back faces pushed out along the normals (the "inverted hull" MToon uses)
+    const outlineMat = (color, w) => { const m = new THREE.MeshBasicMaterial({color, side:THREE.BackSide});
+      m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += normalize(normal) * ' + w.toFixed(5) + ';'); };
+      m.customProgramCacheKey = () => 'povOutline' + w; return m; };
+    const skinLine = outlineMat(0x6b4440, 0.0011), clothLine = outlineMat(0x4a4458, 0.0013);
+    const mesh = (geo, mat, line) => { const g = new THREE.Group(), m = new THREE.Mesh(geo, mat); g.add(m);
+      if (line){ const o = new THREE.Mesh(geo, line); o.renderOrder = -1; g.add(o); } return g; };
+    // a smooth tapered tube along -Z (from base at z=0 to a rounded tip at z=-len)
+    function finger(len, r0, r1){
+      const pts = [], N = 10;
+      pts.push(new THREE.Vector2(0, 0.004));
+      for (let i = 0; i <= N; i++){ const u = i/N, z = -u*(len - r1); pts.push(new THREE.Vector2(r0 + (r1 - r0)*u*u*0.9 + (r1 - r0)*u*0.1, z)); }
+      for (let i = 1; i <= 6; i++){ const a = i/6*Math.PI/2; pts.push(new THREE.Vector2(Math.cos(a)*r1, -(len - r1) - Math.sin(a)*r1)); }
+      pts.reverse(); const g = new THREE.LatheGeometry(pts, 14); g.rotateX(-Math.PI/2); g.rotateX(Math.PI); g.scale(1, 0.86, 1); g.computeVertexNormals(); return g;
+    }
+    function fingerGroup(len, r0, r1, curl, nailOn){
+      // two joints so it bends softly, like a relaxed anime hand
+      const g = new THREE.Group(), l1 = len*0.55, l2 = len*0.5;
+      const a = mesh(finger(l1 + r0*0.6, r0, (r0 + r1)/2), skin, skinLine); g.add(a);
+      const j = new THREE.Group(); j.position.z = -l1; j.rotation.x = -curl; g.add(j);
+      const b = mesh(finger(l2, (r0 + r1)/2, r1), skin, skinLine); j.add(b);
+      if (nailOn){ const n = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), nail); n.scale.set(r1*0.8, r1*0.28, r1*1.25); n.position.set(0, r1*0.62, -l2 + r1*1.35); j.add(n); }
+      return g;
+    }
+    function palmGeo(){
+      // a soft rounded slab: wider at the knuckles, narrowing to the wrist, thin top-to-bottom
+      const g = new THREE.SphereGeometry(1, 28, 18), p = g.attributes.position;
+      for (let i = 0; i < p.count; i++){
+        let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const w = 0.034 - (z > 0 ? z*0.007 : 0);            // narrower toward the wrist (+z)
+        x *= w; z *= 0.041; y *= 0.0125 * (1 - Math.abs(x)/0.06);
+        if (y > 0) y *= 1.15;                               // back of the hand slightly domed
+        p.setXYZ(i, x, y, z);
+      }
+      g.computeVertexNormals(); return g;
+    }
+    function makeHand(){
+      const h = new THREE.Group();
+      h.add(mesh(palmGeo(), skin, skinLine));
+      // fingers: index, middle, ring, little (x from thumb side -> little side for a right hand)
+      [[-0.023, 0.052, 0.0078, 0.0058, -0.06], [-0.0078, 0.058, 0.0080, 0.0060, 0], [0.0078, 0.054, 0.0076, 0.0057, 0.05], [0.0225, 0.043, 0.0068, 0.0051, 0.11]]
+        .forEach(([x, len, r0, r1, spread], i) => { const f = fingerGroup(len, r0, r1, 0.32 + i*0.04, true);
+          f.position.set(x, -0.001, -0.033); f.rotation.set(-0.16 - i*0.02, -spread, 0); h.add(f); });
+      // thumb: from the base of the palm, out to the side and forward
+      const th = fingerGroup(0.046, 0.0095, 0.0064, 0.25, true);
+      th.position.set(-0.027, -0.004, 0.006); th.rotation.set(-0.15, 0.78, 0.55); h.add(th);
+      // wrist stub so the hand joins the forearm without a gap
+      const wr = new THREE.CylinderGeometry(0.0165, 0.019, 0.03, 18); wr.rotateX(Math.PI/2); wr.scale(1.18, 0.82, 1);
+      const w = mesh(wr, skin, skinLine); w.position.set(0, 0.001, 0.045); h.add(w);
+      h.traverse(o => { if (o.isMesh) o.castShadow = false; });
+      return h;
+    }
+    // forearm (unit length along +Y: y=-0.5 at the wrist, +0.5 at the shoulder; scaled in Y by the code that places it)
+    function armGeo(){
+      const pts = [], N = 16;
+      for (let i = 0; i <= N; i++){ const u = i/N, y = -0.5 + u;
+        const r = 0.0172 + 0.0085*Math.sin(Math.min(1, u*1.7)*Math.PI/2) + 0.0035*u;   // slim wrist, fuller forearm, then the upper arm
+        pts.push(new THREE.Vector2(r, y)); }
+      const g = new THREE.LatheGeometry(pts, 18); g.scale(1.12, 1, 0.88); g.computeVertexNormals(); return g;
+    }
+    function sleeveGeo(y0){
+      const pts = [], N = 12;
+      for (let i = 0; i <= N; i++){ const u = i/N, y = y0 + (0.52 - y0)*u; pts.push(new THREE.Vector2(0.034 + 0.004*u, y)); }
+      const g = new THREE.LatheGeometry(pts, 20); g.scale(1.1, 1, 0.92); g.computeVertexNormals(); return g;
+    }
+    function cuffGeo(){ const g = new THREE.TorusGeometry(0.034, 0.0055, 8, 22); g.rotateX(Math.PI/2); g.scale(1.1, 1, 0.92); return g; }
+    function makeArm(){
+      const a = new THREE.Group();
+      a.add(mesh(armGeo(), skin, skinLine));
+      const short = new THREE.Group(); short.name = 'sleeveShort';
+      short.add(mesh(sleeveGeo(0.12), cloth, clothLine)); const c1 = mesh(cuffGeo(), cuff, clothLine); c1.position.y = 0.12; short.add(c1);
+      const long = new THREE.Group(); long.name = 'sleeveLong';
+      const lg = (() => { const pts = [];
+        for (let i = 0; i <= 16; i++){ const u = i/16, y = -0.43 + 0.95*u; pts.push(new THREE.Vector2(0.0235 + 0.0105*Math.sin(Math.min(1, u*1.5)*Math.PI/2) + 0.003*u, y)); }
+        const g = new THREE.LatheGeometry(pts, 20); g.scale(1.12, 1, 0.9); g.computeVertexNormals(); return g; })();
+      long.add(mesh(lg, cloth, clothLine));
+      const c2g = new THREE.TorusGeometry(0.0245, 0.005, 8, 22); c2g.rotateX(Math.PI/2); c2g.scale(1.12, 1, 0.9);
+      const c2 = mesh(c2g, cuff, clothLine); c2.position.y = -0.43; long.add(c2);
+      a.add(short, long);
+      a.traverse(o => { if (o.isMesh) o.castShadow = false; });
+      return a;
+    }
+    // ---- colours from a VRM character ----
+    const lin = c => c.clone().convertSRGBToLinear();
+    function texAvg(tex){
+      try {
+        const im = tex && tex.image; if (!im || !(im.width || im.videoWidth)) return null;
+        const cv = document.createElement('canvas'); cv.width = cv.height = 48; const x = cv.getContext('2d', {willReadFrequently:true});
+        x.drawImage(im, 0, 0, 48, 48); const d = x.getImageData(0, 0, 48, 48).data, R = [], G = [], B = [];
+        for (let i = 0; i < d.length; i += 4){ if (d[i + 3] < 200) continue; const mx = Math.max(d[i], d[i + 1], d[i + 2]); if (mx < 60) continue; R.push(d[i]); G.push(d[i + 1]); B.push(d[i + 2]); }
+        if (R.length < 20) return null;
+        const med = a => { a.sort((p, q) => p - q); return a[a.length >> 1]; };
+        return new THREE.Color(med(R)/255, med(G)/255, med(B)/255);
+      } catch(e){ return null; }
+    }
+    const matColor = m => { const c = (m.uniforms && m.uniforms.litFactor && m.uniforms.litFactor.value) || m.color; return c && c.isColor ? c : null; };
+    const matShade = m => { const c = (m.uniforms && m.uniforms.shadeColorFactor && m.uniforms.shadeColorFactor.value) || m.shadeColorFactor; return c && c.isColor ? c : null; };
+    function lookOf(c){
+      const mats = [];
+      try { c.vrm.scene.traverse(o => { if (!o.isMesh) return; (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m && !m.isOutline && !mats.includes(m)) mats.push(m); }); }); } catch(e){}
+      const find = (re, not) => mats.find(m => re.test(m.name || '') && !(not && not.test(m.name || '')));
+      const sk = find(/skin|肌/i, /hair|eye|cloth/i) || find(/body|体|身体/i, /hair|eye|cloth|tops|bottom/i) || find(/face|顔/i, /eye|mouth|brow|lash|hair/i);
+      const top = find(/tops|shirt|blouse|jacket|coat|hoodie|parka|sweater|uniform|dress|onepiece|トップス|服|上着/i, /bottom|skirt|pants|shoe|sock|hair|skin|body/i);
+      const out = {};
+      if (sk){
+        const base = matColor(sk) || new THREE.Color(1, 1, 1), t = texAvg(sk.map);
+        // texture colours are sRGB pixels; the material factor is already linear
+        const lit = (t ? lin(t) : lin(new THREE.Color(0xfcdccb))).multiply(base);
+        out.skin = lit;
+        const sh = matShade(sk);
+        if (sh){ const r = sh.clone(); if (sk.shadeMultiplyTexture || sk.map) r.multiply(t ? lin(t) : new THREE.Color(1, 1, 1)); out.shadeRatio = [r.r/Math.max(lit.r, 1e-3), r.g/Math.max(lit.g, 1e-3), r.b/Math.max(lit.b, 1e-3)]; }
+      }
+      if (top){ const base = matColor(top) || new THREE.Color(1, 1, 1), t = texAvg(top.map); out.cloth = (t ? lin(t) : new THREE.Color(1, 1, 1)).multiply(base); }
+      return out;
+    }
+    function setGrad(tex, ratio){ const d = tex.image.data; for (let i = 0; i < 3; i++) d[i] = Math.round(THREE.MathUtils.clamp(ratio[i], 0.45, 0.97)*255); tex.needsUpdate = true; }
+    function apply(L){
+      const s = L && L.skin ? L.skin.clone() : lin(new THREE.Color(0xfcdccb));
+      // keep it a believable skin tone even if the sampled colour is odd
+      const hsl = {}; s.getHSL(hsl); if (hsl.l < 0.25) s.setHSL(hsl.h, hsl.s, 0.25);
+      s.multiplyScalar(0.8); skin.color.copy(s);
+      nail.color.copy(s).lerp(lin(new THREE.Color(0xffc8cc)), 0.45).offsetHSL(0, 0, 0.04);
+      setGrad(grad, L && L.shadeRatio ? L.shadeRatio : [0.86, 0.70, 0.70]);
+      skinLine.color.copy(s).multiplyScalar(0.32).lerp(lin(new THREE.Color(0x5a3030)), 0.4);
+      const cl = L && L.cloth ? L.cloth.clone() : lin(new THREE.Color(0xf4f2f8));
+      cl.multiplyScalar(0.82); cloth.color.copy(cl); cuff.color.copy(cl).multiplyScalar(0.84);
+      clothLine.color.copy(cl).multiplyScalar(0.28);
+    }
+    apply(null);
+    return {makeHand, makeArm, lookOf, apply};
+  })();
+  const povHand = povBody.makeHand(); povHand.visible = false; scene.add(povHand);
+  const povArm = povBody.makeArm(); povArm.visible = false; scene.add(povArm);
+  // whose look the arms borrow (a loaded character, or the default) and the sleeve
+  const POV_SLEEVES = [['short', '半袖'], ['long', '長袖'], ['none', 'なし']];
+  let povSleeve = store.get('povSleeve', 'short'); if (!POV_SLEEVES.some(x => x[0] === povSleeve)) povSleeve = 'short';
+  function povSleeveApply(){ [povArm, typeof povArmL !== 'undefined' ? povArmL : null].forEach(a => a && a.traverse(o => {
+    if (o.name === 'sleeveShort') o.visible = povSleeve === 'short'; if (o.name === 'sleeveLong') o.visible = povSleeve === 'long'; })); }
+  function povLookList(){ return chars.filter(c => c && c.vrm); }
+  function povLookFrom(c){ try { povBody.apply(c && c.vrm ? povBody.lookOf(c) : null); } catch(e){ console.warn(e); povBody.apply(null); } }
+  function povLookStart(){
+    const want = store.get('povLookName', null), L = povLookList();
+    const c = want === '' ? null : (L.find(x => x.name === want) || (sel && sel.vrm ? sel : L[0]));
+    povLookFrom(c); povSleeveApply();
+  }
   const povOk = (x, z) => inBounds(x, z) && !inObstacle(x, z) &&
     !chars.some(o => o.place === place && o.mode !== 'away' && Math.hypot(o.pos.x - x, o.pos.z - z) < 0.3);
   function povSpawn(){
@@ -2245,6 +2404,7 @@ body.zen .poseMoveBar{display:none !important}
     controlled = false; updateBar();
     pov = {x:0, z:0, yaw:0, pitch:0, h:store.get('povEye', 1.55), lean:0, leanTo:0, sitDrop:0, seat:null, hold:null, hug:null, place, walk:0, moving:false, pat:null, greet:new Map(), close:new Map(), love:new Map()};
     povSpawn(); pov.body = pov.yaw;
+    povLookStart();
     camera.near = 0.03; camera.updateProjectionMatrix();
     povHud.hidden = false; povEyeLabel();
     $('povBtn').setAttribute('aria-pressed', 'true'); $('povBtn').setAttribute('aria-label', '主観モードを終わる'); $('povBtn').title = '主観モードを終わる';
@@ -2424,8 +2584,9 @@ body.zen .poseMoveBar{display:none !important}
   const bRight = () => new THREE.Vector3(Math.cos(pov.body), 0, -Math.sin(pov.body));
   const nodeW = (c, n) => c.nodes && c.nodes[n] ? c.nodes[n].getWorldPosition(new THREE.Vector3()) : null;
   // second hand + arm (left), for hugs
-  const povHandL = povHand.clone(); povHandL.visible = false; scene.add(povHandL);
+  const povHandL = povHand.clone(); povHandL.scale.x = -1; povHandL.visible = false; scene.add(povHandL);   // mirrored: a left hand
   const povArmL = povArm.clone(); povArmL.visible = false; scene.add(povArmL);
+  povSleeveApply();
   function povArmsOff(){ povHandL.visible = false; povArmL.visible = false; if (!pov || !pov.pat){ povHand.visible = false; povArm.visible = false; } }
   function povPlaceArm(hand, arm, at, side, rotY, roll){
     const r = bRight(), f = bFwd(), eye = pov.h - pov.sitDrop + pov.lean;
