@@ -2241,7 +2241,6 @@ body.zen .poseMoveBar{display:none !important}
   }
   function startPov(){
     if (poseMode){ toast('ポーズモード中は主観モードにできないよ'); return; }
-    if (place === 'special'){ toast('特別室では主観モードは使えないよ'); return; }
     if (freeCamera){ freeCamera = false; setCamLabel(); $('camModeBtn').setAttribute('aria-pressed', 'false'); }
     controlled = false; updateBar();
     pov = {x:0, z:0, yaw:0, pitch:0, h:store.get('povEye', 1.55), lean:0, leanTo:0, sitDrop:0, seat:null, hold:null, hug:null, place, walk:0, moving:false, pat:null, greet:new Map(), close:new Map(), love:new Map()};
@@ -2253,6 +2252,7 @@ body.zen .poseMoveBar{display:none !important}
   }
   function endPov(){
     if (!pov) return;
+    if (pov.me && window.__pairOnPovEnd) window.__pairOnPovEnd(true);
     povRelease();
     pov = null; povActs.hidden = true; povActsKey = ''; povMoveId = null; povMv = {x:0, y:0}; stick.style.display = 'none'; povHand.visible = false; povArm.visible = false;
     camera.near = 0.1; camera.updateProjectionMatrix(); snapCam = true;
@@ -2298,6 +2298,19 @@ body.zen .poseMoveBar{display:none !important}
     if (t - (pov.love.get(c) ?? -99) > 6){ pov.love.set(c, t); affection++; store.set('affection', affection); showStats(); }
   }
   function povFrame(t, dt){
+    // 2人用モーションに自分で参加中: 体はモーションに任せて、見回すだけ
+    if (pov.me){
+      const G = window.__pairSelf;
+      if (!G || G.c.place !== place || pov.place !== place){ if (window.__pairOnPovEnd) window.__pairOnPovEnd(); }
+      else {
+        if (povKeys.has('arrowleft')) pov.yaw += dt*1.8;
+        if (povKeys.has('arrowright')) pov.yaw -= dt*1.8;
+        G.tick(dt);
+        actionFn = null; actionBtn.hidden = true; povArmsOff(); povHand.visible = false; povArm.visible = false;
+        povSetActs([{label:'正面を見る', fn:() => { pov.yaw = 0; pov.pitch = 0; }, sub:true}, {label:'モーションをやめる', fn:() => window.__pairOnPovEnd && window.__pairOnPovEnd()}]);
+        return;
+      }
+    }
     if (pov.place !== place){ povRelease(); pov.place = place; povSpawn(); pov.body = pov.yaw; }
     // walk
     let ix = povMv.x, iy = povMv.y;
@@ -2333,7 +2346,6 @@ body.zen .poseMoveBar{display:none !important}
     // the patting hand
     pov.lean += ((pov.leanTo || 0) - pov.lean)*Math.min(1, dt*7);
     pov.sitDrop += ((pov.seat ? 0.45 : 0) - pov.sitDrop)*Math.min(1, dt*5);
-    if (place === 'special'){ endPov(); toast('特別室では主観モードは使えないよ'); return; }
     povArmsOff();
     povHugTick(t, dt); povHoldArm(); povLapTick(t, dt);
     const P = pov.pat;
@@ -2360,6 +2372,15 @@ body.zen .poseMoveBar{display:none !important}
     }
   }
   function povCamera(){
+    if (pov.me && window.__pairSelf){
+      // your eyes are on the head of the role you play; dragging looks around from there
+      const G = window.__pairSelf, e = G.eye(), f = e.fwd;
+      const yaw = Math.atan2(-f.x, -f.z) + pov.yaw;
+      const pitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(f.y, -1, 1)) + pov.pitch, -85*D, 85*D), cp = Math.cos(pitch);
+      camera.position.copy(e.pos);
+      camera.lookAt(e.pos.x - Math.sin(yaw)*cp, e.pos.y + Math.sin(pitch), e.pos.z - Math.cos(yaw)*cp);
+      camPos.copy(camera.position); sun.position.set(e.pos.x + 4, 9, e.pos.z + 6); sun.target.position.set(e.pos.x, 0, e.pos.z); return;
+    }
     if (pov.lap && pov.lap.eye){ const e = pov.lap.eye, cp = Math.cos(pov.pitch);
       camera.position.copy(e); camera.lookAt(e.x - Math.sin(pov.yaw)*cp, e.y + Math.sin(pov.pitch), e.z - Math.cos(pov.yaw)*cp);
       camPos.copy(camera.position); sun.position.set(e.x + 4, 9, e.z + 6); sun.target.position.set(e.x, 0, e.z); return; }
@@ -2554,7 +2575,6 @@ body.zen .poseMoveBar{display:none !important}
   }
   function povGoTo(where, viaDoor){
     if (where === place || !PLACES[where]) return;
-    if (where === 'special'){ toast('特別室には主観モードでは入れないよ'); return; }
     const from = PLACES[place], d = viaDoor ? from.doors[viaDoor] : null;
     if (d && d.pivot) d.openUntil = clock.elapsedTime + 1.0;
     const comp = chars.filter(c => c.place === place && c.povWith && (c.povWith.mode === 'hold' || c.povWith.mode === 'follow'));
@@ -2624,7 +2644,6 @@ body.zen .poseMoveBar{display:none !important}
       for (const id in P.doors){ const d = P.doors[id]; if (!d.stand) continue; const k = Math.hypot(pov.x - d.stand[0], pov.z - d.stand[1]); if (k < dd){ dd = k; door = [id, d]; } }
       if (door){ const [id, d] = door;
         if (d.locked) L.push({label:d.label + '（準備中）', fn:() => toast('ここはまだ準備中みたい'), sub:true});
-        else if (d.to === 'special') L.push({label:'特別室（主観モードでは入れない）', fn:() => toast('特別室には主観モードでは入れないよ'), sub:true});
         else L.push({label:d.to === 'street' ? '外に出かける' : d.go, fn:() => povGoTo(d.to, id)}); }
       const SH = seatsHere().filter(s => !s.by);
       const seat = SH.map(s => ({s, d:Math.hypot(pov.x - s.sx, pov.z - s.z)})).filter(v => v.d < 0.8).sort((a, b) => a.d - b.d)[0];
@@ -9787,15 +9806,71 @@ body.zen .poseMoveBar{display:none !important}
   function askPartnerFor(set, c, role){
     const other = role === 'A' ? 'B' : 'A';
     const cands = pairCandidates(c).sort((a, b) => (b === lastPartner) - (a === lastPartner));
-    const items = cands.length ? cands.map(o => ({label:'👤 ' + o.name, primary: o === lastPartner, go: () => beginSession(set, c, role, o)}))
-      : [{note:'同じ部屋にほかのキャラがいないよ。モデルを追加するか、呼んできてね。'}];
+    const items = [{label:'🙋 自分（あなたが' + other + '役・主観モード）', primary: lastPartner === 'me', go: () => beginSession(set, c, role, null, true)}]
+      .concat(cands.length ? cands.map(o => ({label:'👤 ' + o.name, primary: o === lastPartner, go: () => beginSession(set, c, role, o)}))
+      : [{note:'同じ部屋にほかのキャラがいないよ。自分と組むか、モデルを追加・呼んできてね。'}]);
     pairStep('誰と？', `${c.name}が${role}役、相手が${other}役になるよ。相手を選んでね。`, items,
       [{label:'ひとりで', go: () => beginSession(set, c, role, null)}, {label:'もどる', go: () => startSetFlow(set)}, {label:'やめる'}]);
+  }
+  // ---------- you as the partner: an invisible copy of her rig plays your role, and the first-person camera sits on its head ----------
+  const _srQ = new THREE.Quaternion(), _srQ2 = new THREE.Quaternion();
+  function selfRigOff(){
+    const G = window.__pairSelf; window.__pairSelf = null;
+    if (G){ try { G.mixer.stopAllAction(); } catch(e){} if (G.g.parent) G.g.parent.remove(G.g); }
+  }
+  function selfRigOn(c, key, m){
+    selfRigOff();
+    const H = c.vrm.humanoid, hn = H.getNormalizedBoneNode('hips'), headN = H.getNormalizedBoneNode('head');
+    if (!hn || !headN) throw new Error('norig');
+    let nr = hn; while (nr.parent && nr.parent !== c.vrm.scene) nr = nr.parent;
+    const g = nr.clone(true), a = [], b = []; nr.traverse(x => a.push(x)); g.traverse(x => b.push(x));
+    const map = new Map(); a.forEach((x, i) => { if (b[i]) map.set(x.uuid, b[i]); });
+    b.forEach((x, i) => { if (i > 0 || nr !== hn) x.quaternion.identity(); });
+    g.visible = false; nr.parent.add(g);
+    c.clips = c.clips || {}; if (!c.clips[key]) c.clips[key] = buildClip(c, m);
+    const src = c.clips[key];
+    const clip = new THREE.AnimationClip('vrma-self', src.duration, src.tracks.map(t => { const tt = t.clone(), dot = t.name.indexOf('.');
+      const node = map.get(t.name.slice(0, dot)); if (node) tt.name = node.uuid + t.name.slice(dot); return tt; }));
+    const mixer = new THREE.AnimationMixer(g), action = mixer.clipAction(clip);
+    action.reset(); action.timeScale = motionSpeed; action.setLoop(motionLoop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); action.clampWhenFinished = true; action.play();
+    const head = map.get(headN.uuid), hips = map.get(hn.uuid);
+    const G = {c, g, mixer, action, head, hips,
+      tick(dt){ action.timeScale = motionSpeed; mixer.update(dt);
+        hips.position.x = THREE.MathUtils.clamp(hips.position.x, -0.6, 0.6); hips.position.z = THREE.MathUtils.clamp(hips.position.z, -0.6, 0.6); },
+      eye(){
+        g.parent.updateWorldMatrix(true, false); g.updateMatrixWorld(true);
+        // how far the head has turned from the rig's rest pose, applied to the way she faces
+        g.getWorldQuaternion(_srQ2); head.getWorldQuaternion(_srQ); _srQ.multiply(_srQ2.invert());
+        const fwd = new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading)).applyQuaternion(_srQ).normalize();
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(_srQ);
+        const pos = head.getWorldPosition(new THREE.Vector3()).addScaledVector(up, 0.07).addScaledVector(fwd, 0.08);
+        return {pos, fwd};
+      }};
+    G.tick(0);
+    window.__pairSelf = G;
+    return G;
+  }
+  // called from the first-person code when you leave the motion (button, room change, or leaving 主観モード)
+  window.__pairOnPovEnd = povEnding => {
+    const s = pairSession;
+    if (s && s.me) endSession(povEnding); else { selfRigOff(); if (pov) pov.me = false; }
+  };
+  function selfStepOut(povEnding){
+    const G = window.__pairSelf;
+    let x = null, z = null;
+    if (G){ const e = G.eye(); x = e.pos.x; z = e.pos.z; }
+    selfRigOff();
+    if (pov){ pov.me = false; pov.yaw = 0; pov.pitch = -6*D; pov.place = place;
+      if (!povEnding){
+        if (x !== null && povOk(x, z)){ pov.x = x; pov.z = z; const c = G.c; pov.yaw = Math.atan2(x - c.pos.x, z - c.pos.z); }
+        else { povSpawn(); }
+        pov.body = pov.yaw; povActsKey = '';
+      } }
   }
   async function playVariant(s, v){
     const mine = v[s.role], theirs = v[s.role === 'A' ? 'B' : 'A'];
     const m1 = await getMotion(mine.key); if (!m1) throw new Error('nomotion');
-    const m2 = s.partner ? await getMotion(theirs.key) : null; if (s.partner && !m2) throw new Error('nomotion');
+    const m2 = (s.partner || s.me) ? await getMotion(theirs.key) : null; if ((s.partner || s.me) && !m2) throw new Error('nomotion');
     const c = s.c, o = s.partner;
     stopAnim(c); if (o) stopAnim(o);
     for (const x of o ? [c, o] : [c]){ if (usingProp(x)) endPropUse(x, true); if (x.social && typeof endSocial === 'function') endSocial(x); x.faceTo = null; x.path = null; }
@@ -9806,18 +9881,25 @@ body.zen .poseMoveBar{display:none !important}
       o.pos.copy(c.pos); o.heading = c.heading;
       c.pair = o; o.pair = c;
     }
+    if (s.me){
+      if (!pov) startPov();
+      if (!pov) throw new Error('nopov');
+      povRelease(); pov.me = true; pov.place = place; pov.yaw = 0; pov.pitch = 0; povActsKey = '';
+      selfRigOn(c, theirs.key, m2);
+    }
     s.cur = v.n; pairTalkReset(s); syncPairPanel();
   }
-  async function beginSession(set, c, role, partner){
-    pairSession = {set, c, role, partner, cur:null, id: Date.now() + Math.random()};
-    if (partner) lastPartner = partner;
+  async function beginSession(set, c, role, partner, me){
+    if (pairSession && pairSession.me) endSession();
+    pairSession = {set, c, role, partner, me: !!me, cur:null, id: Date.now() + Math.random()};
+    if (partner) lastPartner = partner; else if (me) lastPartner = 'me';
     const first = set.list.find(v => v.label === 'じっとする') || set.list[0];
-    try { await playVariant(pairSession, first); if (partner) say(`${partner.name}といっしょだよ`, 1600, c); }
+    try { await playVariant(pairSession, first); if (partner) say(`${partner.name}といっしょだよ`, 1600, c); else if (me) say('えへへ、いっしょだね', 1600, c); }
     catch(e){ console.error(e); say('このモーションは再生できなかったよ', 2200); endSession(); }
   }
-  function endSession(){
+  function endSession(povEnding){
     const s = pairSession; pairSession = null;
-    if (s){ stopAnim(s.c); if (s.partner) stopAnim(s.partner); }
+    if (s){ stopAnim(s.c); if (s.partner) stopAnim(s.partner); if (s.me) selfStepOut(povEnding); }
     syncPairPanel();
   }
   // ---------- lines for 2-person motion sets (editable from the waiting panel) ----------
@@ -9851,7 +9933,7 @@ body.zen .poseMoveBar{display:none !important}
   function pairSpeak(s, role){
     const v = s.set.list.find(x => x.n === s.cur); if (!v) return false;
     const who = role === s.role ? s.c : s.partner; if (!who) return false;
-    const other = who === s.c ? s.partner : s.c;
+    const other = who === s.c ? (s.me ? {name:'きみ'} : s.partner) : s.c;
     const pool = (pairLinesFor(s.set)[v.label] || {})[role] || []; if (!pool.length) return false;
     let cand = pool.filter(x => x !== s.talk.last[role]); if (!cand.length) cand = pool;
     const raw = cand[Math.floor(Math.random() * cand.length)]; s.talk.last[role] = raw;
@@ -9895,7 +9977,7 @@ body.zen .poseMoveBar{display:none !important}
     const s = pairSession;
     for (const role of ['A', 'B']){
       const who = s ? (role === s.role ? s.c : s.partner) : null;
-      const h = document.createElement('h3'); h.className = 'vwho'; h.textContent = role + '役' + (who ? '（' + who.name + '）' : ''); body.appendChild(h);
+      const h = document.createElement('h3'); h.className = 'vwho'; h.textContent = role + '役' + (who ? '（' + who.name + '）' : (s && s.me && role !== s.role) ? '（あなた・しゃべらない）' : ''); body.appendChild(h);
       const list = lnDraft[lnKind][role], box = document.createElement('div');
       const addInput = val => { const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:6px;margin:5px 0';
         const i = document.createElement('input'); i.type = 'text'; i.value = val || ''; i.dataset.role = role; i.placeholder = 'セリフを入力'; i.style.cssText = 'flex:1;min-width:0';
@@ -9933,14 +10015,15 @@ body.zen .poseMoveBar{display:none !important}
   document.body.appendChild(pairPanel);
   function syncPairPanel(){
     const s = pairSession;
-    if (s && !(s.c.anim && (!s.partner || (s.partner.anim && s.c.pair === s.partner)))) pairSession = null;   // stopped elsewhere
+    if (s && !(s.c.anim && (!s.partner || (s.partner.anim && s.c.pair === s.partner)) && (!s.me || (pov && pov.me && window.__pairSelf)))){   // stopped elsewhere
+      pairSession = null; if (s.me){ if (s.c.anim) stopAnim(s.c); selfStepOut(!pov); } }
     const live = pairSession;
     if (!live){ pairPanel.hidden = true; pairPanel.dataset.sig = ''; return; }
     const sig = String(live.id);
     if (pairPanel.dataset.sig !== sig){
       pairPanel.dataset.sig = sig; pairPanel.innerHTML = '';
       const who = document.createElement('button'); who.type = 'button'; who.className = 'opt'; who.disabled = true;
-      who.textContent = '👥 ' + live.c.name + '(' + live.role + ')' + (live.partner ? ' × ' + live.partner.name + '(' + (live.role === 'A' ? 'B' : 'A') + ')' : '');
+      who.textContent = '👥 ' + live.c.name + '(' + live.role + ')' + (live.partner ? ' × ' + live.partner.name + '(' + (live.role === 'A' ? 'B' : 'A') + ')' : live.me ? ' × あなた(' + (live.role === 'A' ? 'B' : 'A') + ')' : '');
       const end = document.createElement('button'); end.type = 'button'; end.className = 'opt'; end.textContent = '終わる';
       end.onclick = e => { e.stopPropagation(); endSession(); };
       const brk = document.createElement('i'); brk.className = 'brk';
