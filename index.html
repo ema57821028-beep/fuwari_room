@@ -1924,6 +1924,7 @@ body.zen .poseMoveBar{display:none !important}
       origTex:new Map(), texCache:new Map(), bubble: makeBubble(), bubbleT:0, seat:null, poseData:null, poseActive:false, poseFloorOffset:0, poseFloorTick:0, faceW:{happy:0, relaxed:0, surprised:0, sad:0, angry:0}, props:[], selectedProp:null };
     const spot = freeSpot(); c.pos.set(spot[0], 0, spot[1]); c.heading = Math.random()*Math.PI*2; c.place = place;
     chars.push(c); try { applyOutfit(c); } catch(e){ console.error(e); }
+    try { applyBustSway(c); } catch(e){ console.warn('bust sway', e); }
     return c;
   }
   function removeCharacter(c){
@@ -2627,6 +2628,7 @@ body.zen .poseMoveBar{display:none !important}
     c.vrm = v; c.nodes = nodes; c.tongueMeshes = findTongues(v); c.wd = null; c.wdPatched = false; c._fit = null; c._mirrorMouthAutoFit = null; c.hipsRestY = nodes.hips.position.y;
     c.origTex = new Map(); c.texCache = new Map(); c.garmentVisibility = new Map(); c.skinTexs = []; c.skinTexByMat = new Map(); c.clothesOff = false; c.solidCache = new Map();
     try { analyzeClosetVRM(c); } catch(e) { console.warn('VRM analysis', e); }
+    try { applyBustSway(c); } catch(e){ console.warn('bust sway', e); }
     props.forEach(({r}) => { try { (r.target === 'world' ? c.group : (propTarget(c, r.target) || c.group)).add(r.obj); } catch(e){} });
     try { applyOutfit(c); } catch(e){}
     try { await applySkinTexture(c); } catch(e){ console.warn('skin texture', e); }
@@ -3623,6 +3625,7 @@ body.zen .poseMoveBar{display:none !important}
     row('衣装を外す', '元のVRMに戻して、衣装メッシュを非表示にする', 'none', false);
     outfitList(c).forEach(o => row(o.name, '', o.id, true));
     renderBodyPatchPanel(c, box);
+    renderBustSwayPanel(c, box);
     // color variations still work for models that support them (the built-in one)
     const cc = $('closetColors'); cc.innerHTML = '';
     let recolor = false; c.vrm.scene.traverse(ob => { if (ob.isMesh) (Array.isArray(ob.material) ? ob.material : [ob.material]).forEach(m => { if (/Tops|Bottoms/.test(m.name || '')) recolor = true; }); });
@@ -3662,6 +3665,75 @@ body.zen .poseMoveBar{display:none !important}
     const note = document.createElement('div'); note.style.cssText = 'font-size:11px;opacity:.7;line-height:1.45;margin-top:8px';
     note.textContent = '素体VRMには、VRoid Studioで「服で隠れる体のメッシュを削除」をオフにして書き出したVRM（服ありでもOK）が向いています。同じVRoid系の体なら肌のつながりが自然になります。';
     wrap.appendChild(note);
+    box.appendChild(wrap);
+  }
+  // ---------- bust sway: make a character's chest spring bones swing like Mei Sakuraniwa's ----------
+  // Most VRoid VRMs carry the same chest spring bones (J_Sec_L/R_Bust1-2) with the same stiffness, but many are
+  // exported with the spring's "center" set to the Root node: the swing is then computed relative to the
+  // character's own feet, so walking, running, hopping or being moved by a prop never shakes it. Mei's has no
+  // center, so it is computed in world space and follows every movement of the body. This turns the center off
+  // for the chest joints only (hair and skirts stay as they were) and lets stiffness / weight / damping be tuned.
+  // The VRM file itself is never changed; the setting is kept per character.
+  const BUST_DEF = {on:false, stiffness:0.75, gravity:0, drag:0.05};   // Mei's values
+  const BUST_RE = /(bust|breast|oppai|mune|胸|乳)/i;
+  const bustOrig = new WeakMap();   // joint -> its original center / settings
+  const bustSwayOf = c => Object.assign({}, BUST_DEF, store.get('bustSway:' + c.key, {}));
+  function bustJoints(c){
+    const m = c && c.vrm && c.vrm.springBoneManager; if (!m || !m.joints) return [];
+    return [...m.joints].filter(j => j && j.bone && BUST_RE.test(j.bone.name || ''));
+  }
+  function applyBustSway(c){
+    const js = bustJoints(c); if (!js.length) return 0;
+    const st = bustSwayOf(c);
+    js.forEach(j => {
+      if (!bustOrig.has(j)) bustOrig.set(j, {center: j.center, stiffness: j.settings.stiffness, gravity: j.settings.gravityPower, drag: j.settings.dragForce});
+      const o = bustOrig.get(j), wantCenter = st.on ? null : o.center;
+      if (st.on){ j.settings.stiffness = st.stiffness; j.settings.gravityPower = st.gravity; j.settings.dragForce = st.drag; }
+      else { j.settings.stiffness = o.stiffness; j.settings.gravityPower = o.gravity; j.settings.dragForce = o.drag; }
+      if (j.center !== wantCenter){
+        // Set the joint's center directly: three-vrm's setter tears down the old center's shared inverse-matrix
+        // cache, which the hair / skirt joints that use the same center (usually Root) still rely on.
+        if (wantCenter && !(wantCenter.userData && wantCenter.userData.inverseCacheProxy)) j.center = wantCenter;
+        else j._center = wantCenter;
+        try { j.reset(); } catch(e){}   // tails are kept in center space: restart them there
+      }
+    });
+    return js.length;
+  }
+  function renderBustSwayPanel(c, box){
+    const wrap = document.createElement('details'); wrap.className = 'clMore';
+    const h = document.createElement('summary'); h.textContent = '⚙ 胸の揺れ'; wrap.appendChild(h);
+    const n = bustJoints(c).length;
+    const d = document.createElement('div'); d.style.cssText = 'font-size:12px;opacity:.8;line-height:1.5;margin-bottom:8px';
+    d.textContent = n ? 'メイ風にすると、歩く・走る・跳ねる・体ごと動くときにも胸が揺れるようになります（VRMファイルは変えません）。'
+                      : 'このVRMには胸の揺れ用の骨（揺れもの）が見つからないので、変えられないよ。';
+    wrap.appendChild(d);
+    if (n){
+      const st = bustSwayOf(c);
+      const save = () => { store.set('bustSway:' + c.key, st); applyBustSway(c); };
+      const tg = document.createElement('label'); tg.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:13px;margin:4px 0 8px';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = st.on;
+      const tt = document.createElement('span'); tt.textContent = '揺れをメイ風にする'; tg.append(cb, tt); wrap.appendChild(tg);
+      const sliders = document.createElement('div'); sliders.hidden = !st.on; wrap.appendChild(sliders);
+      const inputs = {};
+      const slider = (k, label, min, max, step, fmt, note) => {
+        const row = document.createElement('label'); row.style.cssText = 'display:block;font-size:12px;margin:6px 0';
+        const top = document.createElement('div'); top.style.cssText = 'display:flex;justify-content:space-between';
+        const name = document.createElement('span'); name.textContent = label; const val = document.createElement('span'); val.textContent = fmt(st[k]);
+        top.append(name, val);
+        const r = document.createElement('input'); r.type = 'range'; r.min = min; r.max = max; r.step = step; r.value = st[k]; r.style.width = '100%';
+        r.oninput = () => { st[k] = Number(r.value); val.textContent = fmt(st[k]); save(); };
+        const sm = document.createElement('div'); sm.style.cssText = 'font-size:11px;opacity:.65'; sm.textContent = note;
+        row.append(top, r, sm); sliders.appendChild(row); inputs[k] = {r, val, fmt};
+      };
+      slider('stiffness', '硬さ', 0.1, 2, 0.05, v => v.toFixed(2), '小さいほど大きく、ゆっくり揺れる（メイ：0.75）');
+      slider('gravity', '重さ', 0, 0.6, 0.01, v => v.toFixed(2), '大きいほど下に引っぱられて、揺れたあと沈む（メイ：0）');
+      slider('drag', '揺れの収まり', 0.01, 0.5, 0.01, v => v.toFixed(2), '小さいほど長く揺れ続ける（メイ：0.05）');
+      const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'small'; reset.textContent = 'メイと同じ値に戻す';
+      reset.onclick = () => { ['stiffness', 'gravity', 'drag'].forEach(k => { st[k] = BUST_DEF[k]; inputs[k].r.value = st[k]; inputs[k].val.textContent = inputs[k].fmt(st[k]); }); save(); };
+      sliders.appendChild(reset);
+      cb.onchange = () => { st.on = cb.checked; sliders.hidden = !st.on; save(); toast(st.on ? '胸の揺れをメイ風にしたよ' : '胸の揺れを元に戻したよ'); };
+    }
     box.appendChild(wrap);
   }
   async function refreshBodyPatch(){
