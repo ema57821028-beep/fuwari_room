@@ -2957,6 +2957,8 @@ body.zen .poseMoveBar{display:none !important}
   function povTouch(c, p){
     if (!pov || c.place !== place || pov.kiss || pov.lap || pov.hug || pov.me) return false;
     if (Math.hypot(c.pos.x - pov.x, c.pos.z - pov.z) > 1.8) return false;   // too far to touch: the usual tap
+    if (c.poseActive && poseMode) return false;
+    povUnpose(c);
     const t = clock.elapsedTime, region = touchRegion(c, p), R = TOUCH[region] || TOUCH.shoulder;
     if (c !== sel) select(c);
     // she stops what she's doing and looks at you
@@ -2977,7 +2979,7 @@ body.zen .poseMoveBar{display:none !important}
     if (R.mood === 'happy'){ c.happyUntil = t + 2.6; c.faceHold = null; }
     else { c.happyUntil = 0; c.faceHold = {f: R.kind === 'flinch' ? 'surprised' : 'relaxed', until:t + (R.kind === 'flinch' ? 0.45 : 2.4)};
       if (R.kind === 'flinch') setTimeout(() => { if (c.touchReact && c.touchReact.t0 === t){ c.faceHold = {f:'relaxed', until:clock.elapsedTime + 2}; } }, 450); }
-    c.touchReact = {kind:R.kind, t0:t, dur: R.kind === 'wiggle' ? 1.4 : 1.6, sgn: Math.random() < 0.5 ? -1 : 1};
+    c.touchReact = {kind:R.kind, t0:t, dur: R.kind === 'wiggle' ? 2.0 : 2.4, sgn: Math.random() < 0.5 ? -1 : 1};
     if (R.kind === 'flinch' && c.mode !== 'sit' && c.hop === 0) c.hopV = 1.6;
     povTouchLove(c, 1);
     return true;
@@ -2990,9 +2992,9 @@ body.zen .poseMoveBar{display:none !important}
   //   one quick swipe → さっと (startled)      a short touch → the usual tap reaction ----------
   let povStroke = null;
   const STROKE_LINES = {
-    head:  ['えへへ…','なでなで、すき…','きもちいい…','もっと…','ふにゃ…'],
+    head:  ['えへへ…','なでなで、すき…','きもちいい〜','もっとなでて〜','ふにゃ…','キュンってしちゃう…'],
     cheek: ['ほっぺ、ぷにぷに…','くすぐったいよ…','えへへ、てれる…'],
-    soft:  ['ふふ、あったかい','きもちいい…','安心する…','えへへ、すりすり'],
+    soft:  ['ふふ、あったかい','きもちいい〜','もっとなでて〜','えへへ、すりすり','もっといっぱいなでなでして〜♪'],
     shy:   ['…はずかしいよ','も、もう…','ドキドキしちゃう…','…てれちゃう'],
     ticklish: ['くすぐったい…ふふっ','ひゃう…','そこ、よわいの…']
   };
@@ -3015,7 +3017,8 @@ body.zen .poseMoveBar{display:none !important}
     if (!pov || pov.kiss || pov.lap || pov.hug || pov.me || e.clientX < innerWidth*0.45) return false;
     const H = povStrokeHit(e.clientX, e.clientY); if (!H) return false;
     const c = H.c;
-    if (Math.hypot(c.pos.x - pov.x, c.pos.z - pov.z) > 1.8 || c.anim || c.poseActive || usingProp(c)) return false;
+    if (Math.hypot(c.pos.x - pov.x, c.pos.z - pov.z) > 1.8 || c.anim || usingProp(c) || (c.poseActive && poseMode)) return false;
+    povUnpose(c);
     const t = clock.elapsedTime, now = performance.now()/1000;   // gestures are timed in real time (the game clock only moves once per frame)
     povStroke = {id:e.pointerId, c, t0:t, g0:now, x0:e.clientX, y0:e.clientY, lx:e.clientX, ly:e.clientY, dist:0, samples:[{t:now, x:e.clientX, y:e.clientY}],
       revs:[], mode:null, region:touchRegion(c, H.p), p:H.p, n:H.n, hand:H.p.clone(),
@@ -3079,6 +3082,7 @@ body.zen .poseMoveBar{display:none !important}
     S.lv[S.mode] += dt*(S.mode === 'tickle' ? tick : 1);
     const R = c.strokeReact || (c.strokeReact = {kind:S.mode, w:0, eyes:0, sgn:Math.random() < 0.5 ? -1 : 1});
     R.active = true; R.kind = S.mode; R.region = S.region;
+    R.amp = Math.min(1, 0.55 + S.lv[S.mode]*0.15);   // starts clear, gets bigger the longer it goes on
     if (S.mode === 'stroke'){
       R.eyes = (g === 'head' || g === 'cheek' || g === 'soft') ? Math.min(0.65, S.lv.stroke*0.12) : 0;
       if (g === 'ticklish'){ c.happyUntil = t + 0.6; c.faceHold = null; } else { c.faceHold = {f:'relaxed', until:t + 0.6}; c.happyUntil = 0; }
@@ -3125,6 +3129,52 @@ body.zen .poseMoveBar{display:none !important}
     const dir = sh.clone().sub(wrist), len = dir.length();
     povArm.position.copy(wrist).addScaledVector(dir, 0.5); povArm.scale.set(1, len, 1);
     povArm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()); povArm.visible = true;
+  }
+  // Reaction poses for touching / stroking (degrees, same convention as the other procedural poses:
+  // left upper arm y<0 swings it forward, z≈-74 is hanging down; the right side is mirrored).
+  // pose: 'kyun' ぶりっ子 fists under the chin, swaying | 'cheeks' hands on her cheeks, twisting shyly |
+  //       'kune' hands clasped, hips swaying (もっとして〜) | 'tickle' hugging herself, squirming + trembling |
+  //       'cover' a hand to her mouth, turning away.   w: 0…1 strength, sgn: which way she leans first
+  function reactPose(T, N, pose, w, t, sgn, sitting){
+    if (w <= 0.001) return;
+    const g = n => T[n] || [0,0,0], mix = (n, v) => { const a = g(n); T[n] = [a[0] + (v[0] - a[0])*w, a[1] + (v[1] - a[1])*w, a[2] + (v[2] - a[2])*w]; };
+    const add = (n, v) => { const a = g(n); T[n] = [a[0] + v[0]*w, a[1] + v[1]*w, a[2] + v[2]*w]; };
+    const arms = (ua, la, hd) => { mix('leftUpperArm', ua); mix('rightUpperArm', [ua[0], -ua[1], -ua[2]]); mix('leftLowerArm', la); mix('rightLowerArm', [la[0], -la[1], -la[2]]);
+      if (hd){ mix('leftHand', hd); mix('rightHand', [hd[0], -hd[1], -hd[2]]); } };
+    const hipsSway = (z, y) => { if (sitting) return; add('hips', [0, y, z]); add('leftUpperLeg', [0, 0, -z]); add('rightUpperLeg', [0, 0, -z]); };
+    const ck = N.upperChest ? 'upperChest' : 'chest';
+    if (pose === 'kyun'){
+      const s1 = Math.sin(t*6.5), b = Math.abs(Math.sin(t*6.5));
+      arms([-20, -50, 40], [0, -140, 0], [0, 0, -10]);          // fists together under her chin
+      add('spine', [3, 0, 7*s1]); add(ck, [0, 0, 4*s1]); add('head', [6, 0, -13*s1 + 6*sgn]);
+      hipsSway(4*s1, 0); if (!sitting) T._bob = (T._bob || 0) + 0.012*b*w;
+    } else if (pose === 'cheeks'){
+      const tw = Math.sin(t*4.2);
+      arms([0, -60, 20], [0, -160, 40], [0, 0, 0]);            // both hands on her cheeks
+      add('spine', [5, 14*tw, 0]); add(ck, [4, 8*tw, 0]); add('head', [12, -10*tw, 10*sgn]);
+      hipsSway(0, 6*tw);
+    } else if (pose === 'kune'){
+      const s1 = Math.sin(t*3.2), s2 = Math.sin(t*3.2 + 1.2);
+      arms([-40, -50, -40], [0, -130, -40], [0, 0, 0]);         // hands clasped in front of her chest
+      hipsSway(9*s1, 10*s2);
+      add('spine', [4, -5*s2, -9*s1]); add(ck, [3, -3*s2, -6*s1]); add('head', [6, 0, 10*s1 + 8*sgn]);
+    } else if (pose === 'tickle'){
+      const sq = Math.sin(t*7.5), tr = Math.sin(t*41)*0.6 + Math.sin(t*57)*0.4;   // squirming + a fast tremble
+      arms([-40, -70, -80], [0, -120, -20], [0, 0, 0]);         // hugging herself
+      add('leftUpperArm', [0, 4*tr, 3*tr]); add('rightUpperArm', [0, -4*tr, -3*tr]);
+      hipsSway(8*sq + 2*tr, 12*Math.sin(t*5.1));
+      add('spine', [10, 14*Math.sin(t*5.1) + 3*tr, -10*sq + 3*tr]); add(ck, [6, 0, -5*sq]); add('head', [10, 9*Math.sin(t*6.3), 12*sq + 4*tr]);
+      if (!sitting) T._bob = (T._bob || 0) + 0.006*tr*w;
+    } else if (pose === 'cover'){
+      // one hand up to her mouth, the other across her body, turned away
+      // (left-side values; the right side mirrors y and z)
+      const L = (n, v) => mix('left' + n, v), Rr = (n, v) => mix('right' + n, [v[0], -v[1], -v[2]]);
+      const toMouth = sgn > 0 ? Rr : L, across = sgn > 0 ? L : Rr;
+      toMouth('UpperArm', [-40, -60, 30]); toMouth('LowerArm', [0, -130, 0]);
+      across('UpperArm', [-40, -70, -80]); across('LowerArm', [0, -120, -20]);
+      add('spine', [6, 18*sgn, 0]); add(ck, [4, 10*sgn, 0]); add('head', [14, 16*sgn, 6*sgn]);
+      hipsSway(0, 6*sgn);
+    }
   }
   function povTouchLove(c, n){ const t = clock.elapsedTime; if (t - (c.touchLoveT || -99) < 2) return; c.touchLoveT = t; affection += n; store.set('affection', affection); showStats(); }
   function povHugStart(c){ if (pov.hold === c) pov.hold = null; povPrep(c); c.povWith = {mode:'hug'}; pov.hug = {c, start:clock.elapsedTime, t0:0}; }
@@ -3245,6 +3295,8 @@ body.zen .poseMoveBar{display:none !important}
       if (who && ENTER_LINES[where]) setTimeout(() => { if (who.place === where && place === where) say(pickLine(ENTER_LINES[where]), 2400, who); }, 700);
     }, 360);
   }
+  // a character still holding a pose (ポーズを閉じたあと) comes back to life when you interact with her in 主観モード
+  function povUnpose(c){ if (c && c.poseActive && !poseMode && c.place === place && !c.anim){ releasePose(c); return true; } return false; }
   function povUpdateActs(best, t){
     const L = [];
     if (pov.hug){ povSetActs([]); return; }
@@ -3264,7 +3316,15 @@ body.zen .poseMoveBar{display:none !important}
       povSetActs(L); return;
     }
     if (lapC && !pov.hold) L.push({label:'ひざまくらしてもらう', fn:() => povLapStart(lapC)});
-    if (c){
+    if (c && c.poseActive && !poseMode && !c.anim && !usingProp(c)){
+      // she's holding a pose: the usual things, each of which lets her out of the pose first
+      const un = f => () => { povUnpose(c); f(); };
+      L.push({label:'なでる', fn:un(() => povPat(c, clock.elapsedTime))});
+      L.push({label:'キスする', fn:un(() => { if (povCanKiss(c)) povKissStart(c); })});
+      L.push({label:'手をつなぐ', fn:un(() => { if (povFree(c)) povHoldStart(c); })});
+      L.push({label:'ハグする', fn:un(() => { if (povFree(c)) povHugStart(c); })});
+      L.push({label:'ポーズをとく', fn:() => { povUnpose(c); say('ふぅ、うごける〜', 1400, c); }, sub:true});
+    } else if (c){
       if (!pov.pat && pov.hold !== c) L.push({label:'なでる', fn:() => povPat(c, clock.elapsedTime)});
       if (povCanKiss(c)) L.push({label:'キスする', fn:() => povKissStart(c)});
       if (povFree(c) || (c.povWith && c.povWith.mode !== 'hug')){
@@ -11678,18 +11738,25 @@ body.zen .poseMoveBar{display:none !important}
     if (c.strokeReact && !posing){
       const R = c.strokeReact; R.w += ((R.active ? 1 : 0) - R.w)*Math.min(1, dt*(R.active ? 4 : 2.5));
       if (!R.active && R.w < 0.02){ c.strokeReact = null; }
-      else { const w = R.w, g = n => T[n] || [0,0,0], hd = g('head'), sp = g('spine'), ck = N.upperChest ? 'upperChest' : 'chest', ch = g(ck);
-        if (R.kind === 'tickle'){ const a = Math.sin(t*13), b = Math.sin(t*9.3);
-          T.spine = [sp[0] + 6*w, sp[1] + 7*b*w, sp[2] + 9*a*w]; T[ck] = [ch[0] + 5*w, ch[1], ch[2] - 4*a*w]; T.head = [hd[0] + 8*w, hd[1] - 5*b*w, hd[2] - 9*a*w]; }
-        else if (R.kind === 'press'){ T.head = [hd[0] + 10*w, hd[1] + 10*w*R.sgn, hd[2] + 4*w*R.sgn]; T.spine = [sp[0] + 3*w, sp[1], sp[2]]; }
-        else { const sway = Math.sin(t*1.6)*0.5 + 0.5;   // なでなで: leans into your hand, head tilted, a slow happy sway
-          T.head = [hd[0] + (R.region === 'head' ? 8 : 4)*w, hd[1], hd[2] + (8 + 4*sway)*w*R.sgn]; T.spine = [sp[0] + 3*w, sp[1], sp[2] + 2*sway*w*R.sgn]; }
+      else {
+        const sitting = c.mode === 'sit', grp = R.region ? strokeGroup(R.region) : 'soft';
+        // the longer you go on, the more she gets into it (R.amp grows with the stroke's level)
+        const w = R.w*(R.amp || 1);
+        if (R.kind === 'tickle') reactPose(T, N, 'tickle', Math.min(1, w), t, R.sgn, sitting);
+        else if (R.kind === 'press') reactPose(T, N, grp === 'shy' ? 'cover' : 'cheeks', Math.min(1, w*0.85), t*0.7, R.sgn, sitting);
+        else if (grp === 'shy') reactPose(T, N, 'cover', Math.min(1, w*0.9), t, R.sgn, sitting);
+        else if (grp === 'ticklish') reactPose(T, N, 'tickle', Math.min(1, w*0.55), t*0.6, R.sgn, sitting);
+        else reactPose(T, N, 'kune', Math.min(1, w), t, R.sgn, sitting);   // なでなで: hands clasped, hips swaying — もっとして〜
       }
     }
     if (c.touchReact && !posing){
       const R = c.touchReact, u = (t - R.t0)/R.dur;
       if (u >= 1 || u < 0) c.touchReact = null;
       else { const e = Math.sin(Math.PI*u), g = n => T[n] || [0,0,0], w = Math.sin(u*Math.PI*7)*e;
+        // whole-body pose on top (envelope: quick in, hold, out)
+        const env = Math.min(1, u/0.12, (1 - u)/0.25), sitting = c.mode === 'sit';
+        const pose = R.kind === 'tilt' || R.kind === 'look' ? 'kyun' : R.kind === 'shy' ? 'cheeks' : R.kind === 'wiggle' ? 'tickle' : R.kind === 'flinch' ? 'cover' : null;
+        if (pose) reactPose(T, N, pose, Math.max(0, env)*(R.kind === 'look' ? 0.7 : 1), t, R.sgn, sitting);
         const hd = g('head'), sp = g('spine'), ch = g(N.upperChest ? 'upperChest' : 'chest');
         if (R.kind === 'tilt'){ T.head = [hd[0] + 7*e, hd[1], hd[2] + 15*e*R.sgn]; }
         else if (R.kind === 'shy'){ T.head = [hd[0] + 16*e, hd[1] + 20*e*R.sgn, hd[2] + 6*e*R.sgn]; T.spine = [sp[0] + 4*e, sp[1], sp[2]]; }
