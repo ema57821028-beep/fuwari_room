@@ -2458,6 +2458,7 @@ body.zen .poseMoveBar{display:none !important}
     // which way the neck points now (the motion may turn the whole body)
     head.parent.getWorldQuaternion(_pgQ); c.vrm.scene.getWorldQuaternion(_pgQ2); _pgQ.multiply(_pgQ2.invert());
     const f = new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading)).applyQuaternion(_pgQ);
+    if (Math.abs(f.y) > 0.55){ c.povGaze = null; return; }
     const G = povGazeTick(c, dt, Math.atan2(f.x, f.z), Math.asin(THREE.MathUtils.clamp(-f.y, -1, 1))/D); if (!G) return;
     // remember exactly what was added, so it is taken off again next frame and never builds up
     c._gazeQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-G.down*0.55*D, G.yaw*0.55*D, 0, 'YXZ'));
@@ -11324,7 +11325,10 @@ body.zen .poseMoveBar{display:none !important}
   function animate(c, t, dt, moving, running){
     if (c.anim){ c._swayOff = 0;
       if (c._gazeQ){ const hn = c.nodes && c.nodes.head; if (hn) hn.quaternion.multiply(c._gazeQ.invert()); c._gazeQ = null; }
-      runAnim(c, dt); if (pov && c.anim && !c.hiding) povGazeAnim(c, dt); else if (c.povGaze) c.povGaze = null; if (!c.anim){ animate(c, t, dt, moving, running); return; } applyMotionFace(c, t, dt); applyPropGrip(c); c.vrm.update(dt); applyMirrorMouthMorphBoost(c); applyTongueMeshMorphs(c); return; }
+      runAnim(c, dt);
+      // look at you during a solo motion only: a 2-person motion's head poses belong to the pair (mount, waist hold …), so there only the eyes follow you
+      const inPair = !!(c.pair || (window.__pairSelf && window.__pairSelf.c === c));
+      if (pov && c.anim && !c.hiding && !inPair) povGazeAnim(c, dt); else if (c.povGaze) c.povGaze = null; if (!c.anim){ animate(c, t, dt, moving, running); return; } applyMotionFace(c, t, dt); applyPropGrip(c); c.vrm.update(dt); applyMirrorMouthMorphBoost(c); applyTongueMeshMorphs(c); return; }
     const editing = c.poseActive, onProp = usingProp(c);
     const N = c.nodes, posing = editing || onProp;
     const ps = poseStateFor(c);
