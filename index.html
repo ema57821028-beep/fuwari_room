@@ -2528,9 +2528,9 @@ body.zen .poseMoveBar{display:none !important}
         const swL = (POV_SWAYS.find(x => x[0] === povMeSway) || POV_SWAYS[0])[1];
         if (povMeView === 'free') povSetActs([{label:'元の位置に戻す', fn:() => { if (pov.orbit) pov.orbit.pan.set(0, 0, 0); pov.pitch = -14*D; }, sub:true},
           {label:'モーションをやめる', fn:() => window.__pairOnPovEnd && window.__pairOnPovEnd()}]);
-        else povSetActs([{label:'正面を見る', fn:() => { pov.yaw = 0; pov.pitch = 0; if (pov.meCam) pov.meCam.yaw = null; }, sub:true},
+        else povSetActs([{label:'正面を見る', fn:() => { pov.yaw = 0; pov.pitch = 0; if (pov.meCam) pov.meCam.qFace = null; }, sub:true},
           {label:'揺れ：' + swL, fn:() => { const i = POV_SWAYS.findIndex(x => x[0] === povMeSway), nx = POV_SWAYS[(i + 1) % POV_SWAYS.length];
-            povMeSway = nx[0]; store.set('povMeSway', povMeSway); if (pov.meCam && nx[0] !== 'on'){ pov.meCam.yaw = null; pov.yaw = 0; pov.pitch = 0; }
+            povMeSway = nx[0]; store.set('povMeSway', povMeSway); if (pov.meCam){ pov.meCam.qFace = null; pov.yaw = 0; pov.pitch = 0; }
             toast(nx[0] === 'off' ? '視点の揺れ：なし（画面が揺れません）' : nx[0] === 'weak' ? '視点の揺れ：弱' : '視点の揺れ：強（頭の動きそのまま）'); }, sub:true},
           {label:'モーションをやめる', fn:() => window.__pairOnPovEnd && window.__pairOnPovEnd()}]);
         return;
@@ -2627,30 +2627,35 @@ body.zen .poseMoveBar{display:none !important}
         camera.lookAt(tgt);
         camPos.copy(camera.position); sun.position.set(tgt.x + 4, 9, tgt.z + 6); sun.target.position.set(tgt.x, 0, tgt.z); return;
       }
-      const headYaw = Math.atan2(-f.x, -f.z), headPitch = Math.asin(THREE.MathUtils.clamp(f.y, -1, 1));
-      if (M.yaw === null){
-        // start facing her face
+      // Orientations as quaternions (not yaw/pitch angles), so a head pointing straight up or down
+      // (lying under her in マウント, leaning over her …) can't make the view flip round.
+      const _m4 = new THREE.Matrix4();
+      const qLook = (from, dir, up) => new THREE.Quaternion().setFromRotationMatrix(_m4.lookAt(from, from.clone().add(dir), up));
+      const qHead = qLook(e.pos, f, e.up);
+      if (!M.qFace){
+        // start facing her face (upright)
         const ch = G.c.nodes && G.c.nodes.head, hp = ch ? ch.getWorldPosition(new THREE.Vector3()) : null;
-        if (hp){ const dx = hp.x - e.pos.x, dy = hp.y + 0.04 - e.pos.y, dz = hp.z - e.pos.z;
-          M.yaw = Math.atan2(-dx, -dz); M.pitch = THREE.MathUtils.clamp(Math.atan2(dy, Math.hypot(dx, dz)), -50*D, 50*D); }
-        else { M.yaw = headYaw; M.pitch = 0; }
+        let dir = hp ? new THREE.Vector3(hp.x - e.pos.x, hp.y + 0.04 - e.pos.y, hp.z - e.pos.z) : f.clone();
+        if (dir.lengthSq() < 1e-6) dir = f.clone();
+        dir.normalize(); if (Math.abs(dir.y) > 0.94){ dir.y = Math.sign(dir.y)*0.94; const hl = Math.hypot(dir.x, dir.z) || 1; const k = Math.sqrt(1 - 0.94*0.94)/hl; dir.x *= k; dir.z *= k; if (!isFinite(dir.x)){ dir.set(0, dir.y, -Math.sqrt(1 - 0.94*0.94)); } }
+        M.qFace = qLook(e.pos, dir, new THREE.Vector3(0, 1, 0)); M.qWeak = M.qFace.clone();
       }
       const sway = povMeSway;
-      let baseYaw, basePitch;
-      if (sway === 'on'){ baseYaw = headYaw; basePitch = headPitch; M.pos.copy(e.pos); }
+      let base;
+      if (sway === 'on'){ base = qHead; M.pos.copy(e.pos); }
       else {
-        const fol = sway === 'weak' ? 0.35 : 0, kp = 1 - Math.exp(-cdt/(sway === 'weak' ? 0.18 : 0.55));
-        if (fol){ M.yaw += wrap(headYaw - M.yaw)*Math.min(1, cdt*1.2)*fol; M.pitch += (headPitch - M.pitch)*Math.min(1, cdt*1.2)*fol; }
-        baseYaw = M.yaw; basePitch = M.pitch;
+        const kp = 1 - Math.exp(-cdt/(sway === 'weak' ? 0.18 : 0.55));
+        if (sway === 'weak'){ const want = M.qFace.clone().slerp(qHead, 0.35); M.qWeak.slerp(want, 1 - Math.exp(-cdt/0.35)); base = M.qWeak; }
+        else base = M.qFace;
         M.pos.lerp(e.pos, kp);
       }
       e.pos = M.pos.clone();
-      const yaw = baseYaw + pov.yaw;
-      const pitch = THREE.MathUtils.clamp(basePitch + pov.pitch, -85*D, 85*D), cp = Math.cos(pitch);
-      const ld = new THREE.Vector3(-Math.sin(yaw)*cp, Math.sin(pitch), -Math.cos(yaw)*cp), back = povPairDist();
+      // your own look-around (drag) on top
+      const q = base.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(THREE.MathUtils.clamp(pov.pitch, -85*D, 85*D), pov.yaw, 0, 'YXZ')));
+      const ld = new THREE.Vector3(0, 0, -1).applyQuaternion(q), back = povPairDist();
       camera.position.copy(e.pos).addScaledVector(ld, -back);
       if (back > 0.01) camera.position.y = Math.max(camera.position.y, 0.15);
-      camera.lookAt(camera.position.clone().add(ld));
+      camera.quaternion.copy(q);
       camPos.copy(camera.position); sun.position.set(e.pos.x + 4, 9, e.pos.z + 6); sun.target.position.set(e.pos.x, 0, e.pos.z); return;
     }
     if (pov.lap && pov.lap.eye){ const e = pov.lap.eye, cp = Math.cos(pov.pitch);
@@ -2835,7 +2840,7 @@ body.zen .poseMoveBar{display:none !important}
       pov.yaw = Math.atan2(-ld.x, -ld.z); pov.pitch = -14*D;
       pov.orbit = {pan:new THREE.Vector3(), ctr:null};
       toast('自由視点：ドラッグかスティック左右で回り込み／スティック上下で顔〜足元／スライダーで距離', 3600);
-    } else { pov.yaw = 0; pov.pitch = 0; if (pov.meCam) pov.meCam.yaw = null; toast('目線に戻したよ'); }
+    } else { pov.yaw = 0; pov.pitch = 0; if (pov.meCam) pov.meCam.qFace = null; toast('目線に戻したよ'); }
     povMeView = v; store.set('povMeView', v); povActsKey = '';
   }
   ['pointerdown','touchstart','mousedown','wheel'].forEach(ev => povNear.addEventListener(ev, e => e.stopPropagation(), {passive:true}));
@@ -10244,6 +10249,19 @@ body.zen .poseMoveBar{display:none !important}
     const G = window.__pairSelf; window.__pairSelf = null;
     if (G){ try { G.mixer.stopAllAction(); } catch(e){} if (G.g.parent) G.g.parent.remove(G.g); }
   }
+  function selfRestHips(c){
+    const H = c.vrm.humanoid; let rp = null;
+    try { rp = H.normalizedRestPose && H.normalizedRestPose.hips && H.normalizedRestPose.hips.position; } catch(e){}
+    return rp ? new THREE.Vector3().fromArray(rp) : new THREE.Vector3(0, c.hipsRestY || 0.9, 0);
+  }
+  function buildClipRest(c, m){
+    const H = c.vrm.humanoid, saved = [];
+    for (const [b] of m.rot){ const n = H.getNormalizedBoneNode(b); if (n){ saved.push([n, n.quaternion.clone()]); n.quaternion.identity(); } }
+    const hn = H.getNormalizedBoneNode('hips'), hp = hn ? hn.position.clone() : null;
+    if (hn) hn.position.copy(selfRestHips(c));
+    try { return buildClip(c, m); }
+    finally { saved.forEach(([n, q]) => n.quaternion.copy(q)); if (hn) hn.position.copy(hp); }
+  }
   function selfRigOn(c, key, m){
     selfRigOff();
     const H = c.vrm.humanoid, hn = H.getNormalizedBoneNode('hips'), headN = H.getNormalizedBoneNode('head');
@@ -10252,9 +10270,12 @@ body.zen .poseMoveBar{display:none !important}
     const g = nr.clone(true), a = [], b = []; nr.traverse(x => a.push(x)); g.traverse(x => b.push(x));
     const map = new Map(); a.forEach((x, i) => { if (b[i]) map.set(x.uuid, b[i]); });
     b.forEach((x, i) => { if (i > 0 || nr !== hn) x.quaternion.identity(); });
+    { const gh = map.get(hn.uuid); if (gh) gh.position.copy(selfRestHips(c)); }
     g.visible = false; nr.parent.add(g);
-    c.clips = c.clips || {}; if (!c.clips[key]) c.clips[key] = buildClip(c, m);
-    const src = c.clips[key];
+    // build your role from her rig's clean rest pose, not from whatever pose she is in right now
+    // (some motion files are retargeted relative to the current pose, which would bake her motion into yours)
+    c.clipsSelf = c.clipsSelf || {}; if (!c.clipsSelf[key]) c.clipsSelf[key] = buildClipRest(c, m);
+    const src = c.clipsSelf[key];
     const clip = new THREE.AnimationClip('vrma-self', src.duration, src.tracks.map(t => { const tt = t.clone(), dot = t.name.indexOf('.');
       const node = map.get(t.name.slice(0, dot)); if (node) tt.name = node.uuid + t.name.slice(dot); return tt; }));
     const mixer = new THREE.AnimationMixer(g), action = mixer.clipAction(clip);
@@ -10270,7 +10291,7 @@ body.zen .poseMoveBar{display:none !important}
         const fwd = new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading)).applyQuaternion(_srQ).normalize();
         const up = new THREE.Vector3(0, 1, 0).applyQuaternion(_srQ);
         const pos = head.getWorldPosition(new THREE.Vector3()).addScaledVector(up, 0.07).addScaledVector(fwd, 0.08);
-        return {pos, fwd};
+        return {pos, fwd, up};
       }};
     G.tick(0);
     window.__pairSelf = G;
