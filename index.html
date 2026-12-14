@@ -2907,6 +2907,79 @@ body.zen .poseMoveBar{display:none !important}
     kissVeil.style.opacity = String((K.w*0.9*(1 - povNearV.kiss/100*0.75)).toFixed(3));
     if (u > 1.0 && !K.blush){ K.blush = true; c.happyUntil = 0; }
   }
+  // ---------- 主観モード: touching her. Where you touch decides the reaction — always happy or shy, never cross,
+  // and now and then (or if you keep touching) she throws her arms round you. ----------
+  const TOUCH = {
+    head:    {kind:'tilt',   mood:'happy', hug:0.15, lines:['えへへ、なでなで？','もっとして〜','頭さわられるの、すき…','ふふ、くすぐったい']},
+    cheek:   {kind:'shy',    mood:'shy',   hug:0.1,  lines:['ほっぺ…？えへへ','ぷにぷにしないで〜','…てれちゃう','もう…はずかしいよ']},
+    neck:    {kind:'wiggle', mood:'shy',   hug:0.1,  lines:['ひゃっ、くすぐったい！','首はよわいの〜','ひゃう…']},
+    shoulder:{kind:'look',   mood:'happy', hug:0.15, lines:['ん？どうしたの？','なあに？','えへへ、呼んだ？']},
+    back:    {kind:'tilt',   mood:'happy', hug:0.35, lines:['背中？ふふっ','ぎゅってしてくれるの？','えへへ、あったかい']},
+    arm:     {kind:'look',   mood:'happy', hug:0.1,  hold:0.5, lines:['にぎにぎ♪','手、あったかいね','えへへ、つないじゃお']},
+    chest:   {kind:'flinch', mood:'shy',   hug:0.15, lines:['ひゃっ…！','も、もう…はずかしいよ','…ドキッとしちゃった']},
+    belly:   {kind:'wiggle', mood:'happy', hug:0.1,  lines:['くすぐったい〜！','あははっ、だめ〜','おなかはよわいんだってば〜']},
+    butt:    {kind:'flinch', mood:'shy',   hug:0.15, lines:['ひゃっ！？','もう…びっくりした','…はずかしいってば']},
+    leg:     {kind:'flinch', mood:'shy',   hug:0.1,  lines:['ひゃっ','くすぐったいよ〜','ふふ、びっくりした']},
+    foot:    {kind:'wiggle', mood:'happy', hug:0.05, lines:['あはは、足？','くすぐったい〜','もう、いたずらっ子']}
+  };
+  const HUG_IN = ['えいっ、ぎゅー！','がまんできなかった♪','つかまえた〜','えへへ、だいすき'];
+  const _tv = new THREE.Vector3();
+  function touchRegion(c, p){
+    const N = c.nodes || {}, W = n => N[n] ? N[n].getWorldPosition(new THREE.Vector3()) : null;
+    const head = W('head'), neck = W('neck') || head, chest = W('upperChest') || W('chest'), spine = W('spine'), hips = W('hips');
+    if (!head || !hips) return 'shoulder';
+    const up = new THREE.Vector3(0, 1, 0), segs = [];
+    const add = (r, a, b) => { if (a && b) segs.push([r, a, b]); };
+    add('head', head, head.clone().addScaledVector(up, 0.17)); add('neck', neck, head);
+    // chest / belly boundary at bust height: a little above the chest bone, toward the upper chest
+    const ch0 = W('chest'), bust = ch0 && chest ? ch0.clone().lerp(chest, 0.3) : (chest || spine);
+    add('chest', bust, neck); add('belly', spine || hips, bust || neck); add('hips', hips, spine || bust);
+    for (const sd of ['left','right']){
+      const sh = W(sd + 'Shoulder'), ua = W(sd + 'UpperArm'), la = W(sd + 'LowerArm'), hd = W(sd + 'Hand');
+      add('shoulder', sh || chest, ua); add('arm', ua, la); add('arm', la, hd);
+      if (la && hd) add('arm', hd, hd.clone().add(_tv.copy(hd).sub(la).setLength(0.09)));
+      const ul = W(sd + 'UpperLeg'), ll = W(sd + 'LowerLeg'), ft = W(sd + 'Foot');
+      add('leg', ul, ll); add('leg', ll, ft); if (ft) add('foot', ft, ft.clone().add(new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading)).multiplyScalar(0.12)));
+    }
+    let best = 'shoulder', bd = Infinity, bc = null;
+    for (const [r, a, b] of segs){ const ab = b.clone().sub(a), t = THREE.MathUtils.clamp(p.clone().sub(a).dot(ab)/Math.max(1e-6, ab.lengthSq()), 0, 1);
+      const q = a.clone().addScaledVector(ab, t), d = p.distanceTo(q); if (d < bd){ bd = d; best = r; bc = q; } }
+    const front = p.clone().sub(bc).dot(new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading))) > 0.01;
+    if (best === 'head' && front && p.y < head.y + 0.1) return 'cheek';
+    if (best === 'chest') return front ? 'chest' : 'back';
+    if (best === 'belly') return front ? 'belly' : 'back';
+    if (best === 'hips') return front ? 'belly' : 'butt';
+    return best;
+  }
+  function povTouch(c, p){
+    if (!pov || c.place !== place || pov.kiss || pov.lap || pov.hug || pov.me) return false;
+    if (Math.hypot(c.pos.x - pov.x, c.pos.z - pov.z) > 1.8) return false;   // too far to touch: the usual tap
+    const t = clock.elapsedTime, region = touchRegion(c, p), R = TOUCH[region] || TOUCH.shoulder;
+    if (c !== sel) select(c);
+    // she stops what she's doing and looks at you
+    if (c.mode === 'walk' || c.mode === 'window'){ c.mode = 'idle'; c.target = null; c.path = null; c.after = null; }
+    if (c.mode === 'idle' && !c.anim && !c.poseActive) c.faceCamera = true;
+    c.nextIdea = Math.max(c.nextIdea || 0, t + 3); c.modeUntil = Math.max(c.modeUntil || 0, t + 3);
+    // keep touching her and she gives in and hugs you
+    c.touchN = (t - (c.touchT || -99) < 6 ? (c.touchN || 0) : 0) + 1; c.touchT = t;
+    const canHug = !c.anim && !c.poseActive && !usingProp(c) && c.mode !== 'sit' && c.mode !== 'lie' && (povFree(c) || (c.povWith && c.povWith.mode !== 'hug'));
+    if (canHug && (c.touchN >= 4 || Math.random() < R.hug)){
+      c.touchN = 0; say(pick(HUG_IN), 2000, c); c.happyUntil = t + 4;
+      setTimeout(() => { if (pov && !pov.hug && !pov.kiss && !pov.lap && c.place === place && !c.anim) povHugStart(c); }, 350);
+      povTouchLove(c, 2); return true;
+    }
+    // arm / hand: sometimes she takes your hand
+    if (R.hold && pov.hold !== c && povFree(c) && Math.random() < R.hold){ say(pick(R.lines), 1800, c); c.happyUntil = t + 3; povHoldStart(c); povTouchLove(c, 1); return true; }
+    say(pick(R.lines), 2000, c);
+    if (R.mood === 'happy'){ c.happyUntil = t + 2.6; c.faceHold = null; }
+    else { c.happyUntil = 0; c.faceHold = {f: R.kind === 'flinch' ? 'surprised' : 'relaxed', until:t + (R.kind === 'flinch' ? 0.45 : 2.4)};
+      if (R.kind === 'flinch') setTimeout(() => { if (c.touchReact && c.touchReact.t0 === t){ c.faceHold = {f:'relaxed', until:clock.elapsedTime + 2}; } }, 450); }
+    c.touchReact = {kind:R.kind, t0:t, dur: R.kind === 'wiggle' ? 1.4 : 1.6, sgn: Math.random() < 0.5 ? -1 : 1};
+    if (R.kind === 'flinch' && c.mode !== 'sit' && c.hop === 0) c.hopV = 1.6;
+    povTouchLove(c, 1);
+    return true;
+  }
+  function povTouchLove(c, n){ const t = clock.elapsedTime; if (t - (c.touchLoveT || -99) < 2) return; c.touchLoveT = t; affection += n; store.set('affection', affection); showStats(); }
   function povHugStart(c){ if (pov.hold === c) pov.hold = null; povPrep(c); c.povWith = {mode:'hug'}; pov.hug = {c, start:clock.elapsedTime, t0:0}; }
   function povSit(seat){
     pov.seat = seat; seat.by = POV_ME; pov.x = seat.x; pov.z = seat.z; pov.yaw = -Math.PI/2; pov.body = pov.yaw; pov.pitch = -8*D;
@@ -6013,10 +6086,11 @@ body.zen .poseMoveBar{display:none !important}
     if (tapCloset(e)) return;
     if (tapPlacedProp(e)) return;
     ndc.set(e.clientX/innerWidth*2 - 1, -(e.clientY/innerHeight)*2 + 1); ray.setFromCamera(ndc, camera);
-    let best = null, bd = Infinity;
-    chars.forEach(c => { if (c.mode === 'away' || c.place !== place) return; const h = ray.intersectObject(c.vrm.scene, true)[0]; if (h && h.distance < bd){ bd = h.distance; best = c; } });
+    let best = null, bd = Infinity, bp = null;
+    chars.forEach(c => { if (c.mode === 'away' || c.place !== place) return; const h = ray.intersectObject(c.vrm.scene, true)[0]; if (h && h.distance < bd){ bd = h.distance; best = c; bp = h.point.clone(); } });
     if (!best) return;
     if (hideGame && best.hiding){ foundChar(best); return; }
+    if (pov && bp && povTouch(best, bp)) return;   // 主観モード: she reacts to where you touched her
     if (best !== sel){ select(best); if (!poseMode) say('わたしの番？', 1600, best); }
     else { say(TAP_LINES[Math.floor(Math.random()*TAP_LINES.length)], 2600, best); }
     best.happyUntil = clock.elapsedTime + 2.2;
@@ -11390,6 +11464,19 @@ body.zen .poseMoveBar{display:none !important}
         if (hasNeck) T.neck = [nk[0] + G.down*0.45, nk[1] + G.yaw*0.4, nk[2]];
         if (Math.abs(G.yaw) > 45 && !posing && c.mode !== 'sit'){ const uc = N.upperChest ? 'upperChest' : 'chest', ch = T[uc] || [0,0,0]; T[uc] = [ch[0], ch[1] + (G.yaw - Math.sign(G.yaw)*45)*0.5, ch[2]]; } }
     } else if (c.povGaze){ c.povGaze = null; }
+    if (c.touchReact && !posing){
+      const R = c.touchReact, u = (t - R.t0)/R.dur;
+      if (u >= 1 || u < 0) c.touchReact = null;
+      else { const e = Math.sin(Math.PI*u), g = n => T[n] || [0,0,0], w = Math.sin(u*Math.PI*7)*e;
+        const hd = g('head'), sp = g('spine'), ch = g(N.upperChest ? 'upperChest' : 'chest');
+        if (R.kind === 'tilt'){ T.head = [hd[0] + 7*e, hd[1], hd[2] + 15*e*R.sgn]; }
+        else if (R.kind === 'shy'){ T.head = [hd[0] + 16*e, hd[1] + 20*e*R.sgn, hd[2] + 6*e*R.sgn]; T.spine = [sp[0] + 4*e, sp[1], sp[2]]; }
+        else if (R.kind === 'wiggle'){ T.spine = [sp[0] + 5*e, sp[1] + 6*w, sp[2] + 7*w]; T.head = [hd[0] + 6*e, hd[1], hd[2] - 8*w]; }
+        else if (R.kind === 'flinch'){ const f = u < 0.25 ? u/0.25 : 1 - (u - 0.25)/0.75; T.spine = [sp[0] - 7*f, sp[1], sp[2]]; T.head = [hd[0] + 12*e, hd[1] + 12*e*R.sgn, hd[2]];
+          if (N.upperChest || N.chest){ T[N.upperChest ? 'upperChest' : 'chest'] = [ch[0] + 4*f, ch[1], ch[2]]; } }
+        else if (R.kind === 'look'){ T.head = [hd[0] + 4*e, hd[1], hd[2] + 8*e*R.sgn]; }
+      }
+    }
     if (c.povKiss && !posing){ const P = c.povKiss, w = P.w, hd = T.head || [0,0,0], nk = T.neck || [0,0,0], sp = T.spine || [0,0,0];
       T.head = [hd[0] + P.down*0.6*w, hd[1] + P.yaw*0.6*w, hd[2] + P.tilt*w]; T.neck = [nk[0] + P.down*0.4*w, nk[1] + P.yaw*0.4*w, nk[2]];
       if (P.lap){ const ch = T.chest || [0,0,0]; T.spine = [sp[0] + 14*w, sp[1], sp[2]]; T.chest = [ch[0] + 8*w, ch[1], ch[2]]; }
