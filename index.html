@@ -2495,6 +2495,8 @@ body.zen .poseMoveBar{display:none !important}
     say(pick(POV_PAT), 2200, c);
     if (t - (pov.love.get(c) ?? -99) > 6){ pov.love.set(c, t); affection++; store.set('affection', affection); showStats(); }
   }
+  const POV_SWAYS = [['off', 'なし'], ['weak', '弱'], ['on', '強']];
+  let povMeSway = store.get('povMeSway', 'off'); if (!POV_SWAYS.some(x => x[0] === povMeSway)) povMeSway = 'off';
   function povFrame(t, dt){
     povNearShow(pov.kiss ? 'kiss' : (pov.me && window.__pairSelf) ? 'pair' : null);
     // 2人用モーションに自分で参加中: 体はモーションに任せて、見回すだけ
@@ -2506,7 +2508,12 @@ body.zen .poseMoveBar{display:none !important}
         if (povKeys.has('arrowright')) pov.yaw -= dt*1.8;
         G.tick(dt);
         actionFn = null; actionBtn.hidden = true; povArmsOff(); povHand.visible = false; povArm.visible = false;
-        povSetActs([{label:'正面を見る', fn:() => { pov.yaw = 0; pov.pitch = 0; }, sub:true}, {label:'モーションをやめる', fn:() => window.__pairOnPovEnd && window.__pairOnPovEnd()}]);
+        const swL = (POV_SWAYS.find(x => x[0] === povMeSway) || POV_SWAYS[0])[1];
+        povSetActs([{label:'正面を見る', fn:() => { pov.yaw = 0; pov.pitch = 0; if (pov.meCam) pov.meCam.yaw = null; }, sub:true},
+          {label:'揺れ：' + swL, fn:() => { const i = POV_SWAYS.findIndex(x => x[0] === povMeSway), nx = POV_SWAYS[(i + 1) % POV_SWAYS.length];
+            povMeSway = nx[0]; store.set('povMeSway', povMeSway); if (pov.meCam && nx[0] !== 'on'){ pov.meCam.yaw = null; pov.yaw = 0; pov.pitch = 0; }
+            toast(nx[0] === 'off' ? '視点の揺れ：なし（画面が揺れません）' : nx[0] === 'weak' ? '視点の揺れ：弱' : '視点の揺れ：強（頭の動きそのまま）'); }, sub:true},
+          {label:'モーションをやめる', fn:() => window.__pairOnPovEnd && window.__pairOnPovEnd()}]);
         return;
       }
     }
@@ -2573,10 +2580,32 @@ body.zen .poseMoveBar{display:none !important}
   }
   function povCamera(){
     if (pov.me && window.__pairSelf){
-      // your eyes are on the head of the role you play; dragging looks around from there
+      // your eyes are on the head of the role you play; dragging looks around from there.
+      // Steadied by default (揺れ：なし): the view keeps facing her and only drifts slowly with your position,
+      // so the room doesn't shake with every movement of the motion. 弱 follows a little, 強 is fully head-locked.
       const G = window.__pairSelf, e = G.eye(), f = e.fwd;
-      const yaw = Math.atan2(-f.x, -f.z) + pov.yaw;
-      const pitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(f.y, -1, 1)) + pov.pitch, -85*D, 85*D), cp = Math.cos(pitch);
+      const now = performance.now(), M = pov.meCam || (pov.meCam = {t:now, pos:e.pos.clone(), yaw:null, pitch:0});
+      const cdt = Math.min(0.1, Math.max(0, (now - M.t)/1000)); M.t = now;
+      const headYaw = Math.atan2(-f.x, -f.z), headPitch = Math.asin(THREE.MathUtils.clamp(f.y, -1, 1));
+      if (M.yaw === null){
+        // start facing her face
+        const ch = G.c.nodes && G.c.nodes.head, hp = ch ? ch.getWorldPosition(new THREE.Vector3()) : null;
+        if (hp){ const dx = hp.x - e.pos.x, dy = hp.y + 0.04 - e.pos.y, dz = hp.z - e.pos.z;
+          M.yaw = Math.atan2(-dx, -dz); M.pitch = THREE.MathUtils.clamp(Math.atan2(dy, Math.hypot(dx, dz)), -50*D, 50*D); }
+        else { M.yaw = headYaw; M.pitch = 0; }
+      }
+      const sway = povMeSway;
+      let baseYaw, basePitch;
+      if (sway === 'on'){ baseYaw = headYaw; basePitch = headPitch; M.pos.copy(e.pos); }
+      else {
+        const fol = sway === 'weak' ? 0.35 : 0, kp = 1 - Math.exp(-cdt/(sway === 'weak' ? 0.18 : 0.55));
+        if (fol){ M.yaw += wrap(headYaw - M.yaw)*Math.min(1, cdt*1.2)*fol; M.pitch += (headPitch - M.pitch)*Math.min(1, cdt*1.2)*fol; }
+        baseYaw = M.yaw; basePitch = M.pitch;
+        M.pos.lerp(e.pos, kp);
+      }
+      e.pos = M.pos.clone();
+      const yaw = baseYaw + pov.yaw;
+      const pitch = THREE.MathUtils.clamp(basePitch + pov.pitch, -85*D, 85*D), cp = Math.cos(pitch);
       const ld = new THREE.Vector3(-Math.sin(yaw)*cp, Math.sin(pitch), -Math.cos(yaw)*cp), back = povPairDist();
       camera.position.copy(e.pos).addScaledVector(ld, -back);
       if (back > 0.01) camera.position.y = Math.max(camera.position.y, 0.15);
@@ -10174,7 +10203,7 @@ body.zen .poseMoveBar{display:none !important}
     let x = null, z = null;
     if (G){ const e = G.eye(); x = e.pos.x; z = e.pos.z; }
     selfRigOff();
-    if (pov){ pov.me = false; pov.yaw = 0; pov.pitch = -6*D; pov.place = place;
+    if (pov){ pov.me = false; pov.meCam = null; pov.yaw = 0; pov.pitch = -6*D; pov.place = place;
       if (!povEnding){
         if (x !== null && povOk(x, z)){ pov.x = x; pov.z = z; const c = G.c; pov.yaw = Math.atan2(x - c.pos.x, z - c.pos.z); }
         else { povSpawn(); }
@@ -10198,7 +10227,9 @@ body.zen .poseMoveBar{display:none !important}
     if (s.me){
       if (!pov) startPov();
       if (!pov) throw new Error('nopov');
-      povRelease(); pov.me = true; pov.place = place; pov.yaw = 0; pov.pitch = 0; povActsKey = '';
+      const entering = !pov.me;
+      povRelease(); pov.me = true; pov.place = place; povActsKey = '';
+      if (entering){ pov.yaw = 0; pov.pitch = 0; pov.meCam = null; }
       selfRigOn(c, theirs.key, m2);
     }
     s.cur = v.n; pairTalkReset(s); syncPairPanel();
