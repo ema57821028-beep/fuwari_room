@@ -2923,7 +2923,11 @@ body.zen .poseMoveBar{display:none !important}
     const keep = side && !side.by ? side : null; if (keep) keep.by = POV_ME;
     if (pov.seat && pov.seat !== keep){ if (pov.seat.by === POV_ME) pov.seat.by = null; }
     pov.seat = null; pov.sitDrop = 0;
-    pov.lap = {c, dir, keep, t0:clock.elapsedTime, sayAt:clock.elapsedTime + 1.2, eye:null, patOn:false, patT:0};
+    // stroke with the hand on the side of the top of your head, so her arm comes from beyond your head
+    // instead of crossing between your eyes and her face
+    const rightV = {x:-Math.cos(c.heading), z:Math.sin(c.heading)};
+    const handSide = (rightV.z*(-dir)) >= 0 ? 'right' : 'left';
+    pov.lap = {c, dir, keep, side:handSide, t0:clock.elapsedTime, sayAt:clock.elapsedTime + 1.2, eye:null, patOn:false, patT:0};
     c.povLap = {yaw:0, tilt:0}; c.faceHold = {f:'relaxed', until:clock.elapsedTime + 9999}; c.happyUntil = clock.elapsedTime + 3;
     const t = clock.elapsedTime;
     if (t - (pov.love.get(c) ?? -99) > 6){ pov.love.set(c, t); affection++; store.set('affection', affection); showStats(); }
@@ -2937,6 +2941,25 @@ body.zen .poseMoveBar{display:none !important}
     // get up: sit on the kept seat if there is one, otherwise stand in front of the sofa
     if (L.keep && L.keep.by === POV_ME){ pov.seat = L.keep; pov.x = L.keep.x; pov.z = L.keep.z; pov.yaw = -Math.PI/2; pov.body = pov.yaw; pov.pitch = -8*D; }
     else if (c && c.seat && povOk(c.seat.sx + 0.35, c.seat.z)){ pov.x = c.seat.sx + 0.35; pov.z = c.seat.z; pov.yaw = Math.PI/2; pov.body = pov.yaw; pov.pitch = -10*D; }
+  }
+  // where her stroking hand goes: the crown of your head (beyond your eyes), stroking along your hair.
+  // If her arm would still pass in front of her face from where you look, the hand moves further back.
+  function povLapHand(c, side, hf){
+    const L = pov.lap, E = L && L.eye; if (!E) return null;
+    const u = clock.elapsedTime, dir = L.dir;
+    const T = new THREE.Vector3(E.x - hf.x*0.03, E.y + 0.06, E.z - dir*(0.13 + Math.sin(u*4.5)*0.03));
+    const head = nodeW(c, 'head'), sh = nodeW(c, side + 'UpperArm');
+    if (!head || !sh) return T;
+    const face = head.clone(); face.y += 0.06;
+    const ab = face.clone().sub(E), abl2 = Math.max(1e-6, ab.lengthSq());
+    const distToSight = p => { const tt = THREE.MathUtils.clamp(p.clone().sub(E).dot(ab)/abl2, 0, 1); return p.distanceTo(E.clone().addScaledVector(ab, tt)); };
+    for (let k = 0; k < 4; k++){
+      // the forearm and hand lie roughly on the second half of shoulder → hand
+      let md = Infinity; for (let i = 5; i <= 10; i++){ const p = sh.clone().lerp(T, i/10); md = Math.min(md, distToSight(p)); }
+      if (md > 0.09) break;
+      T.z -= dir*0.05; T.y -= 0.012;
+    }
+    return T;
   }
   function povLapTick(t, dt){
     const L = pov.lap; if (!L) return;
@@ -2958,12 +2981,10 @@ body.zen .poseMoveBar{display:none !important}
     // she strokes your hair now and then
     L.patT -= dt;
     if (L.patT <= 0){ L.patOn = !L.patOn; L.patT = L.patOn ? 3 + Math.random()*2 : 2 + Math.random()*3; }
-    const side = 'right';
+    const side = L.side || 'right';
     if (L.patOn){
       if (!c.ik || !c.ik[side] || !c.ik[side].pov){ c.ik = c.ik || {};
-        c.ik[side] = {keep:true, pov:true, w:0, target:() => { const E = pov.lap && pov.lap.eye; if (!E) return null; const u = clock.elapsedTime;
-          // on top of your head (away from your body, which lies along the sofa) and stroking along it
-          return new THREE.Vector3(E.x - hf.x*0.02, E.y + 0.08, E.z - pov.lap.dir*(0.08 + Math.sin(u*4.5)*0.035)); }}; }
+        c.ik[side] = {keep:true, pov:true, w:0, target:() => povLapHand(c, side, hf)}; }
     } else if (c.ik && c.ik[side] && c.ik[side].pov) c.ik[side].on = false;
     if (t > L.sayAt){ L.sayAt = t + 10 + Math.random()*8; say(pick(LAP_LINES).replace('{name}', 'きみ'), 2200, c); }
   }
@@ -11363,9 +11384,10 @@ body.zen .poseMoveBar{display:none !important}
     const em = c.vrm.expressionManager;
     if (em){
       if (posing){ for (const f in c.faceW){ c.faceW[f] += ((ps.face === f ? ps.faceAmount/100 : 0) - c.faceW[f])*0.15; em.setValue(f, c.faceW[f]); } }
-      else { const hold = c.faceHold && t < c.faceHold.until ? c.faceHold.f : null;   // expression chosen in a conversation
+      else { const kissing = !!(c.povKiss && c.povKiss.w > 0.02);
+        const hold = kissing ? null : c.faceHold && t < c.faceHold.until ? c.faceHold.f : null;   // expression chosen in a conversation
         ['relaxed','surprised','sad','angry'].forEach(f => { if (f === hold){ c.faceW[f] += (0.9 - c.faceW[f])*0.15; em.setValue(f, c.faceW[f]); } else if (c.faceW[f] > 0.001){ c.faceW[f] *= 0.85; em.setValue(f, c.faceW[f]); } });
-        c.faceW.happy = THREE.MathUtils.lerp(c.faceW.happy, hold ? 0 : t < c.happyUntil ? 1 : (c.mode === 'window' ? 0.4 : 0.15), 0.12); em.setValue('happy', c.faceW.happy); }
+        c.faceW.happy = THREE.MathUtils.lerp(c.faceW.happy, (hold || kissing) ? 0 : t < c.happyUntil ? 1 : (c.mode === 'window' ? 0.4 : 0.15), kissing ? 0.25 : 0.12); em.setValue('happy', c.faceW.happy); }
       let bl = 0; if (t > c.blinkAt){ const d = t - c.blinkAt; bl = d < 0.08 ? d/0.08 : d < 0.16 ? 1-(d-0.08)/0.08 : 0; if (d >= 0.16) c.blinkAt = t + 2 + Math.random()*3; }
       em.setValue('blink', (c.mode === 'lie' && c.sleeping) ? 1 : (c.povKiss && c.povKiss.w > 0.35) ? Math.min(1, (c.povKiss.w - 0.35)/0.4) : bl*(1 - Math.min(1, c.faceW.happy + c.faceW.relaxed)*0.9));
       // Keep the selected Japanese vowel shape active while other face controls animate.
@@ -11376,7 +11398,7 @@ body.zen .poseMoveBar{display:none !important}
       const talk = c.talking && !mirrorMouthPriority ? 0.25 + 0.6*Math.abs(Math.sin(t*15 + Math.sin(t*4.3)*2)) : 0;
       const fitM = mouthFitTick(c, t, dt), useFit = fitM && !talk;
       const kissW = c.povKiss && !talk ? c.povKiss.w : 0;
-      if (kissW > 0.01){ ['aa','ih','ee','oh'].forEach(n => { try { em.setValue(n, 0); } catch(e){} }); try { em.setValue('ou', 0.35*kissW); } catch(e){} }
+      if (kissW > 0.01){ ['aa','ih','ee','oh'].forEach(n => { try { em.setValue(n, 0); } catch(e){} }); try { em.setValue('ou', 0.72*kissW); } catch(e){} }
       else ['aa','ih','ou','ee','oh'].forEach(n => {
         try {
           em.setValue(n, useFit ? Math.min(1, fitM[n] || 0)
