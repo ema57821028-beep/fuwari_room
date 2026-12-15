@@ -602,6 +602,7 @@ body.zen .poseMoveBar{display:none !important}
     <div class="vrow"><span>AI</span><select id="talkProvider" aria-label="AI"><option value="gemini">Gemini（Google・無料枠あり）</option><option value="claude">Claude（Anthropic・有料）</option></select></div>
     <div class="vrow"><span>キー</span><input type="password" id="talkKey" placeholder="キーを貼り付け" autocomplete="off" spellcheck="false"></div>
     <div class="vrow"><span>モデル</span><select id="talkModel" aria-label="モデル"></select></div>
+    <div class="vrow" id="talkCustomRow" hidden><span>名前</span><input id="talkModelCustom" placeholder="例：gemini-3.5-flash-lite" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
     <div class="row"><button id="talkCheck" type="button">接続を確認</button></div>
     <p class="vnote" id="talkStatus" style="display:block;white-space:pre-line"></p>
     <h3 class="vwho" id="talkWho">キャラの性格</h3>
@@ -9738,12 +9739,16 @@ body.zen .poseMoveBar{display:none !important}
   // The key stays in this browser's localStorage and is sent only to api.anthropic.com.
   const TALK_MODELS = [['claude-haiku-5-5','Haiku 5.5（はやい・安い・おすすめ）'],['claude-sonnet-5-5','Sonnet 5.5（かしこい）'],['claude-opus-5-5','Opus 5.5（いちばん賢い・高い）']];
   const TALK_FACES = ['happy','relaxed','surprised','sad','angry','neutral'];
-  const TALK_GEM_MODELS = [['gemini-2.5-flash-lite','Flash-Lite（はやい・無料枠が多め・おすすめ）'],['gemini-2.5-flash','Flash（かしこい）'],['gemini-flash-latest','Flash 最新版（自動で新しいモデル）'],['gemini-4-hydrogen','Gemini 4 Hydrogen（AI Studioのサンプルにあったモデル）']];
+  // (Google retires model names over time: 2.5 Flash-Lite told new users to move to 3.5 Flash-Lite.
+  //  "自分で入力" takes whatever name AI Studio shows, so a new name never needs an app update.)
+  const TALK_GEM_MODELS = [['gemini-3.5-flash-lite','3.5 Flash-Lite（はやい・おすすめ）'],['gemini-flash-lite-latest','Flash-Lite 最新版（自動で新しいモデル）'],
+    ['gemini-flash-latest','Flash 最新版（かしこめ・自動で新しいモデル）'],['gemini-4-hydrogen','Gemini 4 Hydrogen（AI Studioのサンプルのモデル）'],['__custom','その他（モデル名を自分で入力）']];
   const talkProvider = () => store.get('talkProvider', 'claude') === 'gemini' ? 'gemini' : 'claude';
   // the Gemini key is the same one the voice settings use
   const talkKey = () => (store.get(talkProvider() === 'gemini' ? 'gemKey' : 'claudeKey', '') || '').trim();
   const talkModels = () => talkProvider() === 'gemini' ? TALK_GEM_MODELS : TALK_MODELS;
-  const talkModel = () => { const L = talkModels(), v = store.get(talkProvider() === 'gemini' ? 'talkGemModel' : 'claudeModel', L[0][0]); return L.some(x => x[0] === v) ? v : L[0][0]; };
+  const talkModelPick = () => { const L = talkModels(), v = store.get(talkProvider() === 'gemini' ? 'talkGemModel' : 'claudeModel', L[0][0]); return L.some(x => x[0] === v) ? v : L[0][0]; };
+  const talkModel = () => { const v = talkModelPick(); if (v !== '__custom') return v; const c = String(store.get('talkGemCustom', '') || '').trim().replace(/^models\//, ''); return c || TALK_GEM_MODELS[0][0]; };
   const talkPersona = c => store.get('persona:' + c.key, '');
   const talkCallMe = c => store.get('callMe:' + c.key, '');
   const talkLog = c => store.get('talk:' + c.key, []);
@@ -9894,7 +9899,8 @@ body.zen .poseMoveBar{display:none !important}
     const gem = talkProvider() === 'gemini';
     $('talkProvider').value = talkProvider();
     $('talkKey').value = talkKey(); $('talkKey').placeholder = gem ? 'AIza… を貼り付け' : 'sk-ant-… を貼り付け';
-    const ms = $('talkModel'); ms.innerHTML = ''; talkModels().forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; ms.appendChild(o); }); ms.value = talkModel();
+    const ms = $('talkModel'); ms.innerHTML = ''; talkModels().forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; ms.appendChild(o); }); ms.value = talkModelPick();
+    $('talkCustomRow').hidden = !(gem && talkModelPick() === '__custom'); $('talkModelCustom').value = store.get('talkGemCustom', '');
     $('talkAbout').textContent = gem
       ? 'GoogleのGeminiを使って、キャラが自分で返事を考えて会話します。Google AI Studioのキーなら、回数制限つきの無料枠で使えます（上限はGoogleの設定しだいで、使い切るとその日は休憩）。無料枠での会話はGoogleがサービス改善に使う場合があります。キーはこのスマホの中だけに保存され、声の設定のGeminiキーと共通です。'
       : 'AnthropicのClaudeを使って、キャラが自分で返事を考えて会話します。APIキーはこのスマホの中だけに保存され、Anthropic以外には送られません。使った分だけAPI料金がかかります。';
@@ -9904,12 +9910,15 @@ body.zen .poseMoveBar{display:none !important}
   function talkKeySave(){ const v = $('talkKey').value.trim();
     if (talkProvider() === 'gemini'){ store.set('gemKey', v); try { gemKey = v; } catch(e){} } else store.set('claudeKey', v); }
   $('talkKey').onchange = talkKeySave;
-  $('talkModel').onchange = () => store.set(talkProvider() === 'gemini' ? 'talkGemModel' : 'claudeModel', $('talkModel').value);
+  $('talkModel').onchange = () => { store.set(talkProvider() === 'gemini' ? 'talkGemModel' : 'claudeModel', $('talkModel').value);
+    $('talkCustomRow').hidden = !(talkProvider() === 'gemini' && $('talkModel').value === '__custom'); if (!$('talkCustomRow').hidden) $('talkModelCustom').focus(); };
+  $('talkModelCustom').onchange = () => store.set('talkGemCustom', $('talkModelCustom').value.trim().replace(/^models\//, ''));
   $('talkPersona').onchange = () => { if (sel) store.set('persona:' + sel.key, $('talkPersona').value.trim().slice(0, 600)); };
   $('talkCallMe').onchange = () => { if (sel) store.set('callMe:' + sel.key, $('talkCallMe').value.trim().slice(0, 20)); };
   $('talkAuto').onchange = () => store.set('talkAuto', $('talkAuto').checked);
   $('talkCheck').onclick = async () => {
     talkKeySave(); store.set(talkProvider() === 'gemini' ? 'talkGemModel' : 'claudeModel', $('talkModel').value);
+    if (talkProvider() === 'gemini') store.set('talkGemCustom', $('talkModelCustom').value.trim().replace(/^models\//, ''));
     const st = $('talkStatus'); st.textContent = '確認中…';
     try { const t = await claudeCall('短く返事して。', [{role:'user', content:'こんにちは'}], 30); st.textContent = '✅ つながったよ（' + talkModel() + '）'; if (t) console.log('talk check:', t); }
     catch(e){ st.textContent = '⚠️ ' + talkErrText(e) + (e && e.message ? '\n' + e.message : ''); }
