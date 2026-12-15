@@ -152,6 +152,27 @@ body.posing .bar,body.posing .more{display:none}
 .rail button[aria-pressed="true"]{background:var(--chip-ink);color:var(--card)}
 .povNear{position:fixed;left:10px;top:calc(env(safe-area-inset-top,0px) + 106px);max-width:calc(100vw - 80px);box-sizing:border-box;z-index:30;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:#2b2233d9;color:#fff;font-size:12px;box-shadow:0 3px 12px #0000003a;white-space:nowrap}
 .povNear[hidden]{display:none}
+.povLookStick{position:fixed;right:20px;bottom:calc(var(--safeB,env(safe-area-inset-bottom,0px)) + var(--dockH,56px) + 140px);width:112px;height:112px;border-radius:50%;
+  border:2px solid #ffffff99;background:#2b223326;box-shadow:0 2px 10px #0000001f;pointer-events:none;z-index:25;opacity:.55;transition:opacity .15s}
+.povLookStick.on{opacity:.95;background:#2b223340}
+.povLookStick[hidden]{display:none}
+.povLookStick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:#ffffffcc;box-shadow:0 1px 6px #0003}
+.povLookStick b{position:absolute;left:0;right:0;top:-18px;text-align:center;font-size:10px;color:#fff;text-shadow:0 1px 3px #000a;font-weight:700}
+.povLines{position:fixed;inset:0;z-index:60;background:#fffaf7;color:#3a2f36;display:flex;flex-direction:column;font-size:14px}
+.povLines[hidden]{display:none}
+.povHud .povStickBtn.off{opacity:.45}
+.povLines .plHead{display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 8px;border-bottom:1px solid #f0dfe6}
+.povLines .plHead b{font-size:16px}
+.povLines .plNote{margin:8px 14px 0;color:#7a6872;font-size:12px}
+.povLines .plBody{flex:1;overflow-y:auto;padding:4px 14px 14px;-webkit-overflow-scrolling:touch}
+.povLines h3{font-size:13px;margin:16px 0 6px;color:#c0577f}
+.povLines .plItem{margin:0 0 10px}
+.povLines .plLabel{display:flex;align-items:center;justify-content:space-between;font-weight:700;margin-bottom:4px}
+.povLines textarea{width:100%;box-sizing:border-box;border:1px solid #ead3dc;border-radius:10px;padding:8px 10px;font:inherit;line-height:1.5;background:#fff;resize:vertical}
+.povLines button{border:0;border-radius:999px;padding:7px 14px;font:inherit;font-weight:700;cursor:pointer;background:#f3e6ec;color:#6b4a5a}
+.povLines .plReset{padding:3px 10px;font-size:11px;font-weight:600}
+.povLines .plFoot{display:flex;gap:10px;justify-content:space-between;padding:10px 14px calc(env(safe-area-inset-bottom,0px) + 12px);border-top:1px solid #f0dfe6;background:#fffaf7}
+.povLines .plSave{background:#ff8fb1;color:#fff;padding:9px 26px}
 .povNear input{width:min(40vw,190px);min-width:90px;accent-color:#ff8fb1}
 .povNear b{font-weight:700;min-width:3.6em;text-align:right}
 .povNear .povNearMode{border:0;border-radius:999px;padding:5px 10px;font:inherit;font-weight:700;background:#ffffff26;color:#fff;cursor:pointer}
@@ -702,7 +723,9 @@ body.zen .poseMoveBar{display:none !important}
   const rug = new THREE.Mesh(new THREE.CircleGeometry(1.3, 40), lam(0xe2ccff)); rug.rotation.x = -Math.PI/2; rug.position.set(0.2, 0.005, 0.2); room.add(rug);
   const rugRing = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.1, 40), lam(0xffc9d9)); rugRing.rotation.x = -Math.PI/2; rugRing.position.set(0.2, 0.007, 0.2); room.add(rugRing);
   // Princess-style pink lace bed. Characters can be placed on the mattress in pose mode.
-  const BED = {x:-1.72, z:-1.05, w:1.72, d:2.18, top:0.72};
+  // (moved 0.5 m right of where it used to be: the gap between it and the sofa used to be zero, and anyone standing up
+  //  from the sofa seat nearest the bed was boxed in between the two)
+  const BED = {x:-1.22, z:-1.05, w:1.72, d:2.18, top:0.72};
   const bed = new THREE.Group(); bed.position.set(BED.x, 0, BED.z); room.add(bed);
   const bedPink = lam(0xf3a9c3), bedPinkDark = lam(0xd982a5), bedCream = lam(0xfff5f5), bedGold = lam(0xe7c77d);
   const bedFabric = lam(0xffdce8), bedSheer = new THREE.MeshLambertMaterial({color:0xffe8f0, transparent:true, opacity:0.42, side:THREE.DoubleSide, depthWrite:false});
@@ -783,8 +806,8 @@ body.zen .poseMoveBar{display:none !important}
     const bow = new THREE.Mesh(new THREE.BoxGeometry(0.1*s, 0.04*s, 0.03*s), lam(0xff8fb1)); bow.position.set(0, 0.29*s, 0.1*s); g.add(bow);
     return g;
   }
-  bear(room, -1.0, 0.82, -0.12, 1.0, 0xffe0c2, -0.5);
-  bear(room, -2.45, 0.82, -0.12, 0.9, 0xe9dcff, 0.5);
+  bear(room, -0.5, 0.82, -0.12, 1.0, 0xffe0c2, -0.5);    // the two bears sitting on the bed (move with it)
+  bear(room, -1.95, 0.82, -0.12, 0.9, 0xe9dcff, 0.5);
   bear(room, 3.72, 1.8, 1.3, 0.9, 0xffd6e0, -Math.PI/2);
   bear(room, -0.9, 0, 2.2, 1.7, 0xfff0c9, 0.45); roomObs.push({x0:-1.35, x1:-0.45, z0:1.75, z1:2.65});
   [[0.95, 0.85, 0xffc9d9], [-0.45, 1.05, 0xc4ead9]].forEach(([x, z, col]) => {
@@ -1271,6 +1294,17 @@ body.zen .poseMoveBar{display:none !important}
     const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.25, 16), lam(0xffd6e0)); stool.position.set(1.85, 0.125, 0.45); g.add(stool);
     const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.13, 16), lam(0xbfe0f5)); bucket.position.set(2.15, 0.065, 0.85); g.add(bucket);
     obs.push({x0:1.55, x1:2.4, z0:0.15, z1:1.15});
+    // using the shower: sit on the stool facing it; water sprays from the head while someone is there
+    BATH.shower = {x:1.85, z:0.45, access:{x:1.25, z:0.5}, head:new THREE.Vector3(2.25, 1.70, 0.35), by:null};
+    { const N = 260, pos = new Float32Array(N*3), vel = new Float32Array(N*3), life = new Float32Array(N);
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const pts = new THREE.Points(geo, new THREE.PointsMaterial({color:0xd8f3ff, size:0.028, transparent:true, opacity:0.85, depthWrite:false}));
+      pts.frustumCulled = false; pts.visible = false; g.add(pts);
+      for (let i = 0; i < N; i++){ life[i] = -Math.random(); pos[i*3 + 1] = -10; }
+      BATH.showerWater = {pts, pos, vel, life, N, last:0};
+      BATH.showerMist = [];
+      for (let i = 0; i < 4; i++){ const m = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:0, depthWrite:false}));
+        m.position.set(1.9, 1.0, 0.45); g.add(m); BATH.showerMist.push(m); } }
     // bath mat
     const mat = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.5), lam(0xffc9d9)); mat.rotation.x = -Math.PI/2; mat.position.set(1.05, 0.006, 1.2); g.add(mat);
     const pl = new THREE.PointLight(0xfff6ea, 0, 6); pl.position.set(0, 2.4, 0); g.add(pl); houseLamps.push(pl);
@@ -2040,7 +2074,7 @@ body.zen .poseMoveBar{display:none !important}
 
   // ---------- talk & stats ----------
   let quietSay = false;
-  function say(text, ms, c){ c = c || sel; if (!c || quietSay) return; if (typeof lineVariant === 'function'){ const v = lineVariant(c, String(text)); if (v === null) return; text = v; } if (typeof lineFor === 'function'){ rememberLine(c, String(text)); text = lineFor(c, text); } if (typeof speak === 'function') speak(c, text); const b = c.bubble; b.textContent = text; b.classList.add('show'); clearTimeout(c.bubbleT); c.bubbleT = setTimeout(() => b.classList.remove('show'), ms || 2600); }
+  function say(text, ms, c){ if (text === undefined || text === null || String(text).trim() === '') return; c = c || sel; if (!c || quietSay) return; if (typeof lineVariant === 'function'){ const v = lineVariant(c, String(text)); if (v === null) return; text = v; } if (typeof lineFor === 'function'){ rememberLine(c, String(text)); text = lineFor(c, text); } if (typeof speak === 'function') speak(c, text); const b = c.bubble; b.textContent = text; b.classList.add('show'); clearTimeout(c.bubbleT); c.bubbleT = setTimeout(() => b.classList.remove('show'), ms || 2600); }
   let affection = store.get('affection', 0), coinCount = store.get('coins', 200);
   const showStats = () => { $('mood').textContent = '♡ ' + affection; $('coins').textContent = '🪙 ' + coinCount; };
   showStats();
@@ -2223,13 +2257,51 @@ body.zen .poseMoveBar{display:none !important}
   const POV_PAT = ['えへへ…','くすぐったいよ〜','もっとなでて？','なでなで、すき','ふふ、どうしたの？','…うれしい'];
   const pick = a => a[Math.floor(Math.random()*a.length)];
   const povHud = document.createElement('div'); povHud.className = 'povHud'; povHud.hidden = true;
-  povHud.innerHTML = '<span>👁 主観</span><span class="povH"></span><button type="button" class="povDown" aria-label="目線を下げる">−</button><button type="button" class="povUp" aria-label="目線を上げる">＋</button><button type="button" class="povLook" aria-label="腕の見た目を変える" title="腕の見た目（どのキャラに似せるか）">🙋</button><button type="button" class="povSleeve" aria-label="袖を変える" title="袖">👕</button><button type="button" class="povEnd">終了</button>';
+  povHud.innerHTML = '<span>👁 主観</span><span class="povH"></span><button type="button" class="povDown" aria-label="目線を下げる">−</button><button type="button" class="povUp" aria-label="目線を上げる">＋</button><button type="button" class="povLook" aria-label="腕の見た目を変える" title="腕の見た目（どのキャラに似せるか）">🙋</button><button type="button" class="povSleeve" aria-label="袖を変える" title="袖">👕</button><button type="button" class="povLinesBtn" aria-label="さわったときのセリフを変える" title="セリフ">💬</button><button type="button" class="povStickBtn" aria-label="視点スティックの表示を切り替える" title="視点スティック">🕹</button><button type="button" class="povEnd">終了</button>';
   document.body.appendChild(povHud);
   const povEyeLabel = () => { povHud.querySelector('.povH').textContent = '目線 ' + Math.round((pov ? pov.h : store.get('povEye', 1.55))*100) + 'cm'; };
   const povSetEye = d => { if (!pov) return; pov.h = THREE.MathUtils.clamp(Math.round((pov.h + d)*100)/100, 0.9, 1.85); store.set('povEye', pov.h); povEyeLabel(); };
   povHud.querySelector('.povDown').onclick = () => povSetEye(-0.05);
   povHud.querySelector('.povUp').onclick = () => povSetEye(0.05);
+  // ---------- 視点スティック: a fixed, see-through stick on the right that turns your view while you hold it.
+  // Let go: the knob springs back and the view stays where it is. (Dragging the background still looks around too.) ----------
+  const povLookStick = document.createElement('div'); povLookStick.className = 'povLookStick'; povLookStick.hidden = true;
+  povLookStick.innerHTML = '<b>視点</b><i></i>'; document.body.appendChild(povLookStick);
+  const povLookKnob = povLookStick.querySelector('i');
+  let povLookOn = store.get('povLookStick', true) !== false, povLookId = null, povLk = {x:0, y:0};
+  function povLookStickHit(x, y){
+    if (povLookStick.hidden) return false;
+    const r = povLookStick.getBoundingClientRect(); return Math.hypot(x - (r.left + r.width/2), y - (r.top + r.height/2)) < r.width/2 + 14;
+  }
+  function povLookStickDown(e){
+    if (!pov || povLookId !== null || !povLookStickHit(e.clientX, e.clientY)) return false;
+    povLookId = e.pointerId; povLookStick.classList.add('on'); povLookStickMove(e);
+    try { renderer.domElement.setPointerCapture(e.pointerId); } catch(_){ }
+    return true;
+  }
+  function povLookStickMove(e){
+    const r = povLookStick.getBoundingClientRect(), M = r.width/2 - 12;
+    let dx = e.clientX - (r.left + r.width/2), dy = e.clientY - (r.top + r.height/2); const L = Math.hypot(dx, dy); if (L > M){ dx *= M/L; dy *= M/L; }
+    povLk = {x:dx/M, y:dy/M}; povLookKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  }
+  function povLookStickUp(){ povLookId = null; povLk = {x:0, y:0}; povLookKnob.style.transform = ''; povLookStick.classList.remove('on'); }
+  // each frame: turn the view (pushed further = faster; a little = slow and fine)
+  function povLookStickTick(dt){
+    // shown in 主観モード, except while you're inside a 2-person motion (its panel sits there) or it's switched off
+    const show = !!pov && povLookOn && !pov.me && !povLinesOpenNow();
+    if (povLookStick.hidden === show){ povLookStick.hidden = !show; if (!show) povLookStickUp(); }
+    if (!show || (!povLk.x && !povLk.y)) return;
+    const cx = povLk.x*Math.abs(povLk.x), cy = povLk.y*Math.abs(povLk.y);
+    pov.lapLook = false;
+    pov.yaw -= cx*1.8*dt;                                                    // full push ≈ 100°/s
+    pov.pitch = THREE.MathUtils.clamp(pov.pitch - cy*1.3*dt, -75*D, 75*D);
+  }
+  const povLinesOpenNow = () => typeof povLinesPanel !== 'undefined' && !povLinesPanel.hidden;
+  povHud.querySelector('.povStickBtn').classList.toggle('off', !povLookOn);
   povHud.querySelector('.povEnd').onclick = () => endPov();
+  povHud.querySelector('.povStickBtn').onclick = () => { povLookOn = !povLookOn; store.set('povLookStick', povLookOn);
+    povHud.querySelector('.povStickBtn').classList.toggle('off', !povLookOn); toast(povLookOn ? '視点スティック：表示' : '視点スティック：非表示'); };
+  povHud.querySelector('.povLinesBtn').onclick = () => povLinesOpen();
   povHud.querySelector('.povLook').onclick = () => {
     const L = povLookList(), want = store.get('povLookName', null);
     let i = want === '' ? L.length : L.findIndex(x => x.name === want); if (i < 0) i = sel ? Math.max(0, L.indexOf(sel)) : 0;
@@ -2422,6 +2494,8 @@ body.zen .poseMoveBar{display:none !important}
   }
   function endPov(){
     if (!pov) return;
+    if (typeof povLinesPanel !== 'undefined') povLinesPanel.hidden = true;
+    povLookStick.hidden = true; povLookStickUp();
     povNearShow(null);
     if (pov.me && window.__pairOnPovEnd) window.__pairOnPovEnd(true);
     povRelease();
@@ -2504,6 +2578,7 @@ body.zen .poseMoveBar{display:none !important}
   const POV_SWAYS = [['off', 'なし'], ['weak', '弱'], ['on', '強']];
   let povMeSway = store.get('povMeSway', 'off'); if (!POV_SWAYS.some(x => x[0] === povMeSway)) povMeSway = 'off';
   function povFrame(t, dt){
+    povLookStickTick(dt);
     povNearShow(pov.kiss ? 'kiss' : (pov.me && window.__pairSelf) ? (povMeView === 'free' ? 'orbit' : 'pair') : null);
     // 2人用モーションに自分で参加中: 体はモーションに任せて、見回すだけ
     if (pov.me){
@@ -2746,8 +2821,14 @@ body.zen .poseMoveBar{display:none !important}
       if (Math.hypot(c.pos.x - pov.x, c.pos.z - pov.z) > 3){ say('あっ、手がはなれちゃった', 1600, c); povSetWith(c, null); return false; } }
     else if (w.mode === 'follow'){ tx = pov.x - bf.x*0.9 + br.x*(w.side || 0.35); tz = pov.z - bf.z*0.9 + br.z*(w.side || 0.35); near = 0.35;
       stopTurn = Math.atan2(pov.x - c.pos.x, pov.z - c.pos.z); }
-    else if (w.mode === 'come'){ tx = pov.x + f.x*0.8; tz = pov.z + f.z*0.8; near = 0.12; stopTurn = Math.atan2(pov.x - c.pos.x, pov.z - c.pos.z);
-      if (Math.hypot(tx - c.pos.x, tz - c.pos.z) < near){ povSetWith(c, null); c.heading = stopTurn; c.nextIdea = t + 5; say(pick(['なあに？','来たよ〜','呼んだ？']), 1800, c); return false; } }
+    else if (w.mode === 'come'){
+      if (w.tx === undefined || Math.hypot(pov.x - w.px, pov.z - w.pz) > 0.5){ const sp = povComeSpot(c); w.tx = sp.x; w.tz = sp.z; w.px = pov.x; w.pz = pov.z; w.best = Infinity; w.bestT = t; }
+      tx = w.tx; tz = w.tz; near = 0.2; stopTurn = Math.atan2(pov.x - c.pos.x, pov.z - c.pos.z);
+      const left = Math.hypot(tx - c.pos.x, tz - c.pos.z);
+      if (left < w.best - 0.05){ w.best = left; w.bestT = t; }
+      // arrived — or stuck for 2 s, or it took too long: stop and face you
+      if (left < near || t - w.bestT > 2 || t - (w.t0 || t) > 10){ povSetWith(c, null); c.heading = stopTurn; c.nextIdea = t + 5; c.modeUntil = Math.max(c.modeUntil || 0, t + 5);
+        say(pick(['なあに？','来たよ〜','呼んだ？']), 1800, c); return false; } }
     else if (w.mode === 'hug'){ tx = pov.x + f.x*0.22; tz = pov.z + f.z*0.22; near = 0.05; stopTurn = pHead() + Math.PI; }
     else { povSetWith(c, null); return false; }
     const dx = tx - c.pos.x, dz = tz - c.pos.z, d = Math.hypot(dx, dz);
@@ -2801,7 +2882,16 @@ body.zen .poseMoveBar{display:none !important}
   // -- actions --
   function povHoldStart(c){ if (pov.hold) povSetWith(pov.hold, null); povPrep(c); pov.hold = c; pov.body = pov.yaw; c.povWith = {mode:'hold'}; say(pick(['うん、つなご♪','えへへ…','手、あったかいね']), 1800, c); c.happyUntil = clock.elapsedTime + 2; }
   function povFollowStart(c){ povPrep(c); const n = chars.filter(o => o.povWith && o.povWith.mode === 'follow').length; c.povWith = {mode:'follow', side: n % 2 ? -0.35 : 0.35}; say(pick(['うん、ついてく！','どこ行くの？','はーい']), 1600, c); }
-  function povComeStart(c){ povPrep(c); c.povWith = {mode:'come'}; say(pick(['はーい！','いま行くね','なになに？']), 1400, c); }
+  // こっちおいで: she walks to a spot 0.8 m from you, on her side — fixed when you call her (it does NOT follow where
+  // you look, otherwise she keeps stepping back in front of you and you can never walk round her)
+  function povComeSpot(c){
+    let dx = c.pos.x - pov.x, dz = c.pos.z - pov.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+    for (const r of [0.8, 0.65, 0.5]){ const x = pov.x + dx*r, z = pov.z + dz*r; if (inBounds(x, z) && !inObstacle(x, z)) return {x, z}; }
+    return {x:pov.x + dx*0.8, z:pov.z + dz*0.8};
+  }
+  function povComeStart(c){ povPrep(c); const sp = povComeSpot(c), t = clock.elapsedTime;
+    c.povWith = {mode:'come', tx:sp.x, tz:sp.z, px:pov.x, pz:pov.z, t0:t, best:Infinity, bestT:t};
+    say(pick(['はーい！','いま行くね','なになに？']), 1400, c); }
   // -- kiss: lean in to her face; she turns to you, tilts her head and closes her eyes --
   const KISS_AFTER = ['…えへへ','もう…ずるいよ','ドキドキしちゃった…','…もういっかい？','はずかしいよ…','…すき'];
   const kissVeil = document.createElement('div');
@@ -3010,6 +3100,11 @@ body.zen .poseMoveBar{display:none !important}
     crotch:['もっと触って♥','ああん♥もっと奥まで♥'],
     ticklish: ['くすぐったい…ふふっ','ひゃう…','そこ、よわいの…']
   };
+  const POV_FLICK = ['わっ！？','ひゃっ！','びっくりした〜'];
+  const POV_STROKE_END = ['もうおしまい？','えへへ…','ふぅ…'];
+  const POV_STROKE_HUG = ['もう…がまんできない','えへへ、ぎゅー♪','すき…'];
+  const POV_TICKLE_HUG = ['もう〜！おかえしっ、ぎゅー！'];
+  const POV_TICKLE_ESCAPE = ['もうだめ〜っ！あははっ','ギブ、ギブ〜！','くすぐりすぎ〜！'];
   const TICKLE_LINES = ['あははっ！','くすぐったい〜！','だめだめ〜っ','ひゃははっ','やめ…あははっ'];
   const PRESS_LINES = ['…あったかい','ドキドキする…','えへへ…','手、おっきいね'];
   const strokeGroup = r => r === 'crotch' ? 'crotch' : r === 'head' ? 'head' : r === 'cheek' ? 'cheek' : (r === 'chest' || r === 'butt' || r === 'leg') ? 'shy'
@@ -3067,7 +3162,7 @@ body.zen .poseMoveBar{display:none !important}
     povStrokeEnd(c);
     if (!S.mode && S.dist < 12 && dur < 0.4){ if (!povTouch(c, S.p)) tapCharacter(e); return; }     // just a tap
     if (S.region === 'crotch'){
-      say(pick(['もっと触って♥','ああん♥もっと奥まで♥']), 1600, c);
+      say(pick(STROKE_LINES.crotch), 1600, c);
       c.happyUntil = 0; c.faceHold = {f:'surprised', until:t + 0.6};
       // スワイプ専用モーション：腰を左右に揺らし、立位なら両脚を左右へ開く
       if (!c.anim && !c.poseActive && !usingProp(c)){
@@ -3076,12 +3171,12 @@ body.zen .poseMoveBar{display:none !important}
       return;
     }
     if (dur < 0.3 && S.dist > 50){                                                                   // a quick swipe
-      say(pick(['わっ！？','ひゃっ！','びっくりした〜']), 1600, c); c.faceHold = {f:'surprised', until:t + 0.6}; c.happyUntil = 0;
+      say(pick(POV_FLICK), 1600, c); c.faceHold = {f:'surprised', until:t + 0.6}; c.happyUntil = 0;
       if (c.mode !== 'sit' && c.hop === 0) c.hopV = 2; c.touchReact = {kind:'flinch', t0:t, dur:1.2, sgn:Math.random() < 0.5 ? -1 : 1};
       setTimeout(() => { if (c.faceHold && c.faceHold.f === 'surprised') c.faceHold = {f:'relaxed', until:clock.elapsedTime + 1.5}; }, 600);
       povTouchLove(c, 1); return;
     }
-    if (S.mode && !S.done && Math.random() < 0.35) say(pick(['もうおしまい？','えへへ…','ふぅ…']), 1600, c);
+    if (S.mode && !S.done && Math.random() < 0.35) say(pick(POV_STROKE_END), 1600, c);
   }
   function povStrokeEnd(c){
     if (c && c.strokeReact) c.strokeReact.active = false;
@@ -3116,16 +3211,16 @@ body.zen .poseMoveBar{display:none !important}
       if (g === 'ticklish'){ c.happyUntil = t + 0.6; c.faceHold = null; } else { c.faceHold = {f:'relaxed', until:t + 0.6}; c.happyUntil = 0; }
       if (t > S.lineAt){ S.lineAt = t + 2.8 + Math.random()*1.5; strokeSay(S, STROKE_LINES[g], 2000); povTouchLove(c, 1); }
       if (S.lv.stroke > 6 && !S.hugTried){ S.hugTried = true;
-        if (Math.random() < 0.4 && povCanBeHugged(c)){ say(pick(['もう…がまんできない','えへへ、ぎゅー♪','すき…']), 2000, c); S.done = true; povStroke = null; povStrokeEnd(c);
+        if (Math.random() < 0.4 && povCanBeHugged(c)){ say(pick(POV_STROKE_HUG), 2000, c); S.done = true; povStroke = null; povStrokeEnd(c);
           setTimeout(() => { if (pov && !pov.hug && c.place === place && !c.anim) povHugStart(c); }, 350); povTouchLove(c, 2); return; } }
     } else if (S.mode === 'tickle'){
       R.eyes = 0.35; c.faceHold = null; c.happyUntil = t + 0.6;
       if (t > S.lineAt){ S.lineAt = t + 1.4 + Math.random()*0.8; strokeSay(S, TICKLE_LINES, 1400); povTouchLove(c, 1); }
       if (S.lv.tickle > 3.5){
         S.done = true; povStroke = null; povStrokeEnd(c);
-        if (Math.random() < 0.35 && povCanBeHugged(c)){ say('もう〜！おかえしっ、ぎゅー！', 2200, c); setTimeout(() => { if (pov && !pov.hug && c.place === place && !c.anim) povHugStart(c); }, 400); povTouchLove(c, 2); return; }
+        if (Math.random() < 0.35 && povCanBeHugged(c)){ say(pick(POV_TICKLE_HUG), 2200, c); setTimeout(() => { if (pov && !pov.hug && c.place === place && !c.anim) povHugStart(c); }, 400); povTouchLove(c, 2); return; }
         // she escapes, laughing
-        say(pick(['もうだめ〜っ！あははっ','ギブ、ギブ〜！','くすぐりすぎ〜！']), 2200, c); c.happyUntil = t + 3;
+        say(pick(POV_TICKLE_ESCAPE), 2200, c); c.happyUntil = t + 3;
         if (c.mode !== 'sit'){ if (c.hop === 0) c.hopV = 2.2;
           const ax = c.pos.x - pov.x, az = c.pos.z - pov.z, al = Math.hypot(ax, az) || 1, tx = c.pos.x + ax/al*0.7, tz = c.pos.z + az/al*0.7;
           if (inBounds(tx, tz) && !inObstacle(tx, tz)) setTimeout(() => { if (!c.anim && c.mode === 'idle') walkTo(c, tx, tz, () => { c.faceCamera = true; }); }, 300); }
@@ -3203,6 +3298,55 @@ body.zen .poseMoveBar{display:none !important}
       add('spine', [6, 18*sgn, 0]); add(ck, [4, 10*sgn, 0]); add('head', [14, 16*sgn, 6*sgn]);
       hipsSway(0, 6*sgn);
     }
+  }
+  // ---------- セリフ編集 (主観モードの 💬): every touch / stroke line, editable and remembered ----------
+  const POV_LINE_SETS = (() => {
+    const RJ = {head:'頭', cheek:'ほっぺ', neck:'首', shoulder:'肩', back:'背中', arm:'腕・手', chest:'胸', belly:'おなか', butt:'おしり', leg:'ふともも・足', foot:'足先', crotch:'股'};
+    const GJ = {head:'頭', cheek:'ほっぺ', soft:'背中・肩・腕', shy:'胸・おしり・ふともも', ticklish:'おなか・首・足', crotch:'股'};
+    const L = [];
+    Object.keys(TOUCH).forEach(k => L.push({sec:'タップ（さわる）', key:'tap.' + k, label:(RJ[k] || k), arr:TOUCH[k].lines}));
+    L.push({sec:'タップ（さわる）', key:'hugIn', label:'抱きついてくるとき', arr:HUG_IN});
+    Object.keys(STROKE_LINES).forEach(k => L.push({sec:'なでる（ゆっくりスワイプ）', key:'stroke.' + k, label:(GJ[k] || k), arr:STROKE_LINES[k]}));
+    L.push({sec:'なでる（ゆっくりスワイプ）', key:'strokeHug', label:'なで続けて抱きつくとき', arr:POV_STROKE_HUG});
+    L.push({sec:'こちょこちょ・そのほか', key:'tickle', label:'こちょこちょ中', arr:TICKLE_LINES});
+    L.push({sec:'こちょこちょ・そのほか', key:'tickleEscape', label:'くすぐりすぎて逃げるとき', arr:POV_TICKLE_ESCAPE});
+    L.push({sec:'こちょこちょ・そのほか', key:'tickleHug', label:'くすぐりすぎて抱きつくとき', arr:POV_TICKLE_HUG});
+    L.push({sec:'こちょこちょ・そのほか', key:'press', label:'指を置いたまま（手を当てる）', arr:PRESS_LINES});
+    L.push({sec:'こちょこちょ・そのほか', key:'flick', label:'さっとはらったとき', arr:POV_FLICK});
+    L.push({sec:'こちょこちょ・そのほか', key:'strokeEnd', label:'指をはなしたとき', arr:POV_STROKE_END});
+    L.forEach(x => { x.def = x.arr.slice(); });
+    return L;
+  })();
+  const povLinesSet = (x, lines) => { x.arr.length = 0; lines.forEach(l => x.arr.push(l)); };
+  // saved edits back on load
+  (() => { const saved = store.get('povLines', null) || {};
+    POV_LINE_SETS.forEach(x => { if (Array.isArray(saved[x.key])) povLinesSet(x, saved[x.key].map(String)); }); })();
+  function povLinesSave(){ const o = {}; POV_LINE_SETS.forEach(x => { if (JSON.stringify(x.arr) !== JSON.stringify(x.def)) o[x.key] = x.arr.slice(); }); store.set('povLines', o); }
+  const povLinesPanel = document.createElement('div'); povLinesPanel.className = 'povLines'; povLinesPanel.hidden = true;
+  document.body.appendChild(povLinesPanel);
+  ['pointerdown','touchstart','mousedown','wheel','keydown'].forEach(ev => povLinesPanel.addEventListener(ev, e => e.stopPropagation(), {passive:true}));
+  function povLinesOpen(){
+    const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    let html = '<div class="plHead"><b>💬 さわったときのセリフ</b><button type="button" class="plClose">閉じる</button></div>'
+      + '<p class="plNote">1行に1つ。ランダムで1つ話します。空にすると、そのときは何も言いません。</p><div class="plBody">';
+    let sec = '';
+    POV_LINE_SETS.forEach((x, i) => {
+      if (x.sec !== sec){ sec = x.sec; html += '<h3>' + esc(sec) + '</h3>'; }
+      html += '<div class="plItem"><div class="plLabel">' + esc(x.label) + '<button type="button" class="plReset" data-i="' + i + '">元に戻す</button></div>'
+        + '<textarea data-i="' + i + '" rows="' + Math.max(2, Math.min(6, x.arr.length + 1)) + '" placeholder="（何も言わない）">' + esc(x.arr.join('\n')) + '</textarea></div>';
+    });
+    html += '</div><div class="plFoot"><button type="button" class="plResetAll">ぜんぶ元に戻す</button><button type="button" class="plSave">保存</button></div>';
+    povLinesPanel.innerHTML = html; povLinesPanel.hidden = false;
+    const close = () => { povLinesPanel.hidden = true; };
+    povLinesPanel.querySelector('.plClose').onclick = close;
+    povLinesPanel.querySelectorAll('.plReset').forEach(b => b.onclick = () => { const x = POV_LINE_SETS[+b.dataset.i];
+      povLinesPanel.querySelector('textarea[data-i="' + b.dataset.i + '"]').value = x.def.join('\n'); });
+    povLinesPanel.querySelector('.plResetAll').onclick = () => { povLinesPanel.querySelectorAll('textarea').forEach(ta => { ta.value = POV_LINE_SETS[+ta.dataset.i].def.join('\n'); }); };
+    povLinesPanel.querySelector('.plSave').onclick = () => {
+      povLinesPanel.querySelectorAll('textarea').forEach(ta => { const x = POV_LINE_SETS[+ta.dataset.i];
+        povLinesSet(x, ta.value.split('\n').map(l => l.trim()).filter(l => l)); });
+      povLinesSave(); close(); toast('セリフを保存したよ');
+    };
   }
   function povTouchLove(c, n){ const t = clock.elapsedTime; if (t - (c.touchLoveT || -99) < 2) return; c.touchLoveT = t; affection += n; store.set('affection', affection); showStats(); }
   function povHugStart(c){ if (pov.hold === c) pov.hold = null; povPrep(c); c.povWith = {mode:'hug'}; pov.hug = {c, start:clock.elapsedTime, t0:0}; }
@@ -3474,6 +3618,64 @@ body.zen .poseMoveBar{display:none !important}
     say(Math.random() < 0.5 ? 'さっぱりした！' : 'ぽっかぽか〜', 1800, c); c.happyUntil = clock.elapsedTime + 2; }
   function goBath(c){ const T = BATH.tub; if (place !== 'bath' || (T.by && T.by !== c)) return false;
     walkTo(c, T.access.x, T.access.z, () => { if (!T.by || T.by === c) startBath(c); }); T.by = c; return true; }
+  // ---------- shower: sit on the stool, wash hair → body → face (in a loop), water from the shower head ----------
+  const SHOWER_LINES = ['シャワーきもちいい〜','あわあわ〜♪','ふんふ〜ん♪','さっぱり〜','あったかい〜'];
+  function startShower(c){ const S = BATH.shower; if (S.by && S.by !== c){ say('いま使ってるみたい', 1600, c); return; }
+    if (c.mode === 'sit') standUp(c);
+    S.by = c; c.mode = 'shower'; c.pos.set(S.x, 0, S.z); c.heading = Math.PI/2 - 0.4; c.showerT0 = clock.elapsedTime;
+    c.modeUntil = clock.elapsedTime + 18 + Math.random()*10; c.showerSayAt = clock.elapsedTime + 5; say(pick(SHOWER_LINES), 2000, c); }
+  function endShower(c){ const S = BATH.shower; if (S.by === c) S.by = null; c.pos.set(S.access.x, 0, S.access.z); c.mode = 'idle'; c.heading = -Math.PI/2;
+    say(Math.random() < 0.5 ? 'さっぱりした！' : 'ぴかぴか〜♪', 1800, c); c.happyUntil = clock.elapsedTime + 2; }
+  function goShower(c){ const S = BATH.shower; if (place !== 'bath' || (S.by && S.by !== c)) return false;
+    walkTo(c, S.access.x, S.access.z, () => { if (!S.by || S.by === c) startShower(c); }); S.by = c; return true; }
+  // washing, seated low on the stool (arm angles were fitted so the hands land on her head / arm / face)
+  const showerTargets = (t, c) => {
+    const u = ((t - (c.showerT0 || 0)) % 13 + 13) % 13, sc = Math.sin(t*9), sc2 = Math.sin(t*9 + 1.6);
+    const T = {leftUpperLeg:[-104,0,-9], rightUpperLeg:[-104,0,9], leftLowerLeg:[130,0,0], rightLowerLeg:[130,0,0], leftFoot:[-24,0,0], rightFoot:[-24,0,0],
+      spine:[10,0,0], chest:[4,0,0], head:[8,0,0]};
+    const L = (n, v) => { T['left' + n] = v; }, R = (n, v) => { T['right' + n] = [v[0], -v[1], -v[2]]; };   // right side mirrors y and z
+    if (u < 5){            // shampoo: both hands scrubbing the top of her head, head bowed
+      L('UpperArm', [-40, -40 + 6*sc, 30]); L('LowerArm', [0, -110 + 8*sc2, 40]); R('UpperArm', [-40, -40 - 6*sc, 30]); R('LowerArm', [0, -110 - 8*sc2, 40]);
+      T.head = [22, 0, 4*sc]; T.spine = [14, 0, 0];
+    } else if (u < 7.5){   // left hand scrubs the right forearm, right arm held out
+      L('UpperArm', [-20, -90, -70 + 6*sc]); L('LowerArm', [0, -80 + 10*sc2, 0]); R('UpperArm', [-20, -50, -80]); R('LowerArm', [0, -60, 40]);
+      T.head = [14, -14, 0];
+    } else if (u < 10){    // and the other side
+      R('UpperArm', [-20, -90, -70 + 6*sc]); R('LowerArm', [0, -80 + 10*sc2, 0]); L('UpperArm', [-20, -50, -80]); L('LowerArm', [0, -60, 40]);
+      T.head = [14, 14, 0];
+    } else {               // rinse: hands over her face, then up into the water
+      L('UpperArm', [-40, -60 + 4*sc, -20]); L('LowerArm', [0, -140, 20]); R('UpperArm', [-40, -60 - 4*sc, -20]); R('LowerArm', [0, -140, 20]);
+      T.head = [u < 11.5 ? 12 : -14, 0, 0];
+    }
+    return T;
+  };
+  function showerWaterTick(t){
+    const W = BATH.showerWater, S = BATH.shower; if (!W) return;
+    const on = !!(S.by && S.by.mode === 'shower' && S.by.place === 'bath');
+    const now = performance.now()/1000, dt = Math.min(0.05, Math.max(0, now - (W.last || now))); W.last = now;
+    W.pts.visible = on || W.pts.visible && W.fade > 0;
+    W.fade = Math.max(0, Math.min(1, (W.fade || 0) + (on ? dt*4 : -dt*3)));
+    W.pts.material.opacity = 0.85*W.fade;
+    BATH.showerMist.forEach((m, i) => { const ph = (t*0.3 + i/4)%1; m.position.set(1.95 - ph*0.15, 0.7 + ph*1.1, 0.45 + Math.sin(i*2.1)*0.12); m.scale.setScalar(0.7 + ph*1.2); m.material.opacity = 0.22*(1 - ph)*W.fade; });
+    if (!W.pts.visible) return;
+    const H = S.head, P = W.pos, V = W.vel;
+    for (let i = 0; i < W.N; i++){
+      W.life[i] += dt;
+      const k = i*3;
+      if (W.life[i] >= 0 && (P[k + 1] < 0.02 || W.life[i] > 1.2)){
+        if (!on){ P[k + 1] = -10; W.life[i] = -1; continue; }
+        // a new drop from the shower head: out of the rose, toward the stool, spreading a little
+        const a = Math.random()*Math.PI*2, r = Math.random()*0.035;
+        P[k] = H.x - 0.03; P[k + 1] = H.y - 0.02 + Math.sin(a)*r; P[k + 2] = H.z + Math.cos(a)*r;
+        V[k] = -0.9 - Math.random()*0.5; V[k + 1] = -0.4 - Math.random()*0.6; V[k + 2] = (Math.random() - 0.5)*0.5 + 0.08;
+        W.life[i] = 0;
+      } else if (W.life[i] >= 0){
+        V[k + 1] -= 9.8*dt; P[k] += V[k]*dt; P[k + 1] += V[k + 1]*dt; P[k + 2] += V[k + 2]*dt;
+        if (P[k] < 1.35) V[k] *= 0.5;
+      }
+    }
+    W.pts.geometry.attributes.position.needsUpdate = true;
+  }
   function startBrush(c){ const S = BATH.sink; if (S.by && S.by !== c){ say('じゅんばんこね', 1400, c); return; }
     S.by = c; c.mode = 'brush'; c.pos.set(S.x, 0, S.z); c.heading = Math.PI; c.modeUntil = clock.elapsedTime + 7 + Math.random()*3; say('しゃかしゃか♪', 1800, c); }
   function endBrush(c){ if (BATH.sink.by === c) BATH.sink.by = null; c.mode = 'idle'; say('ピカピカ！', 1500, c); c.happyUntil = clock.elapsedTime + 1.5; }
@@ -3676,7 +3878,7 @@ body.zen .poseMoveBar{display:none !important}
     if (c.anim) return '💃 モーション中'; if (c.poseActive) return '📸 ポーズ中';
     const m = c.mode;
     return m === 'sit' ? (place === 'living' ? '📺 テレビを見てる' : '🛋 ソファでくつろぎ中') : m === 'cook' ? '🍳 料理中' : m === 'lie' ? (c.sleeping ? '💤 すやすや' : '🛏 ごろごろ')
-      : (m === 'bedsit' || m === 'bedmove' || m === 'onbed') ? '🛏 ベッドでのんびり' : m === 'bath' ? '🛁 お風呂' : m === 'brush' ? '🪥 歯みがき中' : (m === 'away' || m === 'wc') ? '🚽 トイレ中' : m === 'wash' ? '🧼 手洗い中'
+      : (m === 'bedsit' || m === 'bedmove' || m === 'onbed') ? '🛏 ベッドでのんびり' : m === 'bath' ? '🛁 お風呂' : m === 'shower' ? '🚿 シャワー中' : m === 'brush' ? '🪥 歯みがき中' : (m === 'away' || m === 'wc') ? '🚽 トイレ中' : m === 'wash' ? '🧼 手洗い中'
       : m === 'hug' ? '🤗 ハグ中' : m === 'window' ? '🪟 窓の外を見てる' : c.faceTo ? '💬 おしゃべり中' : m === 'walk' ? '🚶 おさんぽ中' : '☺ のんびり';
   }
   const whereOf = c => c.place;
@@ -6108,6 +6310,8 @@ body.zen .poseMoveBar{display:none !important}
     if (TOILET.seat.by === c) TOILET.seat.by = null; if (TOILET.basin.by === c) TOILET.basin.by = null;
     if (c.mode === 'bath'){ const T = BATH.tub; c.pos.set(T.access.x, 0, T.access.z); c.mode = 'idle'; }
     if (BATH.tub.by === c) BATH.tub.by = null; if (BATH.sink.by === c) BATH.sink.by = null;
+    if (c.mode === 'shower'){ const S = BATH.shower; c.pos.set(S.access.x, 0, S.access.z); c.mode = 'idle'; }
+    if (BATH.shower && BATH.shower.by === c) BATH.shower.by = null;
     if ((c.mode === 'bedmove' || c.mode === 'onbed' || (c.mode === 'lie' && c.onBed && !c.bedSlot)) && c.onBed){ const A = c.onBed.access; c.pos.set(A.x, 0, A.z); c.mode = 'idle'; }
     c.onBed = null;
     for (const k in PLACES){ const S = PLACES[k].stove; if (S && S.by === c) S.by = null; }
@@ -6259,6 +6463,7 @@ body.zen .poseMoveBar{display:none !important}
         e.preventDefault(); return;
       }
     }
+    if (pov && povLookStickDown(e)) return;   // first-person: the see-through view stick on the right
     if (pov && e.clientX < innerWidth*0.45 && povMoveId === null){   // first-person: the left side is the player's own walking stick
       povMoveId = e.pointerId; moveO = {x:e.clientX, y:e.clientY};
       stick.style.left = e.clientX+'px'; stick.style.top = e.clientY+'px'; stick.style.display = 'block'; knob.style.transform = 'translate(-50%,-50%)'; return; }
@@ -6269,6 +6474,7 @@ body.zen .poseMoveBar{display:none !important}
   });
   addEventListener('pointermove', e => {
     if (pinch.has(e.pointerId)) pinch.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if (povLookId !== null && e.pointerId === povLookId){ povLookStickMove(e); return; }
     if (povStroke && e.pointerId === povStroke.id){ povStrokeMove(e); return; }
     if (pov && e.pointerId === povMoveId){ let dx = e.clientX - moveO.x, dy = e.clientY - moveO.y, L = Math.hypot(dx,dy), M = 48; if (L > M){ dx *= M/L; dy *= M/L; }
       povMv = {x:dx/M, y:dy/M}; knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`; return; }
@@ -6307,6 +6513,7 @@ body.zen .poseMoveBar{display:none !important}
     last = {x:e.clientX, y:e.clientY};
   });
   const up = e => { pinch.delete(e.pointerId); if (pinch.size < 2){ pinchD = 0; pinchCenter = null; }
+    if (povLookId !== null && e.pointerId === povLookId){ povLookStickUp(); return; }
     if (povStroke && e.pointerId === povStroke.id){ povStrokeUp(e); return; }
     if (e.pointerId === povMoveId){ povMoveId = null; povMv = {x:0, y:0}; stick.style.display = 'none'; return; }
     if (propDragId !== null && e.pointerId === propDragId){ propDragId = null; settleDraggedProp(); return; }
@@ -7610,9 +7817,9 @@ body.zen .poseMoveBar{display:none !important}
     }
     if (c.poseActive){ setPoseMode(true); setCollapsed(false); renderSliders(); showPoseView(poseView); return; }
     c.target = null; c.after = null; c.path = null; endSocial(c);
-    const bedB = ['bath','brush','away','wc','wash'].includes(c.mode) ? null : bedUnder(c);
+    const bedB = ['bath','shower','brush','away','wc','wash'].includes(c.mode) ? null : bedUnder(c);
     if (bedB) holdOnBed(c, bedB);
-    else if (['bedsit','lie','bedmove','bath','brush','away','wc','wash'].includes(c.mode)){ if (c.bedSlot) c.bedSlot.by = null; c.bedSlot = null; leaveBed(c); c.pos.y = 0; c.mode = 'idle'; c.sleeping = false; }
+    else if (['bedsit','lie','bedmove','bath','shower','brush','away','wc','wash'].includes(c.mode)){ if (c.bedSlot) c.bedSlot.by = null; c.bedSlot = null; leaveBed(c); c.pos.y = 0; c.mode = 'idle'; c.sleeping = false; }
     setPoseMode(true); setCollapsed(false);
     if (c.mode === 'sit') restore({v:PRESETS[1].v}); else if (c.mode === 'onbed') restore({v:PRESETS[2].v});
     else if (usingProp(c)) { renderSliders(); }   // on a prop: keep its pose and edit it (face, tongue, angles)
@@ -9558,7 +9765,7 @@ body.zen .poseMoveBar{display:none !important}
     const m = c.mode;
     if (c.off && c.off.label) return c.off.label;
     return m === 'sit' ? 'ソファに座っている' : m === 'cook' ? '料理中' : m === 'lie' ? (c.sleeping ? '眠っている' : 'ベッドでごろごろしている') : (m === 'bedsit' || m === 'bedmove') ? 'ベッドでのんびりしている'
-      : m === 'bath' ? 'お風呂に入っている' : m === 'brush' ? '歯みがき中' : m === 'wc' ? 'トイレに入っている' : m === 'wash' ? '手を洗っている' : m === 'window' ? '窓の外を見ている' : m === 'walk' ? '歩いている' : c.poseActive ? 'ポーズをとっている' : 'のんびり立っている';
+      : m === 'bath' ? 'お風呂に入っている' : m === 'shower' ? 'シャワーを浴びている' : m === 'brush' ? '歯みがき中' : m === 'wc' ? 'トイレに入っている' : m === 'wash' ? '手を洗っている' : m === 'window' ? '窓の外を見ている' : m === 'walk' ? '歩いている' : c.poseActive ? 'ポーズをとっている' : 'のんびり立っている';
   }
   function talkSystem(c){
     const h = hour(), hh = Math.floor(h), mm = Math.floor((h - hh)*60);
@@ -10399,9 +10606,9 @@ body.zen .poseMoveBar{display:none !important}
   }
   function playMotion(c, key, m, loop){
     stopAnim(c); if (c.mode === 'sit') standUp(c);
-    const bedB = ['bath','brush','away','wc','wash'].includes(c.mode) ? null : bedUnder(c);
+    const bedB = ['bath','shower','brush','away','wc','wash'].includes(c.mode) ? null : bedUnder(c);
     if (bedB){ holdOnBed(c, bedB); c.pos.y = bedB.box.top + 0.06; }
-    else { if (['bedsit','lie','bedmove','cook','brush','bath','wc','wash'].includes(c.mode)) leaveBed(c); c.mode = 'idle'; c.pos.y = 0; }
+    else { if (['bedsit','lie','bedmove','cook','brush','bath','shower','wc','wash'].includes(c.mode)) leaveBed(c); c.mode = 'idle'; c.pos.y = 0; }
     c.target = null; c.after = null;
     c.clips = c.clips || {}; if (!c.clips[key]) c.clips[key] = buildClip(c, m);
     c.mixer = c.mixer || new THREE.AnimationMixer(c.vrm.scene);
@@ -11085,6 +11292,8 @@ body.zen .poseMoveBar{display:none !important}
     if (c.mode === 'lie'){ if (t > c.modeUntil){ c.sleeping = false; bedSit(c, 'up'); say('ふわぁ…よく寝た', 1800, c); } return false; }
     if (c.mode === 'cook'){ if (t > c.modeUntil){ finishCook(c); c.nextIdea = t + 2 + Math.random()*3; } return false; }
     if (c.mode === 'bath'){ if (t > c.modeUntil){ endBath(c); c.nextIdea = t + 2 + Math.random()*3; } return false; }
+    if (c.mode === 'shower'){ if (t > c.modeUntil){ endShower(c); c.nextIdea = t + 2 + Math.random()*3; }
+      else if (t > (c.showerSayAt || 0)){ c.showerSayAt = t + 6 + Math.random()*4; say(pick(SHOWER_LINES), 1800, c); } return false; }
     if (c.mode === 'brush'){ if (t > c.modeUntil){ endBrush(c); c.nextIdea = t + 2 + Math.random()*3; } return false; }
     if (c.mode === 'away') return false;
     if (c.mode === 'wc'){ if (!c.wcPaper && t > c.modeUntil) beginPaper(c); return false; }
@@ -11106,7 +11315,7 @@ body.zen .poseMoveBar{display:none !important}
         if (place !== 'street') opts.push(['leave', 0.45]);
         if (P.bed) opts.push(['bed', place === 'master' ? 2.5 : 1]);
         if (place === 'room') opts.push(['closet', 0.6]);
-        if (place === 'bath'){ opts.push(['bath', 2]); opts.push(['brush', 1.2]); }
+        if (place === 'bath'){ opts.push(['bath', 2]); opts.push(['shower', 1.6]); opts.push(['brush', 1.2]); }
         if (place === 'hall' && !toiletBusy(c)) opts.push(['toilet', 0.5]);
         if (place === 'toilet'){ opts.push(['wc', 4]); opts.push(['leave', 2]); }
         if (P.stove) opts.push(['cook', 1.2]);
@@ -11127,6 +11336,7 @@ body.zen .poseMoveBar{display:none !important}
         else if (pick === 'leave'){ if (!goLeave(c)) wander(); }
         else if (pick === 'closet'){ if (!goChange(c)) wander(); }
         else if (pick === 'bath'){ if (!goBath(c)) wander(); }
+        else if (pick === 'shower'){ if (!goShower(c)) wander(); }
         else if (pick === 'brush'){ if (!goBrush(c)) wander(); }
         else if (pick === 'toilet'){ if (!goToilet(c)) wander(); }
         else if (pick === 'wc'){ if (!goWc(c)) wander(); }
@@ -11730,7 +11940,7 @@ body.zen .poseMoveBar{display:none !important}
     updateTransparentMirrorFlex(c);
     updatePistonLink(c);
     if (onProp) applyPropFace(c, ps); else if (c.propFaceMouth !== undefined){ delete c.propFaceMouth; }
-    let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'hide' ? crouchTargets(t) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : (c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'wc') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : (c.mode === 'ride' && c.ride) ? VEH.targets(c, t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t, c);
+    let T = posing ? Object.assign({}, editTargets(t, ps)) : c.mode === 'hide' ? crouchTargets(t) : (c.mode === 'bedmove' || c.mode === 'bath') ? longSitTargets(t, c) : c.mode === 'shower' ? showerTargets(t, c) : (c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'wc') ? sitTargets() : c.mode === 'lie' ? lieTargets(t) : (c.mode === 'ride' && c.ride) ? VEH.targets(c, t) : walkTargets(c.walkPhase, Math.min(1, c.speed), t, c);
     if (!posing && c.mode === 'brush'){ const w = Math.sin(t*14);
       Object.assign(T, {rightUpperArm:[0,62,58], rightLowerArm:[0,135 + w*6,0], leftUpperArm:[0,-30,-60], leftLowerArm:[0,-70,0], head:[-4,0,0]});
       SHAPES.hashi = SHAPES.hashi || {label:'はし', c:[40, 40, 55, 80, 85]}; Object.assign(T, fingerTargets('right', 'hashi')); }   // grip the toothbrush
@@ -11836,7 +12046,7 @@ body.zen .poseMoveBar{display:none !important}
       else if (c.mode !== 'sit') T.spine = [sp[0] + 5*w, sp[1], sp[2]]; }
     for (const n in N){ const b = N[n], q = T[n] || [0,0,0];
       b.rotation.x += (-q[0]*D - b.rotation.x)*k; b.rotation.y += (q[1]*D - b.rotation.y)*k; b.rotation.z += (-q[2]*D - b.rotation.z)*k; }
-    const drop = (posing || c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'hide' || c.mode === 'wc') ? legDropOf(N) : c.mode === 'lie' ? 0 : T._sway !== undefined ? (T._drop !== undefined ? T._drop : legDropOf(N)) - (T._lift || 0) : -(T._bob || 0);
+    const drop = (posing || c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'shower' || c.mode === 'hide' || c.mode === 'wc') ? legDropOf(N) : c.mode === 'lie' ? 0 : T._sway !== undefined ? (T._drop !== undefined ? T._drop : legDropOf(N)) - (T._lift || 0) : -(T._bob || 0);
     const postureDrop = posing ? (ps.postureDrop || 0) : 0;
     N.hips.position.y += (c.hipsRestY - drop - postureDrop - N.hips.position.y)*k;
     { const G = c._gs && c._gs.vrm === c.vrm ? c._gs : null, want = (G && T._sway !== undefined && !posing) ? T._sway : 0, cur = c._swayOff || 0, nx = cur + (want - cur)*k;
@@ -12100,6 +12310,7 @@ body.zen .poseMoveBar{display:none !important}
         else if (!act && place === 'toilet' && c.mode !== 'wash' && Math.hypot(c.pos.x - TOILET.basin.x, c.pos.z - TOILET.basin.z) < 0.5){ act = () => startWash(c); label = '手をあらう'; }
         else if (!act && c.mode !== 'sit' && dBed < 0.55 && dBed <= dSeat && !door){ act = () => { sitOnBedFree(c, P.bed); say('よいしょっと', 1200, c); }; label = 'ベッドにすわる'; }
         else if (!act && place === 'bath' && Math.hypot(c.pos.x - BATH.tub.access.x, c.pos.z - BATH.tub.access.z) < 0.8){ act = () => startBath(c); label = 'おふろに入る'; }
+        else if (!act && place === 'bath' && Math.hypot(c.pos.x - BATH.shower.access.x, c.pos.z - BATH.shower.access.z) < 0.6 && c.mode !== 'shower'){ act = () => startShower(c); label = 'シャワーをあびる'; }
         else if (!act && place === 'bath' && Math.hypot(c.pos.x - BATH.sink.x, c.pos.z - BATH.sink.z) < 0.8 && c.mode !== 'brush'){ act = () => startBrush(c); label = 'はみがきする'; }
         else if (!act && door){ const [id, d] = door;
           if (d.locked){ act = () => say('ここはまだ準備中みたい', 1800, c); label = d.label + '（準備中）'; }
@@ -12160,7 +12371,8 @@ body.zen .poseMoveBar{display:none !important}
     if (place === 'toilet'){ const f = Math.max(0, (TOILET.flushUntil || 0) - t); TOILET.water.rotation.z = f > 0 ? t*9 : 0; TOILET.water.material.color.setHex(f > 0 ? 0x7fd0ea : 0xaee3f2); }
     if (place === 'bath'){ const on = !!(BATH.tub.by && BATH.tub.by.mode === 'bath');
       BATH.steam.forEach((st, i) => { const ph = (t*0.35 + i/6)%1; st.position.y = 0.6 + ph*1.0; st.scale.setScalar(0.6 + ph); st.material.opacity = on ? 0.28*(1 - ph) : 0; });
-      BATH.foam.forEach((f, i) => { f.position.y = 0.53 + Math.sin(t*1.5 + i)*0.008 + (on ? 0.04 : 0); }); }
+      BATH.foam.forEach((f, i) => { f.position.y = 0.53 + Math.sin(t*1.5 + i)*0.008 + (on ? 0.04 : 0); });
+      showerWaterTick(t); }
     hideTick(t);
     if (place === 'living'){
       LIV.tvMat.color.setHex(LIV.seats.some(s => s.by && s.by.mode === 'sit') ? 0x9fd6ff : 0x2c2a3a);
