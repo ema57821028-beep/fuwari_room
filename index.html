@@ -598,8 +598,9 @@ body.zen .poseMoveBar{display:none !important}
 <div class="modal" id="talkModal" hidden>
   <div class="card" role="dialog" aria-label="おしゃべりの設定">
     <div class="cardHead"><h2>おしゃべり</h2><button class="modalX" type="button" data-close="talkModal" aria-label="とじる">✕</button></div>
-    <p class="vnote" style="display:block">AnthropicのClaudeを使って、キャラが自分で返事を考えて会話します。APIキーはこのスマホの中だけに保存され、Anthropic以外には送られません。使った分だけAPI料金がかかります。</p>
-    <div class="vrow"><span>キー</span><input type="password" id="talkKey" placeholder="sk-ant-… を貼り付け" autocomplete="off" spellcheck="false"></div>
+    <p class="vnote" id="talkAbout" style="display:block">AIを使って、キャラが自分で返事を考えて会話します。</p>
+    <div class="vrow"><span>AI</span><select id="talkProvider" aria-label="AI"><option value="gemini">Gemini（Google・無料枠あり）</option><option value="claude">Claude（Anthropic・有料）</option></select></div>
+    <div class="vrow"><span>キー</span><input type="password" id="talkKey" placeholder="キーを貼り付け" autocomplete="off" spellcheck="false"></div>
     <div class="vrow"><span>モデル</span><select id="talkModel" aria-label="モデル"></select></div>
     <div class="row"><button id="talkCheck" type="button">接続を確認</button></div>
     <p class="vnote" id="talkStatus" style="display:block;white-space:pre-line"></p>
@@ -9737,14 +9738,40 @@ body.zen .poseMoveBar{display:none !important}
   // The key stays in this browser's localStorage and is sent only to api.anthropic.com.
   const TALK_MODELS = [['claude-haiku-5-5','Haiku 5.5（はやい・安い・おすすめ）'],['claude-sonnet-5-5','Sonnet 5.5（かしこい）'],['claude-opus-5-5','Opus 5.5（いちばん賢い・高い）']];
   const TALK_FACES = ['happy','relaxed','surprised','sad','angry','neutral'];
-  const talkKey = () => (store.get('claudeKey', '') || '').trim();
-  const talkModel = () => store.get('claudeModel', TALK_MODELS[0][0]);
+  const TALK_GEM_MODELS = [['gemini-2.5-flash-lite','Flash-Lite（はやい・無料枠が多め・おすすめ）'],['gemini-2.5-flash','Flash（かしこい）'],['gemini-flash-latest','Flash 最新版（自動で新しいモデル）']];
+  const talkProvider = () => store.get('talkProvider', 'claude') === 'gemini' ? 'gemini' : 'claude';
+  // the Gemini key is the same one the voice settings use
+  const talkKey = () => (store.get(talkProvider() === 'gemini' ? 'gemKey' : 'claudeKey', '') || '').trim();
+  const talkModels = () => talkProvider() === 'gemini' ? TALK_GEM_MODELS : TALK_MODELS;
+  const talkModel = () => { const L = talkModels(), v = store.get(talkProvider() === 'gemini' ? 'talkGemModel' : 'claudeModel', L[0][0]); return L.some(x => x[0] === v) ? v : L[0][0]; };
   const talkPersona = c => store.get('persona:' + c.key, '');
   const talkCallMe = c => store.get('callMe:' + c.key, '');
   const talkLog = c => store.get('talk:' + c.key, []);
   const talkSaveLog = (c, log) => store.set('talk:' + c.key, log.slice(-24));
   let talkBusy = false, talkIdleAt = 0;
+  async function geminiCall(system, messages, maxTokens, noThink){
+    const key = talkKey(); if (!key) throw {code:'nokey'};
+    const model = talkModel();
+    const body = {systemInstruction:{parts:[{text:system}]},
+      contents: messages.map(m => ({role: m.role === 'assistant' ? 'model' : 'user', parts:[{text:String(m.content)}]})),
+      generationConfig:{maxOutputTokens:(maxTokens || 300) + 100, temperature:0.9}};
+    if (!noThink && /flash/i.test(model)) body.generationConfig.thinkingConfig = {thinkingBudget:0};   // short replies: no "thinking" (faster, uses less of the free quota)
+    let r;
+    try { r = await fetch(GEM_API + 'models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key), {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)}); }
+    catch(e){ throw {code:'network'}; }
+    if (!r.ok){
+      let msg = ''; try { const j = await r.json(); msg = j && j.error && j.error.message || ''; } catch(e){}
+      if (r.status === 400 && /thinking/i.test(msg) && !noThink) return geminiCall(system, messages, maxTokens, true);
+      throw {code: (r.status === 400 && /api key|API_KEY/i.test(msg)) ? 'badkey' : r.status === 403 ? 'forbidden' : r.status === 404 ? 'nomodel'
+        : r.status === 429 ? (/per ?day|daily|PerDay/i.test(msg) ? 'gemday' : 'gemrate') : (r.status === 500 || r.status === 503) ? 'busy' : 'http', status:r.status, message:msg};
+    }
+    const j = await r.json(), cand = j.candidates && j.candidates[0];
+    const text = cand && cand.content && (cand.content.parts || []).map(p => p.text || '').join('').trim();
+    if (!text) throw {code: (j.promptFeedback && j.promptFeedback.blockReason) || (cand && cand.finishReason === 'SAFETY') ? 'blocked' : 'empty', status:0};
+    return text;
+  }
   async function claudeCall(system, messages, maxTokens){
+    if (talkProvider() === 'gemini') return geminiCall(system, messages, maxTokens);
     const key = talkKey(); if (!key) throw {code:'nokey'};
     let r;
     try {
@@ -9760,7 +9787,10 @@ body.zen .poseMoveBar{display:none !important}
     return (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim();
   }
   const talkErrText = e => ({nokey:'APIキーが入っていないよ', badkey:'APIキーが違うみたい', rate:'ちょっと話しすぎたかも…少し待ってね', busy:'いま混んでるみたい…あとでもう一回！',
-    credit:'APIのクレジットが足りないみたい', network:'つながらないみたい…電波を確認してね'})[e && e.code] || ('うまく話せなかった…' + (e && e.status ? '（' + e.status + '）' : ''));
+    credit:'APIのクレジットが足りないみたい', network:'つながらないみたい…電波を確認してね',
+    gemday:'今日の無料枠を使い切ったみたい…明日になればまた話せるよ', gemrate:'無料枠の上限でちょっと休憩中…1分くらい待ってね',
+    nomodel:'そのモデルが見つからないみたい。設定でモデルを変えてみてね', forbidden:'このキーでは使えないみたい（設定を確認してね）',
+    blocked:'うまく言葉にできなかった…（安全フィルターで止まったみたい）', empty:'うまく言葉にできなかった…もう一回話しかけてみて'})[e && e.code] || ('うまく話せなかった…' + (e && e.status ? '（' + e.status + '）' : ''));
   function talkDoing(c){
     const m = c.mode;
     if (c.off && c.off.label) return c.off.label;
@@ -9853,21 +9883,33 @@ body.zen .poseMoveBar{display:none !important}
   $('talkBtn').onclick = () => { if (!talkKey()) openTalkSettings(); else setTalkOpen(talkRow.hidden); };
   function openTalkSettings(){
     const c = sel;
-    $('talkKey').value = talkKey();
-    const ms = $('talkModel'); ms.innerHTML = ''; TALK_MODELS.forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; ms.appendChild(o); }); ms.value = talkModel();
+    talkSettingsSync();
     $('talkWho').textContent = c ? c.name + 'の性格' : 'キャラの性格';
     $('talkPersona').value = c ? talkPersona(c) : ''; $('talkCallMe').value = c ? talkCallMe(c) : '';
     $('talkAuto').checked = store.get('talkAuto', false);
-    $('talkStatus').textContent = talkKey() ? '' : 'Anthropic Console（console.anthropic.com）でAPIキーを作って貼り付けてね。';
     $('talkModal').hidden = false;
   }
-  $('talkKey').onchange = () => { store.set('claudeKey', $('talkKey').value.trim()); };
-  $('talkModel').onchange = () => store.set('claudeModel', $('talkModel').value);
+  // show the key / models / notes for the chosen AI
+  function talkSettingsSync(){
+    const gem = talkProvider() === 'gemini';
+    $('talkProvider').value = talkProvider();
+    $('talkKey').value = talkKey(); $('talkKey').placeholder = gem ? 'AIza… を貼り付け' : 'sk-ant-… を貼り付け';
+    const ms = $('talkModel'); ms.innerHTML = ''; talkModels().forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; ms.appendChild(o); }); ms.value = talkModel();
+    $('talkAbout').textContent = gem
+      ? 'GoogleのGeminiを使って、キャラが自分で返事を考えて会話します。Google AI Studioのキーなら、回数制限つきの無料枠で使えます（上限はGoogleの設定しだいで、使い切るとその日は休憩）。無料枠での会話はGoogleがサービス改善に使う場合があります。キーはこのスマホの中だけに保存され、声の設定のGeminiキーと共通です。'
+      : 'AnthropicのClaudeを使って、キャラが自分で返事を考えて会話します。APIキーはこのスマホの中だけに保存され、Anthropic以外には送られません。使った分だけAPI料金がかかります。';
+    $('talkStatus').textContent = talkKey() ? '' : (gem ? 'Google AI Studio（aistudio.google.com）で「Get API key」からキーを作って貼り付けてね。' : 'Anthropic Console（console.anthropic.com）でAPIキーを作って貼り付けてね。');
+  }
+  $('talkProvider').onchange = () => { store.set('talkProvider', $('talkProvider').value); talkSettingsSync(); };
+  function talkKeySave(){ const v = $('talkKey').value.trim();
+    if (talkProvider() === 'gemini'){ store.set('gemKey', v); try { gemKey = v; } catch(e){} } else store.set('claudeKey', v); }
+  $('talkKey').onchange = talkKeySave;
+  $('talkModel').onchange = () => store.set(talkProvider() === 'gemini' ? 'talkGemModel' : 'claudeModel', $('talkModel').value);
   $('talkPersona').onchange = () => { if (sel) store.set('persona:' + sel.key, $('talkPersona').value.trim().slice(0, 600)); };
   $('talkCallMe').onchange = () => { if (sel) store.set('callMe:' + sel.key, $('talkCallMe').value.trim().slice(0, 20)); };
   $('talkAuto').onchange = () => store.set('talkAuto', $('talkAuto').checked);
   $('talkCheck').onclick = async () => {
-    store.set('claudeKey', $('talkKey').value.trim()); store.set('claudeModel', $('talkModel').value);
+    talkKeySave(); store.set(talkProvider() === 'gemini' ? 'talkGemModel' : 'claudeModel', $('talkModel').value);
     const st = $('talkStatus'); st.textContent = '確認中…';
     try { const t = await claudeCall('短く返事して。', [{role:'user', content:'こんにちは'}], 30); st.textContent = '✅ つながったよ（' + talkModel() + '）'; if (t) console.log('talk check:', t); }
     catch(e){ st.textContent = '⚠️ ' + talkErrText(e) + (e && e.message ? '\n' + e.message : ''); }
