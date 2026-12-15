@@ -9738,7 +9738,7 @@ body.zen .poseMoveBar{display:none !important}
   // The key stays in this browser's localStorage and is sent only to api.anthropic.com.
   const TALK_MODELS = [['claude-haiku-5-5','Haiku 5.5（はやい・安い・おすすめ）'],['claude-sonnet-5-5','Sonnet 5.5（かしこい）'],['claude-opus-5-5','Opus 5.5（いちばん賢い・高い）']];
   const TALK_FACES = ['happy','relaxed','surprised','sad','angry','neutral'];
-  const TALK_GEM_MODELS = [['gemini-2.5-flash-lite','Flash-Lite（はやい・無料枠が多め・おすすめ）'],['gemini-2.5-flash','Flash（かしこい）'],['gemini-flash-latest','Flash 最新版（自動で新しいモデル）']];
+  const TALK_GEM_MODELS = [['gemini-2.5-flash-lite','Flash-Lite（はやい・無料枠が多め・おすすめ）'],['gemini-2.5-flash','Flash（かしこい）'],['gemini-flash-latest','Flash 最新版（自動で新しいモデル）'],['gemini-4-hydrogen','Gemini 4 Hydrogen（AI Studioのサンプルにあったモデル）']];
   const talkProvider = () => store.get('talkProvider', 'claude') === 'gemini' ? 'gemini' : 'claude';
   // the Gemini key is the same one the voice settings use
   const talkKey = () => (store.get(talkProvider() === 'gemini' ? 'gemKey' : 'claudeKey', '') || '').trim();
