@@ -9886,9 +9886,9 @@ body.zen .poseMoveBar{display:none !important}
     talkGo.disabled = talkBusy; talkGo.textContent = talkBusy ? '…' : '話す';
     talkIn.placeholder = sel ? sel.name + 'に話しかける' : '話しかける';
   }
-  function setTalkOpen(open){
+  function setTalkOpen(open, noFocus){
     talkRow.hidden = !open; store.set('talkOpen', open);
-    if (open){ renderTalkRow(); talkIdleAt = clock.elapsedTime; setTimeout(() => talkIn.focus(), 50); }
+    if (open){ renderTalkRow(); try { talkIdleAt = clock.elapsedTime; } catch(e){ talkIdleAt = 0; } if (!noFocus) setTimeout(() => talkIn.focus(), 50); }
   }
   function sendTalk(){
     const text = talkIn.value.trim(), c = sel; if (!text || !c || talkBusy) return;
@@ -9938,7 +9938,8 @@ body.zen .poseMoveBar{display:none !important}
   };
   $('talkForget').onclick = () => { if (!sel) return; store.set('talk:' + sel.key, []); $('talkStatus').textContent = sel.name + 'との会話の記録を消したよ'; };
   $('talkStart').onclick = () => { $('talkModal').hidden = true; if (talkKey()) setTalkOpen(true); };
-  if (store.get('talkOpen', false) && talkKey()) setTalkOpen(true);
+  // reopen the chat row once start-up has finished (it used to run before the game clock existed and stop the whole app)
+  if (store.get('talkOpen', false) && talkKey()) setTimeout(() => setTalkOpen(true, true), 0);
   // now and then, start a conversation on their own (optional)
   setInterval(() => {
     const c = sel;
