@@ -6302,7 +6302,7 @@ body.zen .poseMoveBar{display:none !important}
   function lieDown(c){
     const slot = c.bedSlot; if (!slot) return;
     const night = sky(hour()).name === 'night';
-    const B = slot.bed; c.mode = 'lie'; c.sleeping = night || Math.random() < (B === MASTER.bed ? 0.6 : 0.35);
+    const B = slot.bed; c.mode = 'lie'; c.sleeping = !!c.sleepWanted || night || Math.random() < (B === MASTER.bed ? 0.6 : 0.35); c.sleepWanted = false;
     c.pos.set(slot.lane, B.lieY - c.hipsRestY, B.lieZ); c.heading = LIE_HEADING;
     c.modeUntil = clock.elapsedTime + (c.sleeping ? 22 : 12) + Math.random()*10;
     say(c.sleeping ? 'すやすや…' : 'ごろーん', 2200, c);
@@ -9836,8 +9836,64 @@ body.zen .poseMoveBar{display:none !important}
       '- 絵文字や記号の多用、ト書き（*笑う*など）、箇条書きはしない。',
       '- 返事は次のJSONだけで返す。説明やコードブロックは書かない。',
       '{"say":"セリフ","face":"happy|relaxed|surprised|sad|angry|neutral のどれか","action":null}',
-      'action はユーザーに頼まれたときだけ使う："come"（ユーザーのそばに来る）、"sofa"（ソファに座る）、"window"（窓の外を見る）。それ以外は null。',
+      ...talkActionRules(c),
     ].filter(Boolean).join('\n');
+  }
+  // ---- actions the AI can choose (what she does along with her reply) ----
+  const TALK_PLACES = ['living','room','master','bath','toilet','genkan','hall','special'];
+  function talkActionRules(c){
+    const here = PLACES[place] || {}, motionNames = (motionList || []).map(m => m.name).filter(Boolean).slice(0, 30);
+    const L = [
+      '【行動】頼まれたとき、または会話の流れでとても自然なとき（「おやすみ」と言われて寝に行く、など）だけ action を使う。それ以外は null。行動するときは、セリフでも「じゃあ行こっか」などひとこと添える。',
+      '使える action：',
+      '- "come"（ユーザーのそばに来る）／"stay"（その場で待つ）' + (pov ? '／"follow"（ユーザーについて歩く）／"hug"（ユーザーに抱きつく）／"hold"（ユーザーと手をつなぐ）' : '／"hug"（うれしくて抱きつくしぐさ）'),
+      '- 移動："go:場所" で一緒にその場所へ行く。場所：' + TALK_PLACES.filter(k => PLACES[k] && k !== place).map(k => k + '（' + placeName(k) + '）').join('、'),
+      place === 'street' ? '- "home"（家に帰る）' : '- "out"（一緒に商店街へ出かける）',
+      '- いまの場所でできること：' + [seatsHere().length ? '"sofa"（ソファに座る）' : '', here.window ? '"window"（窓の外を見る）' : '', here.bed ? '"bed"（ベッドでごろごろ）、"sleep"（ベッドで寝る）' : '',
+        here.stove ? '"cook"（料理する）' : '', place === 'bath' ? '"bath"（お風呂に入る）、"shower"（シャワーを浴びる）、"brush"（歯みがき）' : '', place === 'room' ? '"change"（着がえる）' : ''].filter(Boolean).join('、') || 'なし',
+      '  ほかの場所でしかできないことを頼まれたら、まず "go:場所" で移動する（例：お風呂に入って → "go:bath"）。',
+      motionNames.length ? '- "motion:名前" で読み込み済みのモーションを再生（ダンスなど）。名前：' + motionNames.join('、') : '',
+      (c.anim || c.poseActive || c.pair) ? '- いまはモーション中・ポーズ中なので、action は null にする。' : ''
+    ];
+    return L.filter(Boolean);
+  }
+  async function talkAct(c, act){
+    act = String(act || '').trim(); if (!act || act === 'null') return;
+    if (c.anim || c.poseActive || c.pair || poseMode) return;
+    const t = clock.elapsedTime;
+    const free = () => { if (c.mode === 'sit') standUp(c); softReset(c); if (pov && c.povWith) povSetWith(c, null); };
+    if (controlled){ controlled = false; updateBar(); }
+    const [kind, arg] = act.split(':');
+    if (kind === 'go' || kind === 'out' || kind === 'home'){
+      const where = kind === 'out' ? 'street' : kind === 'home' ? 'living' : arg;
+      if (!PLACES[where] || where === place) return;
+      free(); if (sel !== c) select(c);
+      if (where === 'street' || place === 'street'){ goTo(where); return; }
+      // the two of you go there together (in 主観モード you arrive with her)
+      fade.classList.add('on');
+      setTimeout(() => { const dest = PLACES[where], ad = dest.doors[dest.entry]; viewPlace(where, [c], ad); setTimeout(() => fade.classList.remove('on'), 80); }, 360);
+      return;
+    }
+    if (c.place !== place || place === 'street' && !['come','stay','hug','follow','hold'].includes(kind) && kind !== 'motion') return;
+    if (kind === 'come'){ free(); if (pov) povComeStart(c); else comeHere(c); }
+    else if (kind === 'stay'){ if (pov && c.povWith) povSetWith(c, null); if (c.mode === 'walk'){ c.mode = 'idle'; c.target = null; c.path = null; } c.nextIdea = t + 60; c.modeUntil = t + 60; }
+    else if (kind === 'follow'){ if (pov){ free(); povFollowStart(c); } else { free(); comeHere(c); } }
+    else if (kind === 'hug'){ if (pov && povCanBeHugged(c)){ free(); povHugStart(c); } else { c.happyUntil = t + 3; if (c.mode !== 'sit' && c.hop === 0) c.hopV = 2; } }
+    else if (kind === 'hold'){ if (pov && povFree(c)) povHoldStart(c); }
+    else if (kind === 'sofa'){ free(); sitOnSofa(c); }
+    else if (kind === 'window'){ free(); lookWindow(c); }
+    else if (kind === 'bed'){ free(); goToBed(c); }
+    else if (kind === 'sleep'){ free(); if (goToBed(c)) c.sleepWanted = true; }
+    else if (kind === 'cook'){ free(); goCook(c); }
+    else if (kind === 'bath'){ free(); goBath(c); }
+    else if (kind === 'shower'){ free(); goShower(c); }
+    else if (kind === 'brush'){ free(); goBrush(c); }
+    else if (kind === 'change'){ free(); goChange(c); }
+    else if (kind === 'motion' && arg){
+      const q = arg.trim(), m = (motionList || []).find(x => x.name === q) || (motionList || []).find(x => x.name.includes(q) || q.includes(x.name));
+      if (!m) return;
+      try { const mm = await getMotion(m.key); if (mm){ free(); playMotion(c, m.key, mm, motionLoop); } } catch(e){ console.warn('talk motion', e); }
+    }
   }
   function parseTalk(raw){
     let o = null;
@@ -9846,6 +9902,7 @@ body.zen .poseMoveBar{display:none !important}
     if (!o || typeof o.say !== 'string'){ const t = String(raw || '').replace(/```[a-z]*|```/g, '').trim(); o = {say:t, face:'neutral', action:null}; }
     o.say = o.say.replace(/\s+/g, ' ').trim().slice(0, 120);
     if (!TALK_FACES.includes(o.face)) o.face = 'neutral';
+    o.action = (typeof o.action === 'string' && o.action.trim() && o.action !== 'null') ? o.action.trim().slice(0, 60) : null;
     return o;
   }
   function showTalk(c, o){
@@ -9853,10 +9910,7 @@ body.zen .poseMoveBar{display:none !important}
     say(o.say, ms, c);
     if (o.face === 'happy') c.happyUntil = clock.elapsedTime + 3;
     else if (o.face !== 'neutral') c.faceHold = {f:o.face, until:clock.elapsedTime + Math.min(6, ms/1000)};
-    if (o.action && c.place === place && place !== 'street' && !poseMode){
-      if (controlled){ controlled = false; updateBar(); }
-      try { if (o.action === 'come') comeHere(c); else if (o.action === 'sofa') sitOnSofa(c); else if (o.action === 'window') lookWindow(c); } catch(e){ console.warn('talk action', e); }
-    }
+    if (o.action) setTimeout(() => { try { talkAct(c, o.action); } catch(e){ console.warn('talk action', e); } }, 600);
   }
   async function talkTo(c, text, auto){
     if (!c || talkBusy) return false;
