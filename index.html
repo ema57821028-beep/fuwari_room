@@ -152,6 +152,9 @@ body.posing .bar,body.posing .more{display:none}
 .rail button[aria-pressed="true"]{background:var(--chip-ink);color:var(--card)}
 .povNear{position:fixed;left:10px;top:calc(env(safe-area-inset-top,0px) + 106px);max-width:calc(100vw - 80px);box-sizing:border-box;z-index:30;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:#2b2233d9;color:#fff;font-size:12px;box-shadow:0 3px 12px #0000003a;white-space:nowrap}
 .povNear[hidden]{display:none}
+/* 主観モード: the chat row goes under the 主観 bar instead of on top of it (and the distance slider one step lower) */
+body.povOn .chat{top:calc(env(safe-area-inset-top,0px) + 108px);left:10px}
+body.povOn.talkOn .povNear{top:calc(env(safe-area-inset-top,0px) + 162px)}
 .povLookStick{position:fixed;right:20px;bottom:calc(var(--safeB,env(safe-area-inset-bottom,0px)) + var(--dockH,56px) + 140px);width:112px;height:112px;border-radius:50%;
   border:2px solid #ffffff99;background:#2b223326;box-shadow:0 2px 10px #0000001f;pointer-events:none;z-index:25;opacity:.55;transition:opacity .15s}
 .povLookStick.on{opacity:.95;background:#2b223340}
@@ -9887,7 +9890,7 @@ body.zen .poseMoveBar{display:none !important}
     talkIn.placeholder = sel ? sel.name + 'に話しかける' : '話しかける';
   }
   function setTalkOpen(open, noFocus){
-    talkRow.hidden = !open; store.set('talkOpen', open);
+    talkRow.hidden = !open; store.set('talkOpen', open); document.body.classList.toggle('talkOn', !!open);
     if (open){ renderTalkRow(); try { talkIdleAt = clock.elapsedTime; } catch(e){ talkIdleAt = 0; } if (!noFocus) setTimeout(() => talkIn.focus(), 50); }
   }
   function sendTalk(){
