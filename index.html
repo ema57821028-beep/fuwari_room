@@ -3146,6 +3146,7 @@ body.zen .poseMoveBar{display:none !important}
     if (povKeys.has('arrowright')) pov.yaw -= dt*1.8;
     const L = Math.hypot(ix, iy); if (L > 1){ ix /= L; iy /= L; }
     if (pov.lap){ if (L > 0.6) povLapEnd(); ix = iy = 0; }
+    if (pov.bed){ if (L > 0.6) povBedEnd(); ix = iy = 0; }
     if (pov.kiss) ix = iy = 0;
     if (pov.seat || pov.hug){ if (pov.seat && L > 0.6) povStand(); ix = iy = 0; }
     if (pov.body === undefined) pov.body = pov.yaw;
@@ -3172,7 +3173,7 @@ body.zen .poseMoveBar{display:none !important}
     pov.lean += ((pov.leanTo || 0) - pov.lean)*Math.min(1, dt*7);
     pov.sitDrop += ((pov.seat ? 0.45 : 0) - pov.sitDrop)*Math.min(1, dt*5);
     povArmsOff();
-    povHugTick(t, dt); povKissTick(t, dt); povStrokeTick(t, dt); povHoldArm(); povLapTick(t, dt);
+    povHugTick(t, dt); povKissTick(t, dt); povStrokeTick(t, dt); povHoldArm(); povLapTick(t, dt); povBedTick(t, dt);
     const P = pov.pat;
     if (P){
       const u = t - P.t0, head = P.c.vrm && P.c.vrm.humanoid.getNormalizedBoneNode('head');
@@ -3258,7 +3259,8 @@ body.zen .poseMoveBar{display:none !important}
       camera.quaternion.copy(q);
       camPos.copy(camera.position); sun.position.set(e.pos.x + 4, 9, e.pos.z + 6); sun.target.position.set(e.pos.x, 0, e.pos.z); return;
     }
-    if (pov.lap && pov.lap.eye){ const e = pov.lap.eye, cp = Math.cos(pov.pitch);
+    const lapEye = (pov.lap && pov.lap.eye) || (pov.bed && pov.bed.eye);
+    if (lapEye){ const e = lapEye, cp = Math.cos(pov.pitch);
       camera.position.copy(e); camera.lookAt(e.x - Math.sin(pov.yaw)*cp, e.y + Math.sin(pov.pitch), e.z - Math.cos(pov.yaw)*cp);
       const K = pov.kiss;
       if (K && K.lap && K.cam){ const w = K.w, look = new THREE.Vector3(e.x - Math.sin(pov.yaw)*cp, e.y + Math.sin(pov.pitch), e.z - Math.cos(pov.yaw)*cp);
@@ -3300,6 +3302,7 @@ body.zen .poseMoveBar{display:none !important}
   function povRelease(){
     chars.forEach(c => { if (c.povWith) povSetWith(c, null); });
     if (pov && pov.lap) povLapEnd(true);
+    if (pov && pov.bed) povBedEnd(true);
     if (pov && pov.kiss) povKissEnd(true);
     if (pov){ if (pov.seat){ if (pov.seat.by === POV_ME) pov.seat.by = null; pov.seat = null; } pov.hold = null; pov.hug = null; pov.pat = null; }
     povArmsOff(); povHand.visible = false; povArm.visible = false;
@@ -3463,6 +3466,14 @@ body.zen .poseMoveBar{display:none !important}
     && (['idle','walk','window','sit'].includes(c.mode) || (c.povWith && c.povWith.mode !== 'hug'));
   function povKissStart(c, lap){
     const t = clock.elapsedTime;
+    if (lap === 'bed'){
+      // side by side in bed: she turns to you, you move in to her lips
+      pov.pat = null;
+      pov.kiss = {c, t0:t, dur:3.6, w:0, lap:true, bed:true};
+      c.povKiss = {w:0, yaw:0, down:0, tilt:(Math.random() < 0.5 ? -1 : 1)*8};
+      c.faceHold = {f:'relaxed', until:t + 9999}; c.modeUntil = Math.max(c.modeUntil || 0, t + 6);
+      return;
+    }
     if (lap){
       // on her lap: she bends down over you, you lift your face to hers
       pov.pat = null;
@@ -3482,7 +3493,8 @@ body.zen .poseMoveBar{display:none !important}
     const K = pov && pov.kiss; if (!K) return;
     const c = K.c; pov.kiss = null; kissVeil.style.opacity = '0';
     if (c){ c.povKiss = null; if (!silent){ const t = clock.elapsedTime; c.happyUntil = t + 3; c.faceHold = {f:'relaxed', until:K.lap ? t + 9999 : t + 2.5};
-      say(pick(K.lap ? ['…ふふ、しちゃった','ねむれなくなっちゃうね','…おやすみのちゅう','もう…あまえんぼさん'] : KISS_AFTER), 2400, c);
+      say(pick(K.bed ? ['…えへへ、ベッドでちゅうしちゃった','もっとくっついていい？','ドキドキしてねむれないよ…'] : K.lap ? ['…ふふ、しちゃった','ねむれなくなっちゃうね','…おやすみのちゅう','もう…あまえんぼさん'] : KISS_AFTER), 2400, c);
+      if (K.bed && pov.bed) pov.bed.sayAt = t + 10;
       if (K.lap && pov.lap) pov.lap.sayAt = t + 10;
       if (t - (pov.kissLove || -99) > 6){ pov.kissLove = t; affection += 2; store.set('affection', affection); showStats(); } } }
   }
@@ -3500,11 +3512,11 @@ body.zen .poseMoveBar{display:none !important}
     const eyeY = pov.h - pov.sitDrop;
     // she faces you (turning her body if she's standing, just her head if she's sitting)
     const toMe = Math.atan2(pov.x - hp.x, pov.z - hp.z), hd = Math.hypot(pov.x - hp.x, pov.z - hp.z);
-    if (c.mode !== 'sit') c.heading += wrap(toMe - c.heading)*Math.min(1, dt*5);
+    if (c.mode !== 'sit' && !K.bed) c.heading += wrap(toMe - c.heading)*Math.min(1, dt*5);
     const P = c.povKiss;
     P.w = K.w;
     if (K.lap){
-      if (!pov.lap || pov.lap.c !== c){ povKissEnd(true); return; }
+      if (K.bed ? (!pov.bed || pov.bed.c !== c) : (!pov.lap || pov.lap.c !== c)){ povKissEnd(true); return; }
       // her face points down at you: find her lips from how her head is turned
       const sq = c.vrm.scene.getWorldQuaternion(new THREE.Quaternion()).invert(), dq = head.getWorldQuaternion(new THREE.Quaternion()).multiply(sq);
       const f = new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading)).applyQuaternion(dq).normalize(), up = new THREE.Vector3(0, 1, 0).applyQuaternion(dq);
@@ -3574,7 +3586,7 @@ body.zen .poseMoveBar{display:none !important}
     return best;
   }
   function povTouch(c, p){
-    if (!pov || c.place !== place || pov.kiss || pov.lap || pov.hug || pov.me) return false;
+    if (!pov || c.place !== place || pov.kiss || pov.lap || pov.bed || pov.hug || pov.me) return false;
     if (Math.hypot(c.pos.x - pov.x, c.pos.z - pov.z) > 1.8) return false;   // too far to touch: the usual tap
     if (c.poseActive && poseMode) return false;
     povUnpose(c);
@@ -3643,7 +3655,7 @@ body.zen .poseMoveBar{display:none !important}
     return {c:best.c, p:best.h.point.clone(), n:n.normalize()};
   }
   function povStrokeDown(e){
-    if (!pov || pov.kiss || pov.lap || pov.hug || pov.me || e.clientX < innerWidth*0.45) return false;
+    if (!pov || pov.kiss || pov.lap || pov.bed || pov.hug || pov.me || e.clientX < innerWidth*0.45) return false;
     const H = povStrokeHit(e.clientX, e.clientY); if (!H) return false;
     const c = H.c;
     if (Math.hypot(c.pos.x - pov.x, c.pos.z - pov.z) > 1.8 || c.anim || usingProp(c) || (c.poseActive && poseMode)) return false;
@@ -3991,12 +4003,94 @@ body.zen .poseMoveBar{display:none !important}
   }
   // a character still holding a pose (ポーズを閉じたあと) comes back to life when you interact with her in 主観モード
   function povUnpose(c){ if (c && c.poseActive && !poseMode && c.place === place && !c.anim){ releasePose(c); return true; } return false; }
+  // ---------- 主観モード: lying in bed together (添い寝) — hug, kiss and talk while you lie side by side ----------
+  const BED_LINES = ['ふふ、となりにいると落ちつく…','あったかいね','ねえ、もうちょっとお話しよ？','…ねむくなってきちゃった','こうしてるの、すき','えへへ、ちかいね','こっち見てるの、ばれてるよ？'];
+  const BED_HUG_LINES = ['ぎゅー…あったかい','このまま朝までこうしてたい','…しあわせ','もっとくっついて？','心臓の音、きこえちゃう…'];
+  const bedHere = () => PLACES[place] && PLACES[place].bed;
+  const bedLier = B => chars.find(o => o.place === place && o.mode === 'lie' && o.bedSlot && o.bedSlot.bed === B && !o.anim && !o.poseActive);
+  // a body under your side of the quilt (blanket-local coordinates)
+  const POV_BED_BODY = [new THREE.Vector3(0, 0.08, -0.38), new THREE.Vector3(0, 0.08, 0), 0.17,
+    new THREE.Vector3(0.09, 0.07, 0.02), new THREE.Vector3(0.09, 0.07, 0.48), 0.1, new THREE.Vector3(-0.09, 0.07, 0.02), new THREE.Vector3(-0.09, 0.07, 0.48), 0.1,
+    new THREE.Vector3(0.09, 0.07, 0.48), new THREE.Vector3(0.08, 0.06, 0.9), 0.07, new THREE.Vector3(-0.09, 0.07, 0.48), new THREE.Vector3(-0.08, 0.06, 0.9), 0.07,
+    new THREE.Vector3(0.08, 0.06, 0.9), new THREE.Vector3(0.08, 0.16, 0.96), 0.05, new THREE.Vector3(-0.08, 0.06, 0.9), new THREE.Vector3(-0.08, 0.16, 0.96), 0.05];
+  function povBedStart(){
+    const B = bedHere(); if (!B || pov.bed) return;
+    const slot = B.slots.find(s => !s.by); if (!slot){ toast('ベッドがいっぱいみたい'); return; }
+    if (pov.hold) povSetWith(pov.hold, null); if (pov.seat) povStand(); pov.pat = null; pov.leanTo = 0;
+    slot.by = POV_ME;
+    const t = clock.elapsedTime;
+    pov.bed = {B, slot, c:null, t0:t, sayAt:t + 2.5, eye:new THREE.Vector3(slot.lane, B.box.top + 0.3, B.lieZ - 0.6), hug:null, hugW:0, look:true};
+    const c = bedLier(B); if (c) povBedJoin(c);
+  }
+  function povBedJoin(c){
+    const Bd = pov.bed, t = clock.elapsedTime; Bd.c = c; Bd.look = true; Bd.t0 = t;
+    c.povBed = {roll:0, baseX:c.pos.x, side:Math.sign(Bd.slot.lane - c.bedSlot.lane) || 1};
+    if (!c.sleeping){ c.faceHold = {f:'relaxed', until:t + 9999}; c.happyUntil = t + 3; say(pick(['いらっしゃい♪','えへへ、いっしょに寝よ','ちかいね…','ふふ、きちゃった？']), 1800, c); }
+    if (t - (pov.love.get(c) ?? -99) > 6){ pov.love.set(c, t); affection++; store.set('affection', affection); showStats(); }
+  }
+  function povBedLeaveHer(c){ if (!c || !c.povBed) return; c.pos.x = c.povBed.baseX; c.povBed = null; c.faceHold = null; povIkOff(c); }
+  function povBedEnd(silent){
+    const Bd = pov.bed; if (!Bd) return;
+    if (pov.kiss) povKissEnd(true);
+    if (Bd.slot.by === POV_ME) Bd.slot.by = null;
+    const c = Bd.c; povBedLeaveHer(c); pov.bed = null;
+    if (c && !silent && !c.sleeping) say(pick(['もう起きるの？','またいっしょに寝ようね','いってらっしゃい']), 1600, c);
+    const A = Bd.B.access; if (povOk(A.x, A.z)){ pov.x = A.x; pov.z = A.z; } pov.pitch = -10*D; pov.body = pov.yaw;
+  }
+  function povBedHug(){
+    const Bd = pov.bed, c = Bd && Bd.c; if (!c) return; const t = clock.elapsedTime;
+    if (c.sleeping){ c.sleeping = false; c.sleepWanted = false; }
+    Bd.hug = {t0:t}; Bd.look = true; Bd.t0 = t; Bd.sayAt = t + 1.2; c.faceHold = {f:'relaxed', until:t + 9999}; c.happyUntil = t + 2;
+    if (t - (pov.love.get(c) ?? -99) > 6){ pov.love.set(c, t); affection++; store.set('affection', affection); showStats(); }
+  }
+  function povBedHugEnd(){ const Bd = pov.bed; if (!Bd || !Bd.hug) return; Bd.hug = null; if (Bd.c) povIkOff(Bd.c); }
+  function povBedInvite(c){ if (!pov.bed || !c) return;
+    if (c.mode === 'sit') standUp(c); if (c.social) endSocial(c);
+    if (goToBed(c)) say(pick(['うん、いく！','えへへ、おじゃまします','となり、いい？']), 1600, c); else say('いまはちょっと…', 1400, c); }
+  function povBedTick(t, dt){
+    const Bd = pov.bed; if (!Bd) return;
+    const B = Bd.B, s = Bd.slot;
+    if (bedHere() !== B || s.by !== POV_ME){ povBedEnd(true); return; }
+    if (Bd.c && (Bd.c.place !== place || Bd.c.mode !== 'lie' || !Bd.c.bedSlot || Bd.c.anim)){ povBedLeaveHer(Bd.c); Bd.c = null; Bd.hug = null; }
+    if (!Bd.c){ const c = bedLier(B); if (c) povBedJoin(c); }
+    const c = Bd.c;
+    Bd.hugW += ((Bd.hug ? 1 : 0) - Bd.hugW)*Math.min(1, dt*3);
+    const side = c ? c.povBed.side*-1 : 0;           // from you toward her
+    Bd.eye.set(s.lane + side*0.16*Bd.hugW, B.box.top + 0.3 - 0.03*Bd.hugW, B.lieZ - 0.6);
+    pov.x = Bd.eye.x; pov.z = Bd.eye.z;
+    if (!c){ if (Bd.look){ pov.yaw += wrap(0 - pov.yaw)*Math.min(1, dt*4); pov.pitch += (60*D - pov.pitch)*Math.min(1, dt*4); if (t - Bd.t0 > 0.8) Bd.look = false; } return; }
+    c.modeUntil = Math.max(c.modeUntil || 0, t + 5); c.nextIdea = Math.max(c.nextIdea || 0, t + 3);
+    const R = c.povBed;
+    // she turns toward you (a little), or rolls onto her side and moves close for a hug
+    R.roll += ((Bd.hug ? 1 : c.sleeping ? 0 : 0.3) - R.roll)*Math.min(1, dt*2.5);
+    c.pos.x = R.baseX + R.side*0.2*Bd.hugW;
+    // her arm goes round you while you hug
+    const sd = R.side > 0 ? 'left' : 'right';
+    if (Bd.hug && Bd.hugW > 0.5){
+      if (!c.ik || !c.ik[sd] || !c.ik[sd].pov){ c.ik = c.ik || {};
+        c.ik[sd] = {keep:true, pov:true, w:0, target:() => { const E = Bd.eye; return new THREE.Vector3(E.x - side*0.16, E.y - 0.16, E.z + 0.3); }}; }
+    } else if (c.ik && c.ik[sd] && c.ik[sd].pov) c.ik[sd].on = false;
+    // look at her face first, then you can look around
+    const head = nodeW(c, 'head');
+    if (Bd.look && head){ const dx = head.x - Bd.eye.x, dz = head.z - Bd.eye.z, h = Math.hypot(dx, dz), a = t - Bd.t0 < 0.6 ? 1 : Math.min(1, dt*4);
+      pov.yaw += wrap(Math.atan2(-dx, -dz) - pov.yaw)*a; pov.pitch += (Math.atan2(head.y + 0.02 - Bd.eye.y, h) - pov.pitch)*a; if (t - Bd.t0 > 1.2) Bd.look = false; }
+    if (t > Bd.sayAt && !c.sleeping && !pov.kiss){ Bd.sayAt = t + 12 + Math.random()*8; say(pick(Bd.hug ? BED_HUG_LINES : BED_LINES), 2400, c); }
+  }
+  // what the AI is told while you two are in bed
+  function povBedCtx(c){ if (!pov || !pov.bed || pov.bed.c !== c) return '';
+    return pov.bed.hug ? '／ユーザーと同じベッドで添い寝中で、ぎゅっと抱き合っている' : '／ユーザーと同じベッドで添い寝中（すぐ隣で寝転んで顔を見合わせている）'; }
   function povUpdateActs(best, t){
     const L = [];
     if (pov.hug){ povSetActs([]); return; }
     if (pov.kiss){ povSetActs(pov.kiss.leaveT ? [] : [{label:'離れる', fn:() => { if (pov.kiss && !pov.kiss.leaveT) pov.kiss.leaveT = clock.elapsedTime; }}]); return; }
     if (pov.lap){ const lc = pov.lap.c, okK = lc && !lc.anim && !lc.poseActive && lc.place === place;
       povSetActs((okK ? [{label:'キスする', fn:() => povKissStart(lc, true)}] : []).concat([{label:'起きる', fn:povLapEnd, sub:true}])); return; }
+    if (pov.bed){ const bc = pov.bed.c, BL = [];
+      if (bc){ BL.push(pov.bed.hug ? {label:'ハグをやめる', fn:povBedHugEnd} : {label:'ぎゅってする', fn:povBedHug});
+        BL.push({label:'キスする', fn:() => { if (bc.sleeping){ bc.sleeping = false; bc.sleepWanted = false; } povKissStart(bc, 'bed'); }});
+        BL.push({label:'顔を見る', fn:() => { pov.bed.look = true; pov.bed.t0 = clock.elapsedTime; }, sub:true}); }
+      else { const inv = chars.find(o => o.place === place && povFree(o) && o.mode !== 'sit'); if (inv) BL.push({label:inv.name + 'をよぶ', fn:() => povBedInvite(inv)}); }
+      BL.push({label:'ベッドから出る', fn:() => povBedEnd(), sub:true}); povSetActs(BL); return; }
     // someone sitting on the sofa next to you / in front of you: lap pillow
     const lapC = chars.find(o => o.place === place && o.mode === 'sit' && o.seat && !o.anim && !o.poseActive && !usingProp(o) && Math.hypot(o.seat.x - pov.x, o.seat.z - pov.z) < (pov.seat ? 1.0 : 1.3));
     // the one in front of you
@@ -4010,6 +4104,8 @@ body.zen .poseMoveBar{display:none !important}
       povSetActs(L); return;
     }
     if (lapC && !pov.hold) L.push({label:'ひざまくらしてもらう', fn:() => povLapStart(lapC)});
+    { const B = bedHere(); if (B && !pov.hold && B.slots.some(sl => !sl.by) && Math.hypot(B.access.x - pov.x, B.access.z - pov.z) < 1.3){
+        const lc = bedLier(B); L.push({label:lc ? lc.name + 'と添い寝する' : 'ベッドに入る', fn:povBedStart}); } }
     if (c && c.poseActive && !poseMode && !c.anim && !usingProp(c)){
       // she's holding a pose: the usual things, each of which lets her out of the pose first
       const un = f => () => { povUnpose(c); f(); };
@@ -6828,7 +6924,7 @@ body.zen .poseMoveBar{display:none !important}
     return blkMats[col] = new THREE.MeshLambertMaterial({map:t, side:THREE.DoubleSide}); }
   function makeRealBlanket(col){ const geo = new THREE.PlaneGeometry(BLK_W, BLK_Z1 - BLK_Z0, 22, 44); geo.rotateX(-Math.PI/2); geo.translate(0, 0, (BLK_Z0 + BLK_Z1)/2);
     const m = new THREE.Mesh(geo, blanketMat(col)); m.castShadow = m.receiveShadow = true; m.userData.blk = {base:Float32Array.from(geo.attributes.position.array)}; shapeBlanket(m, null); return m; }
-  function shapeBlanket(m, c){ const pa = m.geometry.attributes.position, base = m.userData.blk.base, segs = [];
+  function shapeBlanket(m, c, extra){ const pa = m.geometry.attributes.position, base = m.userData.blk.base, segs = extra ? extra.slice() : [];
     if (c && c.vrm){ m.updateMatrixWorld(); const hum = c.vrm.humanoid, P = {};
       const get = n => { if (n in P) return P[n]; const node = hum.getRawBoneNode ? hum.getRawBoneNode(n) : hum.getBoneNode(n); if (!node) return P[n] = null; node.getWorldPosition(_bv); return P[n] = m.worldToLocal(_bv.clone()); };
       for (const [a, b, r] of BLK_BONES){ const A = get(a), Bq = get(b); if (A && Bq) segs.push(A, Bq, r); } }
@@ -6845,7 +6941,7 @@ body.zen .poseMoveBar{display:none !important}
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.12, 1.3), lam(col));
     m.position.set(slot.lane, B.box.top + 0.14, B.lieZ + 0.5); m.castShadow = m.receiveShadow = true; m.visible = false; grp.add(m); slot.blanket = m; }
   ROOM_BED.slots.forEach(sl => addBlanket(sl, room, 0xffc6da)); MASTER.bed.slots.forEach(sl => addBlanket(sl, MASTER.group, 0x9a6a8c));
-  const LIE_HIPS = -90, LIE_HEADING = 0;   // supine, head toward the headboard
+  const LIE_HIPS = -90, LIE_HEADING = 0, BED_ROLL_SIGN = 1, BED_HEAD_SIGN = 1;   // supine, head toward the headboard
   function goToBed(c){
     const B = PLACES[place].bed; if (!B) return false;
     const slot = B.slots.find(s => !s.by); if (!slot) return false;
@@ -10390,7 +10486,7 @@ body.zen .poseMoveBar{display:none !important}
       `あなたは「${c.name}」というキャラクターです。小さな3Dの家で、話し相手（ユーザー）と一緒に暮らしています。ここからは${c.name}として、ユーザーと自然に会話してください。`,
       `【${c.name}の性格・話し方】${persona}`,
       callMe ? `【ユーザーの呼び方】ユーザーのことは「${callMe}」と呼ぶ。` : '',
-      `【いまの状況】時刻 ${hh}:${String(mm).padStart(2,'0')}（${timeWord}）／場所：${placeName(c.place)}／していること：${talkDoing(c)}／なかよし度 ${affection}${others.length ? '／同じ部屋に ' + others.join('、') + ' がいる' : ''}`,
+      `【いまの状況】時刻 ${hh}:${String(mm).padStart(2,'0')}（${timeWord}）／場所：${placeName(c.place)}／していること：${talkDoing(c)}／なかよし度 ${affection}${povBedCtx(c)}${others.length ? '／同じ部屋に ' + others.join('、') + ' がいる' : ''}`,
       '【話し方のルール】',
       '- 話し言葉で、1〜2文・60文字くらいまでの短い返事にする（吹き出しに表示され、読み上げもされる）。',
       '- 前の会話の流れを覚えて、質問されたら答え、ときどき自分からも質問や話題を出して会話を続ける。',
@@ -10426,6 +10522,7 @@ body.zen .poseMoveBar{display:none !important}
     const free = () => { if (c.mode === 'sit') standUp(c); softReset(c); if (pov && c.povWith) povSetWith(c, null); };
     if (controlled){ controlled = false; updateBar(); }
     const [kind, arg] = act.split(':');
+    if (pov && pov.bed && pov.bed.c === c){ if (kind === 'hug') povBedHug(); return; }   // in bed with you: stay right here
     if (kind === 'go' || kind === 'out' || kind === 'home'){
       const where = kind === 'out' ? 'street' : kind === 'home' ? 'living' : arg;
       if (!PLACES[where] || where === place) return;
@@ -11958,6 +12055,8 @@ body.zen .poseMoveBar{display:none !important}
     const sp = mag > 0.85 ? 2.2 : 0.95;
     const step = sp*mag*dt*Math.max(0.35, c.speed), nx = c.pos.x + Math.sin(c.heading)*step, nz = c.pos.z + Math.cos(c.heading)*step;
     let moved = false;
+    const stuckIn = inObstacle(c.pos.x, c.pos.z);   // e.g. stood up right on the shower stool: let her walk out
+    if (stuckIn && inBounds(nx, nz)){ c.pos.x = nx; c.pos.z = nz; c.walkPhase += step/((c.gaitLen || 0.75)*GAIT_STRIDE.walk)*Math.PI*2; return true; }
     if (place === 'street' && TOWN.carAt(nx, nz) && !TOWN.carAt(c.pos.x, c.pos.z)) return false;   // a car is in the way
     if (place === 'street' && VEH.blocksAt(nx, nz, 0.2) && !VEH.blocksAt(c.pos.x, c.pos.z, 0.2)) return false;   // parked car / bikes
     if (inBounds(nx, nz) && !inObstacle(nx, nz)){ c.pos.x = nx; c.pos.z = nz; moved = true; }
@@ -12628,7 +12727,7 @@ body.zen .poseMoveBar{display:none !important}
     if (!posing && c.mode === 'brush'){ const w = Math.sin(t*14);
       Object.assign(T, {rightUpperArm:[0,62,58], rightLowerArm:[0,135 + w*6,0], leftUpperArm:[0,-30,-60], leftLowerArm:[0,-70,0], head:[-4,0,0]});
       SHAPES.hashi = SHAPES.hashi || {label:'はし', c:[40, 40, 55, 80, 85]}; Object.assign(T, fingerTargets('right', 'hashi')); }   // grip the toothbrush
-    if (!posing && c.mode === 'wc'){ Object.assign(T, {leftUpperArm:[0,-62,-30], rightUpperArm:[0,62,30], leftLowerArm:[0,-40,0], rightLowerArm:[0,40,0], head:[6,0,0]});
+    if (!posing && c.mode === 'wc'){ const fw = Math.sin(t*0.9)*2; Object.assign(T, {leftUpperArm:[0,-75,-60 + fw], rightUpperArm:[0,75,60 - fw], leftLowerArm:[0,-35,0], rightLowerArm:[0,35,0], spine:[12,0,0], chest:[3,0,0], head:[8,0,0]});
       const W = c.wcPaper; if (W){ const u = t - W.t0, k = u < 0.5 ? u/0.5 : u < 2.05 ? 1 : u < 2.8 ? 1 - (u - 2.05)/0.75*0.7 : Math.max(0, 0.3 - (u - 2.8)/0.8*0.3);
         T.head = [6 + 8*k, 28*k*W.yaw, 0]; T.spine = [4*k, 8*k*W.yaw, -9*k*W.lean]; } }
     if (!posing && c.mode === 'wash'){ const w = Math.sin(t*12);
@@ -12648,6 +12747,9 @@ body.zen .poseMoveBar{display:none !important}
     const gaitW = (!posing && T._sway !== undefined) ? Math.min(1, c.speed) : 0, k = k0 + (1 - k0)*gaitW*0.85;   // prop motions are already smooth; follow them exactly so the rings stay put
     if (c.povLap && !posing && c.mode === 'sit'){ const hd = T.head || [0,0,0], sp = T.spine || [0,0,0], chs = T.chest || [0,0,0];
       T.head = [hd[0] + 30, hd[1] + c.povLap.yaw, hd[2] + c.povLap.tilt]; T.spine = [sp[0] + 16, sp[1], sp[2]]; T.chest = [chs[0] + 9, chs[1], chs[2]]; }
+    if (c.povBed && !posing && c.mode === 'lie'){ const R = c.povBed, kissing = pov && pov.kiss && pov.kiss.c === c, r = Math.max(R.roll, kissing ? 0.8*pov.kiss.w : 0), sg = R.side*BED_ROLL_SIGN, hd = T.head || [0,0,0];
+      R.rollZ = -R.side*BED_ROLL_SIGN*72*D*r; T.head = [hd[0], hd[1] + sg*BED_HEAD_SIGN*40*(1 - r*0.6)*(c.sleeping ? 0.3 : 1), hd[2]];
+      T.leftUpperLeg = [-38*r, 0, -3]; T.rightUpperLeg = [-38*r, 0, 3]; T.leftLowerLeg = [4 + 62*r, 0, 0]; T.rightLowerLeg = [4 + 62*r, 0, 0]; }
     // (not while touching you or right in front of you: you look at her head there too, and the two would chase each other round)
     const povNearYou = pov && (Math.hypot(pov.x - c.pos.x, pov.z - c.pos.z) < 0.75 || (pov.pat && pov.pat.c === c) || (pov.hug && pov.hug.c === c) || (c.povWith && c.povWith.mode === 'hug'));
     if (POV_STARE && pov && !povNearYou && !c.povKiss && !c.povLap && !c.hiding && c.mode !== 'lie' && c.mode !== 'away'){
@@ -12727,7 +12829,7 @@ body.zen .poseMoveBar{display:none !important}
     if (c.povKiss && !posing){ const P = c.povKiss, w = P.w, hd = T.head || [0,0,0], nk = T.neck || [0,0,0], sp = T.spine || [0,0,0];
       T.head = [hd[0] + P.down*0.6*w, hd[1] + P.yaw*0.6*w, hd[2] + P.tilt*w]; T.neck = [nk[0] + P.down*0.4*w, nk[1] + P.yaw*0.4*w, nk[2]];
       if (P.lap){ const ch = T.chest || [0,0,0]; T.spine = [sp[0] + 14*w, sp[1], sp[2]]; T.chest = [ch[0] + 8*w, ch[1], ch[2]]; }
-      else if (c.mode !== 'sit') T.spine = [sp[0] + 5*w, sp[1], sp[2]]; }
+      else if (c.mode !== 'sit' && c.mode !== 'lie') T.spine = [sp[0] + 5*w, sp[1], sp[2]]; }
     for (const n in N){ const b = N[n], q = T[n] || [0,0,0];
       b.rotation.x += (-q[0]*D - b.rotation.x)*k; b.rotation.y += (q[1]*D - b.rotation.y)*k; b.rotation.z += (-q[2]*D - b.rotation.z)*k; }
     const drop = (posing || c.mode === 'sit' || c.mode === 'dine' || c.mode === 'bedsit' || c.mode === 'bedmove' || c.mode === 'bath' || c.mode === 'shower' || c.mode === 'hide' || c.mode === 'wc') ? legDropOf(N) : c.mode === 'lie' ? 0 : T._sway !== undefined ? (T._drop !== undefined ? T._drop : legDropOf(N)) - (T._lift || 0) : -(T._bob || 0);
@@ -12945,6 +13047,10 @@ body.zen .poseMoveBar{display:none !important}
       if (c.hopV !== 0 || c.hop > 0){ c.hop += c.hopV*dt; c.hopV -= 9.8*dt; if (c.hop <= 0){ c.hop = 0; c.hopV = 0; } }
       if (pov) povCharTick(c, t, dt);
       c.group.position.set(c.pos.x, c.pos.y + c.hop + ((c.poseActive || usingProp(c)) ? (c.poseFloorOffset || 0) : 0), c.pos.z); c.group.rotation.y = c.heading;
+      c.group.rotation.z = 0;
+      if (c.povBed && c.mode === 'lie' && c.povBed.rollZ){   // in bed with you: roll onto her side toward you, round the line of her body (through the hips)
+        const R = c.povBed, th = R.rollZ; if (R.hy === undefined){ const hp = nodeW(c, 'hips'); R.hy = hp ? hp.y - c.group.position.y : 0.9; }
+        c.group.rotation.z = th; c.group.position.x += Math.sin(th)*R.hy; c.group.position.y += R.hy*(1 - Math.cos(th)) + 0.05*Math.abs(Math.sin(th)); }
       animate(c, t, dt, moving, running);
     });
 
@@ -13047,7 +13153,8 @@ body.zen .poseMoveBar{display:none !important}
         d.open += ((d.openUntil > t ? 1 : 0) - d.open)*Math.min(1, dt*8); d.pivot.rotation.y = -1.25*d.open; } }
     if (place === 'room'){ CLOSET.open += ((CLOSET.openUntil > t ? 1 : 0) - CLOSET.open)*Math.min(1, dt*6);
       CLOSET.doors.forEach(d => { d.pv.rotation.y = d.side*1.75*CLOSET.open; }); }
-    for (const sl of bedSlots) if (sl.blanket){ sl.blanket.visible = !!(sl.by && sl.by.mode === 'lie'); if (GFX_REAL && sl.blanket.visible && sl.by.place === place) shapeBlanket(sl.blanket, sl.by); }
+    for (const sl of bedSlots) if (sl.blanket){ const me = sl.by === POV_ME && pov && pov.bed && pov.bed.slot === sl; sl.blanket.visible = me || !!(sl.by && sl.by.mode === 'lie');
+      if (GFX_REAL && sl.blanket.visible && sl.blanket.userData.blk){ if (me){ if (!sl.blanket.userData.me){ sl.blanket.userData.me = true; shapeBlanket(sl.blanket, null, POV_BED_BODY); } } else { sl.blanket.userData.me = false; if (sl.by.place === place) shapeBlanket(sl.blanket, sl.by); } } }
     for (const B of [ROOM_BED, MASTER.bed]){ const lier = chars.find(x => x.onBed === B && x.mode === 'lie' && !x.bedSlot);
       if (!B.freeBlanket && GFX_REAL){ B.freeBlanket = makeRealBlanket(B === MASTER.bed ? 0x9a6a8c : 0xffc6da); (B === MASTER.bed ? MASTER.group : room).add(B.freeBlanket); }
       if (!B.freeBlanket){ B.freeBlanket = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.12, 1.3), lam(B === MASTER.bed ? 0x9a6a8c : 0xffc6da)); B.freeBlanket.castShadow = true; (B === MASTER.bed ? MASTER.group : room).add(B.freeBlanket); }
