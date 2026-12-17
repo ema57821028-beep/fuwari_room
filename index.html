@@ -4018,13 +4018,35 @@ body.zen .poseMoveBar{display:none !important}
     new THREE.Vector3(0.09, 0.07, 0.02), new THREE.Vector3(0.09, 0.07, 0.48), 0.1, new THREE.Vector3(-0.09, 0.07, 0.02), new THREE.Vector3(-0.09, 0.07, 0.48), 0.1,
     new THREE.Vector3(0.09, 0.07, 0.48), new THREE.Vector3(0.08, 0.06, 0.9), 0.07, new THREE.Vector3(-0.09, 0.07, 0.48), new THREE.Vector3(-0.08, 0.06, 0.9), 0.07,
     new THREE.Vector3(0.08, 0.06, 0.9), new THREE.Vector3(0.08, 0.16, 0.96), 0.05, new THREE.Vector3(-0.08, 0.06, 0.9), new THREE.Vector3(-0.08, 0.16, 0.96), 0.05];
+  // the quilt: over you up to the chin, turned down to the waist, or pushed down to the feet
+  const QUILT_FOLD = {full:-0.46, half:0.02, none:0.8, cover:-0.46};   // full = BLK_Z0
+  const COVER_LINES = ['ふふ、ないしょ話しよ？','ふたりだけの秘密基地だね','しー…きこえちゃうよ','くらいけど、顔はちゃんと見えるよ','…ドキドキしてるの、ばれちゃう','ここなら誰にも見つからないね','あったかくて、とけちゃいそう'];
+  // under the covers: warm, rosy and dim
+  const quiltVeil = document.createElement('div');
+  quiltVeil.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;transition:opacity .6s;background:radial-gradient(ellipse at 50% 45%, rgba(255,190,205,0.05) 25%, rgba(120,40,70,0.32) 70%, rgba(40,10,25,0.62) 100%)';
+  document.body.appendChild(quiltVeil);
+  let coverLight = null;
+  function povCover(on){ const Bd = pov && pov.bed; if (!Bd) return; const c = Bd.c, t = clock.elapsedTime;
+    if (on){ Bd.quilt = 'cover'; Bd.quiltAuto = false; Bd.look = true; Bd.t0 = t; Bd.sayAt = t + 7;
+      if (c){ if (c.sleeping){ c.sleeping = false; c.sleepWanted = false; } c.faceHold = {f:'relaxed', until:t + 9999}; say(pick(['きゃっ…まっくら♪','ふたりでもぐっちゃった','えへへ、秘密基地みたい']), 1800, c); } }
+    else { Bd.quilt = 'full'; if (c && !c.sleeping) say(pick(['ぷはっ','あつくなっちゃった','また もぐろうね']), 1500, c); } }
+  const QUILT_NEXT = {full:['half', '布団をめくる'], half:['none', '布団をはぐ'], none:['full', '布団をかける'], cover:['full', '布団から顔を出す']};
+  function povQuiltNow(){ const Bd = pov && pov.bed; if (!Bd) return 'full'; return (Bd.quilt === 'full' && pov.kiss) ? 'half' : Bd.quilt; }
+  // you, lying there (only seen once the quilt is turned down)
+  let povBedBodyG = null;
+  function povBedBodyMesh(){ if (povBedBodyG) return povBedBodyG; const g = new THREE.Group(), m = new THREE.MeshLambertMaterial({color:0x9fb2d6}), sk = new THREE.MeshLambertMaterial({color:0xf3d3bf});
+    const cap = (r, len, mat, x, y, z) => { const o = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 12), mat); o.rotation.x = Math.PI/2; o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+    cap(0.13, 0.3, m, 0, 0.1, -0.22); cap(0.072, 0.4, m, 0.09, 0.075, 0.26); cap(0.072, 0.4, m, -0.09, 0.075, 0.26);
+    cap(0.06, 0.32, sk, 0.085, 0.07, 0.68); cap(0.06, 0.32, sk, -0.085, 0.07, 0.68);
+    [0.085, -0.085].forEach(x => { const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.1, 4, 10), sk); f.position.set(x, 0.12, 0.9); f.castShadow = true; g.add(f); });
+    g.visible = false; scene.add(g); return povBedBodyG = g; }
   function povBedStart(){
     const B = bedHere(); if (!B || pov.bed) return;
     const slot = B.slots.find(s => !s.by); if (!slot){ toast('ベッドがいっぱいみたい'); return; }
     if (pov.hold) povSetWith(pov.hold, null); if (pov.seat) povStand(); pov.pat = null; pov.leanTo = 0;
     slot.by = POV_ME;
     const t = clock.elapsedTime;
-    pov.bed = {B, slot, c:null, t0:t, sayAt:t + 2.5, eye:new THREE.Vector3(slot.lane, B.box.top + 0.3, B.lieZ - 0.6), hug:null, hugW:0, look:true};
+    pov.bed = {B, slot, c:null, t0:t, sayAt:t + 2.5, eye:new THREE.Vector3(slot.lane, B.box.top + 0.3, B.lieZ - 0.6), hug:null, hugW:0, look:true, quilt:'full', quiltAuto:true};
     const c = bedLier(B); if (c) povBedJoin(c);
   }
   function povBedJoin(c){
@@ -4038,7 +4060,7 @@ body.zen .poseMoveBar{display:none !important}
     const Bd = pov.bed; if (!Bd) return;
     if (pov.kiss) povKissEnd(true);
     if (Bd.slot.by === POV_ME) Bd.slot.by = null;
-    const c = Bd.c; povBedLeaveHer(c); pov.bed = null;
+    const c = Bd.c; povBedLeaveHer(c); pov.bed = null; if (povBedBodyG) povBedBodyG.visible = false; quiltVeil.style.opacity = '0'; if (coverLight) coverLight.intensity = 0;
     if (c && !silent && !c.sleeping) say(pick(['もう起きるの？','またいっしょに寝ようね','いってらっしゃい']), 1600, c);
     const A = Bd.B.access; if (povOk(A.x, A.z)){ pov.x = A.x; pov.z = A.z; } pov.pitch = -10*D; pov.body = pov.yaw;
   }
@@ -4046,10 +4068,10 @@ body.zen .poseMoveBar{display:none !important}
     const Bd = pov.bed, c = Bd && Bd.c; if (!c) return; const t = clock.elapsedTime; kind = BED_CUDDLE[kind] ? kind : 'hug';
     if (c.sleeping){ c.sleeping = false; c.sleepWanted = false; }
     if (Bd.hug && Bd.hug.kind !== kind && c.ik) povIkOff(c);
-    Bd.hug = {t0:t, kind}; Bd.lastKind = kind; Bd.look = true; Bd.t0 = t; Bd.sayAt = t + 8; say(pick(BED_CUDDLE[kind].start), 1800, c); c.faceHold = {f:'relaxed', until:t + 9999}; c.happyUntil = t + 2;
+    Bd.hug = {t0:t, kind}; Bd.lastKind = kind; if (Bd.quiltAuto && Bd.quilt !== 'cover') Bd.quilt = kind === 'legs' ? 'none' : 'half'; Bd.look = true; Bd.t0 = t; Bd.sayAt = t + 8; say(pick(BED_CUDDLE[kind].start), 1800, c); c.faceHold = {f:'relaxed', until:t + 9999}; c.happyUntil = t + 2;
     if (t - (pov.love.get(c) ?? -99) > 6){ pov.love.set(c, t); affection++; store.set('affection', affection); showStats(); }
   }
-  function povBedHugEnd(){ const Bd = pov.bed; if (!Bd || !Bd.hug) return; Bd.hug = null; if (Bd.c) povIkOff(Bd.c); }
+  function povBedHugEnd(){ const Bd = pov.bed; if (!Bd || !Bd.hug) return; Bd.hug = null; if (Bd.quiltAuto && Bd.quilt !== 'cover') Bd.quilt = 'full'; if (Bd.c) povIkOff(Bd.c); }
   function povBedInvite(c){ if (!pov.bed || !c) return;
     if (c.mode === 'sit') standUp(c); if (c.social) endSocial(c);
     if (goToBed(c)) say(pick(['うん、いく！','えへへ、おじゃまします','となり、いい？']), 1600, c); else say('いまはちょっと…', 1400, c); }
@@ -4065,11 +4087,15 @@ body.zen .poseMoveBar{display:none !important}
     const CU = BED_CUDDLE[Bd.lastKind || 'hug'];
     Bd.eye.set(s.lane + side*CU.eye*Bd.hugW, B.box.top + 0.3 - 0.03*Bd.hugW, B.lieZ - 0.6);
     pov.x = Bd.eye.x; pov.z = Bd.eye.z;
+    { const g = povBedBodyMesh(); g.visible = true; g.position.set(Bd.eye.x, B.box.top + 0.06, B.lieZ); }
+    { const cov = Bd.quilt === 'cover'; quiltVeil.style.opacity = cov ? '1' : '0';
+      if (!coverLight){ coverLight = new THREE.PointLight(0xffb3c4, 0, 1.4, 1.5); scene.add(coverLight); }
+      const hx = c ? (Bd.eye.x + c.pos.x)/2 : Bd.eye.x; coverLight.position.set(hx, B.box.top + 0.42, B.lieZ - 0.5); coverLight.intensity += ((cov ? 1.1 : 0) - coverLight.intensity)*Math.min(1, dt*3); }
     if (!c){ if (Bd.look){ pov.yaw += wrap(0 - pov.yaw)*Math.min(1, dt*4); pov.pitch += (60*D - pov.pitch)*Math.min(1, dt*4); if (t - Bd.t0 > 0.8) Bd.look = false; } return; }
     c.modeUntil = Math.max(c.modeUntil || 0, t + 5); c.nextIdea = Math.max(c.nextIdea || 0, t + 3);
     const R = c.povBed;
     // she turns toward you (a little), or rolls onto her side and moves close for a hug
-    R.roll += ((Bd.hug ? 1 : c.sleeping ? 0 : 0.3) - R.roll)*Math.min(1, dt*2.5);
+    R.roll += ((Bd.hug ? 1 : c.sleeping ? 0 : Bd.quilt === 'cover' ? 0.65 : 0.3) - R.roll)*Math.min(1, dt*2.5);
     c.pos.x = R.baseX + R.side*CU.near*Bd.hugW; c.pos.z = R.baseZ + CU.down*Bd.hugW;
     R.kind = Bd.lastKind || null; R.kw = Bd.hugW;
     // her upper arm (the one on top once she's on her side) goes round you — or across your chest when she snuggles in
@@ -4082,10 +4108,11 @@ body.zen .poseMoveBar{display:none !important}
     const head = nodeW(c, 'head');
     if (Bd.look && head){ const dx = head.x - Bd.eye.x, dz = head.z - Bd.eye.z, h = Math.hypot(dx, dz), a = t - Bd.t0 < 0.6 ? 1 : Math.min(1, dt*4);
       pov.yaw += wrap(Math.atan2(-dx, -dz) - pov.yaw)*a; pov.pitch += (Math.atan2(head.y + 0.02 - Bd.eye.y, h) - pov.pitch)*a; if (t - Bd.t0 > 1.2) Bd.look = false; }
-    if (t > Bd.sayAt && !c.sleeping && !pov.kiss){ Bd.sayAt = t + 12 + Math.random()*8; say(pick(Bd.hug ? BED_CUDDLE[Bd.hug.kind].lines : BED_LINES), 2400, c); }
+    if (t > Bd.sayAt && !c.sleeping && !pov.kiss){ Bd.sayAt = t + 12 + Math.random()*8; say(pick(Bd.quilt === 'cover' && Math.random() < 0.6 ? COVER_LINES : Bd.hug ? BED_CUDDLE[Bd.hug.kind].lines : BED_LINES), 2400, c); }
   }
   // what the AI is told while you two are in bed
   function povBedCtx(c){ if (!pov || !pov.bed || pov.bed.c !== c) return '';
+    if (pov.bed.quilt === 'cover') return '／ユーザーとふたりで布団を頭までかぶって、布団の中にもぐっている（顔がすぐ近く。小声のないしょ話の雰囲気）' + (pov.bed.hug ? '。くっついている' : '');
     return pov.bed.hug ? '／ユーザーと同じベッドの同じ毛布で添い寝中で、' + ({hug:'ぎゅっと抱き合っている', legs:'足をからめてくっついている', snug:'ピタッとくっついて肩に頭をのせている'})[pov.bed.hug.kind] : '／ユーザーと同じベッドで添い寝中（すぐ隣で寝転んで顔を見合わせている）'; }
   function povUpdateActs(best, t){
     const L = [];
@@ -4100,6 +4127,8 @@ body.zen .poseMoveBar{display:none !important}
         BL.push({label:'キスする', fn:() => { if (bc.sleeping){ bc.sleeping = false; bc.sleepWanted = false; } povKissStart(bc, 'bed'); }});
         BL.push({label:'顔を見る', fn:() => { pov.bed.look = true; pov.bed.t0 = clock.elapsedTime; }, sub:true}); }
       else { const inv = chars.find(o => o.place === place && povFree(o) && o.mode !== 'sit'); if (inv) BL.push({label:inv.name + 'をよぶ', fn:() => povBedInvite(inv)}); }
+      if (bc && pov.bed.quilt !== 'cover') BL.push({label:'ふたりで布団にもぐる', fn:() => povCover(true)});
+      { const Q = QUILT_NEXT[pov.bed.quilt]; BL.push({label:Q[1], fn:() => { if (pov.bed.quilt === 'cover') povCover(false); else { pov.bed.quilt = Q[0]; pov.bed.quiltAuto = false; } }, sub:true}); }
       BL.push({label:'ベッドから出る', fn:() => povBedEnd(), sub:true}); povSetActs(BL); return; }
     // someone sitting on the sofa next to you / in front of you: lap pillow
     const lapC = chars.find(o => o.place === place && o.mode === 'sit' && o.seat && !o.anim && !o.poseActive && !usingProp(o) && Math.hypot(o.seat.x - pov.x, o.seat.z - pov.z) < (pov.seat ? 1.0 : 1.3));
@@ -6938,7 +6967,8 @@ body.zen .poseMoveBar{display:none !important}
     if (c && c.vrm){ m.updateMatrixWorld(); const hum = c.vrm.humanoid, P = {};
       const get = n => { if (n in P) return P[n]; const node = hum.getRawBoneNode ? hum.getRawBoneNode(n) : hum.getBoneNode(n); if (!node) return P[n] = null; node.getWorldPosition(_bv); return P[n] = m.worldToLocal(_bv.clone()); };
       for (const [a, b, r] of BLK_BONES){ const A = get(a), Bq = get(b); if (A && Bq) segs.push(A, Bq, r); } }
-    for (let i = 0; i < pa.count; i++){ const x = base[i*3], z = base[i*3 + 2]; let h = 0.03;
+    const zf = Math.max(BLK_Z0, m.userData.fold || BLK_Z0), kz = (BLK_Z1 - zf)/(BLK_Z1 - BLK_Z0), bunch = 1 - kz;
+    const zs = m.userData.shift || 0; for (let i = 0; i < pa.count; i++){ const x = base[i*3], z = zf + (base[i*3 + 2] - BLK_Z0)*kz + zs; let h = 0.03 + bunch*0.05*(0.6 + 0.4*Math.sin(base[i*3 + 2]*26 + x*3)); pa.setZ(i, z);
       for (let s = 0; s < segs.length; s += 3){ const A = segs[s], Bq = segs[s + 1], r = segs[s + 2], dx = Bq.x - A.x, dz = Bq.z - A.z, L2 = dx*dx + dz*dz;
         let t = L2 > 1e-6 ? ((x - A.x)*dx + (z - A.z)*dz)/L2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
         const qx = A.x + dx*t, qz = A.z + dz*t, qy = A.y + (Bq.y - A.y)*t, dd = Math.hypot(x - qx, z - qz), R = r + 0.12;
@@ -13168,7 +13198,7 @@ body.zen .poseMoveBar{display:none !important}
     if (place === 'room'){ CLOSET.open += ((CLOSET.openUntil > t ? 1 : 0) - CLOSET.open)*Math.min(1, dt*6);
       CLOSET.doors.forEach(d => { d.pv.rotation.y = d.side*1.75*CLOSET.open; }); }
     for (const sl of bedSlots) if (sl.blanket){ const me = sl.by === POV_ME && pov && pov.bed && pov.bed.slot === sl; sl.blanket.visible = me || !!(sl.by && sl.by.mode === 'lie');
-      if (GFX_REAL && sl.blanket.visible && sl.blanket.userData.blk){ if (me){ if (!sl.blanket.userData.me){ sl.blanket.userData.me = true; shapeBlanket(sl.blanket, null, POV_BED_BODY); } } else { sl.blanket.userData.me = false; if (sl.by.place === place) shapeBlanket(sl.blanket, sl.by); } } }
+      if (GFX_REAL && sl.blanket.visible && sl.blanket.userData.blk){ if (me){ const U = sl.blanket.userData, ft = QUILT_FOLD[povQuiltNow()]; U.fold = U.fold === undefined ? BLK_Z0 : U.fold + (ft - U.fold)*Math.min(1, dt*4); U.me = true; shapeBlanket(sl.blanket, null, POV_BED_BODY.map(v => v.isVector3 ? v.clone().setX(v.x + pov.bed.eye.x - sl.lane) : v)); } else { sl.blanket.userData.me = false; sl.blanket.userData.fold = BLK_Z0; if (sl.by.place === place) shapeBlanket(sl.blanket, sl.by); } } }
     // in bed together (主観): one quilt over both of you
     { const Bd = pov && pov.bed, B2 = Bd && Bd.c && Bd.c.bedSlot ? Bd.B : null;
       for (const B of [ROOM_BED, MASTER.bed]){ const share = B === B2;
@@ -13177,9 +13207,15 @@ body.zen .poseMoveBar{display:none !important}
         if (B.shared) B.shared.visible = share;
         if (share){ const a = Bd.slot, b = Bd.c.bedSlot; if (a.blanket) a.blanket.visible = false; if (b.blanket) b.blanket.visible = false;
           const cx = (a.lane + b.lane)/2;
-          if (B.shared.userData.blk){ B.shared.position.set(cx, B.box.top + 0.06, B.lieZ); const off = a.lane - cx;
-            shapeBlanket(B.shared, Bd.c, POV_BED_BODY.map(v => v.isVector3 ? v.clone().setX(v.x + off) : v)); }
-          else B.shared.position.set(cx, B.box.top + 0.14, B.lieZ + 0.5); } } }
+          const qs = povQuiltNow(), U = B.shared.userData, ft = QUILT_FOLD[qs]; U.fold = U.fold === undefined ? BLK_Z0 : U.fold + (ft - U.fold)*Math.min(1, dt*4);
+          U.shift = (U.shift || 0) + ((qs === 'cover' ? -0.5 : 0) - (U.shift || 0))*Math.min(1, dt*4);
+          if (U.blk){ B.shared.position.set(cx, B.box.top + 0.06, B.lieZ); const off = Bd.eye.x - cx, ex = POV_BED_BODY.map(v => v.isVector3 ? v.clone().setX(v.x + off) : v);
+            const cw = Math.min(1, -U.shift/0.5);
+            if (cw > 0.02){ B.shared.updateMatrixWorld(); const hn = Bd.c.vrm && Bd.c.vrm.humanoid.getRawBoneNode('head'), me = new THREE.Vector3(off, 0.2*cw, -0.6);
+              const her = hn ? B.shared.worldToLocal(hn.getWorldPosition(new THREE.Vector3())) : new THREE.Vector3(-off, 0.15, -0.6); her.y = Math.max(her.y, 0.15)*cw;
+              ex.push(me, me.clone(), 0.21*cw, her, her.clone(), 0.21*cw, me.clone(), her.clone(), 0.2*cw, me.clone().setZ(-0.25), her.clone().setZ(-0.25), 0.16*cw); }
+            shapeBlanket(B.shared, Bd.c, ex); }
+          else { const k = (BLK_Z1 - U.fold)/(BLK_Z1 - BLK_Z0); B.shared.scale.z = Math.max(0.2, k); B.shared.position.set(cx, B.box.top + 0.14, B.lieZ + 0.5 + 1.3*(1 - k)/2); } } } }
     for (const B of [ROOM_BED, MASTER.bed]){ const lier = chars.find(x => x.onBed === B && x.mode === 'lie' && !x.bedSlot);
       if (!B.freeBlanket && GFX_REAL){ B.freeBlanket = makeRealBlanket(B === MASTER.bed ? 0x9a6a8c : 0xffc6da); (B === MASTER.bed ? MASTER.group : room).add(B.freeBlanket); }
       if (!B.freeBlanket){ B.freeBlanket = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.12, 1.3), lam(B === MASTER.bed ? 0x9a6a8c : 0xffc6da)); B.freeBlanket.castShadow = true; (B === MASTER.bed ? MASTER.group : room).add(B.freeBlanket); }
