@@ -416,6 +416,7 @@ body.zen .poseMoveBar{display:none !important}
   <button id="outfitBtn">着替え</button>
   <button id="voiceBtn">🔊 声の設定</button>
   <button id="bgmBtn">🎵 BGM</button>
+  <button id="gfxBtn">🖼 画質：リアル</button>
   <button id="modelBtn">モデルを追加</button>
   <button id="modelRemove" hidden>このキャラを外す</button>
   <button id="poseRelease" hidden>📌 ポーズをとく</button>
@@ -671,6 +672,7 @@ body.zen .poseMoveBar{display:none !important}
   const lam = (c, o) => new THREE.MeshLambertMaterial(Object.assign({color:c}, o||{}));
   const store = { get(k, d){ try { const v = localStorage.getItem('life:'+k); return v == null ? d : JSON.parse(v); } catch(e){ return d; } },
                   set(k, v){ try { localStorage.setItem('life:'+k, JSON.stringify(v)); } catch(e){} } };
+  const GFX_REAL = store.get('gfxReal', true);   // 画質：リアル (textures, tone, furniture) or the original look
 
   // ---------- time ----------
   const hour = () => { const d = new Date(); return d.getHours() + d.getMinutes()/60; };
@@ -1935,7 +1937,7 @@ body.zen .poseMoveBar{display:none !important}
     // VRoid's smile/sad shapes already open the jaw; adding vowels on top pushes the teeth out through the chin.
     // VRM 1.0-style 'blend': the stronger the emotion, the weaker the mouth shapes (aa/ih/ou/ee/oh).
     ['happy','sad'].forEach(n => { const ex = v.expressionManager && v.expressionManager.getExpression(n); if (ex) ex.overrideMouth = 'blend'; });
-    v.scene.traverse(o => { o.frustumCulled = false; if (o.isMesh) o.castShadow = true; }); res(v); }, rej)); }
+    v.scene.traverse(o => { o.frustumCulled = false; if (o.isMesh){ o.castShadow = true; if (GFX_REAL) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m) m.toneMapped = false; }); } }); res(v); }, rej)); }
   function findTongues(v){
     const tongueMeshes = [];
     v.scene.traverse(o => {
@@ -2217,10 +2219,283 @@ body.zen .poseMoveBar{display:none !important}
       if (where === 'street' && sel) say(sky(hour()).name === 'night' ? '夜の商店街ってわくわくするね' : 'お出かけだ〜！', 2200);
     }, 360);
   }
+  // ================= 画質：リアル (textures, tone, furniture) =================
+  // Runs once after every place is built. Only looks change: obstacles, seats, beds and doors keep their positions.
+  function applyRealGfx(){
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+    hemi.color.set(0xfff4e6); hemi.groundColor.set(0xcaa58a); sun.color.set(0xfff1dc);
+    const rnd = (s => () => (s = (s*16807) % 2147483647) / 2147483647)(7);
+    const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
+    const tex = (c, rx, ry, srgb = true) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx || 1, ry || 1); if (srgb) t.encoding = THREE.sRGBEncoding; t.anisotropy = 2; return t; };
+    // reflections: a small painted room, filtered once
+    const [ec, eg] = cv(256, 128); const egr = eg.createLinearGradient(0, 0, 0, 128);
+    egr.addColorStop(0, '#fffaf0'); egr.addColorStop(0.45, '#f4e6d4'); egr.addColorStop(0.55, '#c9a98a'); egr.addColorStop(1, '#6e5444');
+    eg.fillStyle = egr; eg.fillRect(0, 0, 256, 128); eg.fillStyle = '#ffffff'; eg.fillRect(40, 30, 40, 26); eg.fillRect(170, 22, 22, 30);
+    const et = new THREE.CanvasTexture(ec); et.mapping = THREE.EquirectangularReflectionMapping; et.encoding = THREE.sRGBEncoding;
+    const pm = new THREE.PMREMGenerator(renderer); const ENV = pm.fromEquirectangular(et).texture; pm.dispose(); et.dispose();
+
+    // ---------- textures ----------
+    function plankTex(rgb, vari){ const S = 1024, [c, g] = cv(S, S), rows = 8, h = S/rows;
+      for (let r = 0; r < rows; r++){ let x = -rnd()*300;
+        while (x < S){ const w = 260 + rnd()*260, v = rnd(), base = [rgb[0] + (v - 0.5)*vari, rgb[1] + (v - 0.5)*vari*0.85, rgb[2] + (v - 0.5)*vari*0.7];
+          const gr = g.createLinearGradient(x, 0, x + w, 0); const col = (d) => `rgb(${base[0] + d|0},${base[1] + d*0.9|0},${base[2] + d*0.8|0})`;
+          gr.addColorStop(0, col(-6)); gr.addColorStop(0.5, col(5)); gr.addColorStop(1, col(-4)); g.fillStyle = gr; g.fillRect(x, r*h, w, h);
+          for (let k = 0; k < 24; k++){ const y = r*h + rnd()*h; g.strokeStyle = `rgba(60,35,20,${0.03 + rnd()*0.06})`; g.lineWidth = 0.6 + rnd()*1.3; g.beginPath();
+            const ph = rnd()*6, amp = 1 + rnd()*3; for (let xx = x; xx <= x + w; xx += 8){ const yy = y + Math.sin(xx*0.012 + ph)*amp; xx === x ? g.moveTo(xx, yy) : g.lineTo(xx, yy); } g.stroke(); }
+          if (rnd() < 0.3){ const kx = x + 40 + rnd()*(w - 80), ky = r*h + 10 + rnd()*(h - 20), kg = g.createRadialGradient(kx, ky, 1, kx, ky, 9); kg.addColorStop(0, 'rgba(70,45,25,0.3)'); kg.addColorStop(1, 'rgba(70,45,25,0)'); g.fillStyle = kg; g.fillRect(kx - 12, ky - 12, 24, 24); }
+          g.fillStyle = 'rgba(50,32,20,0.4)'; g.fillRect(x + w - 2, r*h, 2, h); x += w; }
+        g.fillStyle = 'rgba(50,32,20,0.42)'; g.fillRect(0, r*h + h - 3, S, 3); g.fillStyle = 'rgba(255,240,220,0.1)'; g.fillRect(0, r*h, S, 2); }
+      return c; }
+    function woodTex(rgb, varr, lines){ const [c, x] = cv(512, 512);
+      for (let i = 0; i < 512; i += 2){ const v = Math.sin(i*0.05 + Math.sin(i*0.013)*4)*varr + (rnd() - 0.5)*varr*0.6; x.fillStyle = `rgb(${rgb[0]+v|0},${rgb[1]+v*0.8|0},${rgb[2]+v*0.6|0})`; x.fillRect(0, i, 512, 2); }
+      for (let k = 0; k < lines; k++){ const y = rnd()*512; x.strokeStyle = `rgba(60,35,20,${0.04 + rnd()*0.08})`; x.lineWidth = 0.5 + rnd()*1.2; x.beginPath();
+        const ph = rnd()*6; for (let xx = 0; xx <= 512; xx += 8){ const yy = y + Math.sin(xx*0.01 + ph)*3; xx ? x.lineTo(xx, yy) : x.moveTo(xx, yy); } x.stroke(); }
+      return c; }
+    function tileTex(base, grout, n, vari){ const S = 512, [c, g] = cv(S, S), s = S/n; g.fillStyle = grout; g.fillRect(0, 0, S, S); const b = new THREE.Color(base);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++){ const v = (rnd() - 0.5)*vari; g.fillStyle = `rgb(${b.r*255 + v|0},${b.g*255 + v|0},${b.b*255 + v|0})`; g.fillRect(i*s + 2, j*s + 2, s - 4, s - 4);
+        g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(i*s + 3, j*s + 3, s - 6, 3); }
+      const id = g.getImageData(0, 0, S, S), d = id.data; for (let i = 0; i < d.length; i += 4){ const q = (rnd() - 0.5)*8; d[i] += q; d[i+1] += q; d[i+2] += q; } g.putImageData(id, 0, 0); return c; }
+    function stoneTex(){ const S = 512, [c, g] = cv(S, S); g.fillStyle = '#8f8a86'; g.fillRect(0, 0, S, S);
+      for (let r = 0; r < 4; r++) for (let q = 0; q < 4; q++){ const v = (rnd() - 0.5)*24; g.fillStyle = `rgb(${196 + v|0},${190 + v|0},${184 + v|0})`; g.fillRect(q*128 + 3, r*128 + 3, 122, 122); }
+      const id = g.getImageData(0, 0, S, S), d = id.data; for (let i = 0; i < d.length; i += 4){ const q = (rnd() - 0.5)*30; d[i] += q; d[i+1] += q; d[i+2] += q; } g.putImageData(id, 0, 0); return c; }
+    function noiseTex(S, base, amp, weave){ const [c, g] = cv(S, S), id = g.createImageData(S, S), d = id.data;
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++){ const i = (y*S + x)*4, w = weave ? (((x % 4 < 2) ^ (y % 4 < 2)) ? weave : -weave*0.6) : 0, n = base + w + (rnd() - 0.5)*amp; d[i] = d[i+1] = d[i+2] = n; d[i+3] = 255; }
+      g.putImageData(id, 0, 0); return c; }
+    function paperTex(){ const S = 512, [c, g] = cv(S, S); g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
+      for (let x = 0; x < S; x += 16){ g.fillStyle = 'rgba(0,0,0,0.035)'; g.fillRect(x, 0, 7, S); }
+      const id = g.getImageData(0, 0, S, S), d = id.data; for (let i = 0; i < d.length; i += 4){ const n = (rnd() - 0.5)*14; d[i] += n; d[i+1] += n; d[i+2] += n; } g.putImageData(id, 0, 0); return c; }
+    function beadTex(){ const [c, g] = cv(256, 256); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 256, 256);
+      for (let x = 0; x < 256; x += 32){ g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(x, 0, 3, 256); g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillRect(x + 3, 0, 2, 256); g.fillStyle = 'rgba(0,0,0,0.04)'; g.fillRect(x + 14, 0, 2, 256); } return c; }
+    function subwayTex(){ const [c, g] = cv(256, 128); g.fillStyle = '#d4d2cd'; g.fillRect(0, 0, 256, 128);
+      for (let r = 0; r < 4; r++) for (let q = -1; q < 4; q++){ const xx = q*64 + (r % 2)*32; g.fillStyle = '#fdfcfa'; g.fillRect(xx + 2, r*32 + 2, 60, 28); g.fillStyle = 'rgba(255,255,255,0.8)'; g.fillRect(xx + 4, r*32 + 4, 56, 4); } return c; }
+    function marbleTex(){ const [c, x] = cv(512, 512); x.fillStyle = '#f5f3f0'; x.fillRect(0, 0, 512, 512);
+      for (let k = 0; k < 14; k++){ x.strokeStyle = `rgba(120,120,130,${0.05 + rnd()*0.15})`; x.lineWidth = 0.6 + rnd()*2; x.beginPath(); let px = rnd()*512, py = 0; x.moveTo(px, py);
+        while (py < 512){ px += (rnd() - 0.5)*40; py += 10 + rnd()*20; x.lineTo(px, py); } x.stroke(); } return c; }
+    function shakerTex(base, cols, rows){ const [c, x] = cv(256, 256*rows/cols | 0), W = c.width, H = c.height; x.fillStyle = base; x.fillRect(0, 0, W, H);
+      const m = 26; for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++){ const x0 = q*W/cols + m, y0 = r*H/rows + m, w = W/cols - 2*m, h = H/rows - 2*m;
+        x.fillStyle = 'rgba(0,0,0,0.16)'; x.fillRect(x0, y0, w, 4); x.fillRect(x0, y0, 4, h); x.fillStyle = 'rgba(255,255,255,0.35)'; x.fillRect(x0, y0 + h - 3, w, 3); x.fillRect(x0 + w - 3, y0, 3, h); }
+      return c; }
+    function doorTex(rgb, painted){ const [c, x] = cv(256, 544);
+      if (painted){ x.fillStyle = painted; x.fillRect(0, 0, 256, 544); } else x.drawImage(woodTex(rgb, 10, 40), 0, 0, 256, 544);
+      [[0.15,0.07,0.7,0.36],[0.15,0.48,0.7,0.45]].forEach(([px, py, pw, ph]) => { const x0 = px*256, y0 = py*544, w = pw*256, h = ph*544;
+        x.fillStyle = 'rgba(30,20,10,0.35)'; x.fillRect(x0, y0, w, 5); x.fillRect(x0, y0, 5, h); x.fillStyle = 'rgba(255,240,220,0.35)'; x.fillRect(x0, y0 + h - 4, w, 4); x.fillRect(x0 + w - 4, y0, 4, h);
+        x.strokeStyle = 'rgba(30,20,10,0.22)'; x.lineWidth = 2; x.strokeRect(x0 + 12, y0 + 12, w - 24, h - 24); }); return c; }
+    function paintingTex(hue){ const [c, x] = cv(128, 160); x.fillStyle = `hsl(${hue},35%,92%)`; x.fillRect(0, 0, 128, 160);
+      for (let k = 0; k < 9; k++){ const r = 14 + rnd()*30, px = rnd()*128, py = rnd()*160, gr = x.createRadialGradient(px, py, 1, px, py, r);
+        gr.addColorStop(0, `hsla(${hue + (rnd() - 0.5)*80},55%,${60 + rnd()*20}%,0.55)`); gr.addColorStop(1, 'hsla(0,0%,100%,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 160); } return c; }
+
+    const OAKc = woodTex([212, 176, 134], 12, 50), OAK = tex(OAKc), WALNUT = tex(woodTex([120, 84, 58], 10, 60));
+    const FABc = noiseTex(256, 225, 26, 10), FAB = tex(FABc, 4, 4), GRAIN = tex(noiseTex(256, 236, 22, 6), 2, 2);
+    const SHAGc = noiseTex(256, 200, 90, 0), SHAG = tex(SHAGc, 6, 6), PAPERc = paperTex(), BEADc = beadTex(), SUBc = subwayTex();
+    const soft = o => new THREE.MeshLambertMaterial(o);
+    const std = o => new THREE.MeshStandardMaterial(Object.assign({roughness:0.8, metalness:0, envMap:ENV, envMapIntensity:0.6}, o));
+    const oak = std({map:OAK, roughness:0.55, envMapIntensity:0.4}), walnut = std({map:WALNUT, roughness:0.5, envMapIntensity:0.4}), whiteOak = soft({map:OAK, color:0xf6eee4});
+    const steel = std({color:0xcfd2d6, metalness:1, roughness:0.28, envMapIntensity:1.2}), brass = std({color:0xd2b06a, metalness:1, roughness:0.3, envMapIntensity:1.2});
+    const blackMetal = std({color:0x222226, metalness:0.6, roughness:0.4}), ceramic = std({color:0xf4f4f2, roughness:0.15, envMapIntensity:0.6}), satinWhite = std({color:0xf7f3ec, roughness:0.45});
+    const mirror = std({color:0xdfe8ee, metalness:1, roughness:0.18, envMapIntensity:1.1});
+    const fabric = col => soft({color:col, map:FAB});
+    function rbox(w, h, d, b){ b = Math.min(b, w/2 - 0.002, h/2 - 0.002, d/2 - 0.002); const s = new THREE.Shape(), W = w/2 - b, H = h/2 - b, r = 0.004;
+      s.moveTo(-W + r, -H); s.lineTo(W - r, -H); s.quadraticCurveTo(W, -H, W, -H + r); s.lineTo(W, H - r); s.quadraticCurveTo(W, H, W - r, H); s.lineTo(-W + r, H); s.quadraticCurveTo(-W, H, -W, H - r); s.lineTo(-W, -H + r); s.quadraticCurveTo(-W, -H, -W + r, -H);
+      const geo = new THREE.ExtrudeGeometry(s, {depth:Math.max(0.001, d - 2*b), bevelEnabled:true, bevelThickness:b, bevelSize:b, bevelSegments:3, curveSegments:3}); geo.center(); return geo; }
+    const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+    const add = (par, geo, mat, x, y, z, test) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; par.add(m); if (test) walls.push({m, test}); return m; };
+    const kill = m => { if (m.parent) m.parent.remove(m); for (let i = walls.length - 1; i >= 0; i--) if (walls[i].m === m) walls.splice(i, 1); };
+    const wallTest = m => { for (let o = m; o; o = o.parent){ const w = walls.find(e => e.m === o); if (w) return w.test; } return null; };
+    const skip = o => { for (let p = o; p; p = p.parent) if (p.userData && p.userData.kind === 'transparent-floor-mirror-stand') return true; return false; };
+    const colOf = o => o.material && o.material.color ? o.material.color.getHex() : -1;
+    const meshes = g => { const L = []; g.traverse(o => { if (o.isMesh && !skip(o)) L.push(o); }); return L; };
+    const isLam = o => o.material && o.material.isMeshLambertMaterial && !o.material.transparent;
+    const flatY = o => o.geometry && Math.abs(o.rotation.x + Math.PI/2) < 0.01;
+
+    // ---------- the rooms ----------
+    const AREAS = [
+      {g:LIV.group, floor:[214, 172, 134], base:true}, {g:HALL.group, floor:[212, 170, 130], base:true}, {g:GENKAN.group, floor:[212, 170, 130], base:true},
+      {g:room, floor:[204, 160, 120], base:true, noFront:true}, {g:MASTER.group, floor:[112, 80, 62], base:true, dark:true}, {g:SPECIAL.group, floor:[56, 30, 34], base:true, dark:true},
+      {g:BATH.group, tile:['#bcd3da', '#97aab0']}, {g:TOILET.group, tile:['#c9dccf', '#a2b3a8']}];
+    const sofaSeats = [];
+    AREAS.forEach(A => {
+      const ms = meshes(A.g);
+      // floor
+      const fl = ms.find(o => o.geometry.type === 'PlaneGeometry' && flatY(o) && Math.abs(o.position.y) < 0.002 && o.material.map);
+      if (fl){ const p = fl.geometry.parameters; A.x0 = fl.position.x - p.width/2; A.x1 = fl.position.x + p.width/2; A.z0 = fl.position.z - p.height/2; A.z1 = fl.position.z + p.height/2;
+        if (A.tile){ const t = tex(tileTex(A.tile[0], A.tile[1], 4, 10), p.width/1.2, p.height/1.2); fl.material = soft({map:t}); }
+        else { const c = plankTex(A.floor, A.dark ? 14 : 22), t = tex(c, p.width/3.2, p.height/3.2); fl.material = soft({map:t}); } }
+      ms.forEach(o => {
+        if (o === fl || !o.material || Array.isArray(o.material) || o.material.isMeshBasicMaterial) return;
+        const gp = o.geometry.parameters || {}, t = o.geometry.type;
+        // walls: wallpaper; lower wall panels: boards or tiles
+        if (t === 'PlaneGeometry' && !flatY(o) && Math.abs(o.rotation.x) < 0.01 && isLam(o) && !o.material.map){
+          if (gp.height >= 2.4){ const m = o.material.clone(); m.map = tex(PAPERc, gp.width/2.7, 1.1); o.material = m; return; }
+          if (gp.height >= 0.85 && gp.height <= 1.15 && gp.width >= 2){ const m = o.material.clone();
+            m.map = A.tile ? tex(SUBc, gp.width/0.6, gp.height/0.3) : tex(BEADc, gp.width/0.8, 1); o.material = m; return; } }
+        // rugs and mats
+        if (flatY(o) && o.position.y > 0.002 && o.position.y < 0.013 && isLam(o) && !o.material.map){
+          const r = gp.radius || gp.outerRadius || 0, round = t === 'CircleGeometry' || t === 'RingGeometry';
+          if (round && r > 0.3) o.material = soft({color:o.material.color.clone().multiplyScalar(1.2), map:SHAG});
+          else if (t === 'PlaneGeometry') { o.material = o.material.clone(); o.material.map = FAB; }
+          return; }
+        if (o.material.map && t === 'PlaneGeometry' && flatY(o) && A.g === GENKAN.group) { o.material = soft({map:tex(stoneTex(), (gp.width || 1)/0.9, (gp.height || 1)/0.9)}); return; }
+        // sofas (same shape everywhere): remember the seat, rebuilt below
+        if (t === 'BoxGeometry' && (gp.width === 0.8 || gp.width === 0.85) && (gp.height === 0.42 || gp.height === 0.44) && gp.depth >= 1.8) sofaSeats.push({A, seat:o});
+      });
+      // skirting boards and soft shading where walls meet the floor
+      if (A.x0 !== undefined){
+        const {x0, x1, z0, z1} = A, W = x1 - x0, D = z1 - z0, cx = (x0 + x1)/2, cz = (z0 + z1)/2;
+        const tB = c => c.z > z0, tF = c => c.z < z1, tL = c => c.x > x0, tR = c => c.x < x1;
+        const bb = soft({map:OAK, color:A.dark ? 0x6b5446 : 0xd8c3a5});
+        if (A.base){ add(A.g, B(W, 0.07, 0.015), bb, cx, 0.035, z0 + 0.008, tB); if (!A.noFront) add(A.g, B(W, 0.07, 0.015), bb, cx, 0.035, z1 - 0.008, tF);
+          add(A.g, B(0.015, 0.07, D), bb, x0 + 0.008, 0.035, cz, tL); add(A.g, B(0.015, 0.07, D), bb, x1 - 0.008, 0.035, cz, tR); }
+        const [sc, sg] = cv(4, 128), sgr = sg.createLinearGradient(0, 0, 0, 128); sgr.addColorStop(0, 'rgba(50,30,18,0.4)'); sgr.addColorStop(1, 'rgba(50,30,18,0)'); sg.fillStyle = sgr; sg.fillRect(0, 0, 4, 128);
+        const smat = new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sc), transparent:true, depthWrite:false});
+        const strip = (len, x, z, ry, test) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.5), smat); m.renderOrder = 1;
+          if (!test){ m.rotation.set(-Math.PI/2, 0, ry); m.position.set(x, 0.003, z); } else { m.rotation.set(0, ry, Math.PI); m.position.set(x, 0.32, z); walls.push({m, test}); } A.g.add(m); };
+        strip(W, cx, z0 + 0.25, 0); strip(W, cx, z1 - 0.25, Math.PI); strip(D, x0 + 0.25, cz, -Math.PI/2); strip(D, x1 - 0.25, cz, Math.PI/2);
+        strip(W, cx, z0 + 0.02, 0, tB); strip(D, x0 + 0.02, cz, Math.PI/2, tL); strip(D, x1 - 0.02, cz, -Math.PI/2, tR); strip(W, cx, z1 - 0.02, Math.PI, tF);
+      }
+    });
+
+    // ---------- sofas ----------
+    sofaSeats.forEach(({A, seat}) => {
+      const sp = seat.geometry.parameters, X = seat.position.x, Z = seat.position.z, L = sp.depth, Dd = sp.width, col = colOf(seat);
+      let col2 = col; const pillows = [];
+      meshes(A.g).forEach(o => { const p = o.position; if (o === seat || Math.abs(p.x - X) > 0.55 || Math.abs(p.z - Z) > L/2 + 0.32 || p.y > 1.1 || wallTest(o)) return;
+        const gp = o.geometry.parameters || {};
+        if (o.geometry.type === 'BoxGeometry' && Math.abs(o.rotation.z) > 0.05) pillows.push({dz:p.z - Z, col:colOf(o)});
+        else if (o.geometry.type === 'BoxGeometry' && gp.width < 0.25) col2 = colOf(o);
+        kill(o); });
+      kill(seat);
+      const g = A.g, sf = fabric(new THREE.Color(col).lerp(new THREE.Color(0xc8c0b8), 0.15)), sf2 = fabric(new THREE.Color(col2).lerp(new THREE.Color(0xb8b0a8), 0.15)), k = Dd/0.8;
+      [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([a, b]) => add(g, new THREE.CylinderGeometry(0.022, 0.016, 0.1, 10), walnut, X + a*0.32*k, 0.05, Z + b*(L/2 - 0.07)));
+      add(g, rbox(Dd + 0.02, 0.2, L + 0.04, 0.03), sf2, X, 0.2, Z);
+      const n = Math.max(2, Math.round(L/0.63)), cw = L/n;
+      for (let i = 0; i < n; i++){ const dz = -L/2 + cw*(i + 0.5);
+        add(g, rbox(Dd - 0.18, 0.15, cw - 0.02, 0.05), sf, X + 0.08*k, 0.365, Z + dz);
+        add(g, rbox(0.16, 0.42, cw - 0.03, 0.07), sf, X - (Dd/2 - 0.24), 0.64, Z + dz).rotation.z = 0.12; }
+      add(g, rbox(0.2, 0.5, L + 0.04, 0.05), sf2, X - (Dd/2 - 0.09), 0.53, Z);
+      [-1, 1].forEach(s => add(g, rbox(Dd + 0.02, 0.4, 0.17, 0.06), sf2, X, 0.48, Z + s*(L/2 + 0.075)));
+      pillows.forEach(p => add(g, rbox(0.11, 0.32, 0.32, 0.05), fabric(new THREE.Color(p.col).lerp(new THREE.Color(0xd8d0c4), 0.2)), X - (Dd/2 - 0.37), 0.6, Z + p.dz).rotation.set(0.15*Math.sign(p.dz || 1), 0, 0.3));
+    });
+
+    // ---------- curtains: the rows of tubes become one draped cloth ----------
+    { const cand = []; scene.traverse(o => { if (!o.isMesh || skip(o) || o.geometry.type !== 'CylinderGeometry' || !isLam(o)) return; const p = o.geometry.parameters;
+        if (p.height >= 1.4 && p.radiusBottom >= 0.08 && p.radiusTop >= 0.06 && p.radiusTop < 0.15) cand.push(o); });
+      const byPar = new Map(); cand.forEach(o => { const k = o.parent; if (!byPar.has(k)) byPar.set(k, []); byPar.get(k).push(o); });
+      byPar.forEach((L, par) => { L.sort((a, b) => a.position.x - b.position.x); const groups = []; L.forEach(o => { const gq = groups[groups.length - 1];
+          if (gq && o.position.x - gq[gq.length - 1].position.x < 0.22 && Math.abs(o.position.z - gq[0].position.z) < 0.1) gq.push(o); else groups.push([o]); });
+        groups.forEach(gq => { const p = gq[0].geometry.parameters, xs = gq.map(o => o.position.x), x0 = Math.min(...xs) - p.radiusBottom, x1 = Math.max(...xs) + p.radiusBottom;
+          const c = new THREE.Color(0, 0, 0); gq.forEach(o => c.add(o.material.color)); c.multiplyScalar(1/gq.length);
+          const test = wallTest(gq[0]) === wallTest(par) ? null : walls.find(e => e.m === gq[0]) && walls.find(e => e.m === gq[0]).test;
+          const w = x1 - x0 + 0.06, geo = new THREE.PlaneGeometry(w, p.height, Math.max(16, w*80 | 0), 1), pa = geo.attributes.position;
+          for (let i = 0; i < pa.count; i++){ const x = pa.getX(i), y = pa.getY(i); pa.setZ(i, Math.sin((x + w/2)*44)*0.032*(0.75 + 0.25*(0.5 - y/p.height))); }
+          geo.computeVertexNormals(); const dark = c.r + c.g + c.b < 1;
+          add(par, geo, soft({color:c, map:FAB, side:THREE.DoubleSide}), (x0 + x1)/2, gq[0].position.y, Math.max(...gq.map(o => o.position.z)) - 0.02, test);
+          gq.forEach(kill); }); }); }
+
+    // ---------- doors ----------
+    const doorMat = (rgb, painted, metal) => { const c = doorTex(rgb, painted); return std({map:tex(c), bumpMap:tex(c, 1, 1, false), bumpScale:0.004, roughness:painted ? 0.4 : 0.5}); };
+    const doorMats = {oak:doorMat([206, 168, 124]), walnut:doorMat([112, 78, 56]), red:doorMat(null, '#6e1a33')};
+    [LIV, HALL, MASTER, SPECIAL, BATH, TOILET, GENKAN].forEach(A => Object.values(A.doors || {}).forEach(D => {
+      if (!D.pivot) return; const kind = D.color === 0x7a1f3d ? 'red' : D.color === 0x6e5a80 ? 'walnut' : 'oak', metal = kind === 'red' ? brass : steel;
+      D.pivot.children.slice().forEach(kill);
+      const edge = kind === 'oak' ? oak : kind === 'walnut' ? walnut : std({color:0x5a1428, roughness:0.4});
+      add(D.pivot, B(0.96, 2.04, 0.04), [edge, edge, edge, edge, doorMats[kind], doorMats[kind]], 0.48, 1.02, 0.02);
+      add(D.pivot, new THREE.CylinderGeometry(0.032, 0.032, 0.012, 20), metal, 0.86, 1.0, 0.046).rotation.x = Math.PI/2;
+      add(D.pivot, rbox(0.13, 0.02, 0.022, 0.008), metal, 0.81, 1.0, 0.066);
+      const dg = D.pivot.parent; dg.children.forEach(o => { if (o.isMesh && o.geometry.type === 'BoxGeometry' && (o.geometry.parameters.width || 0) > 1.1) o.material = kind === 'red' ? std({color:0x2a1020, roughness:0.4}) : satinWhite; });
+    }));
+    // the bedroom's own door
+    { const rd = room.children.find(o => o.isMesh && o.geometry.type === 'PlaneGeometry' && (o.geometry.parameters.width === 1.0) && o.geometry.parameters.height === 2.0 && Math.abs(o.position.x - 2.5) < 0.01);
+      if (rd){ const m = doorMats.oak.clone(); m.side = THREE.DoubleSide; rd.material = m;
+        const knob = room.children.find(o => o.isMesh && o.geometry.type === 'SphereGeometry' && Math.abs(o.position.x - 2.15) < 0.01 && Math.abs(o.position.y - 1.0) < 0.01);
+        if (knob) kill(knob); const t = c => c.z < RD;
+        add(room, new THREE.CylinderGeometry(0.032, 0.032, 0.012, 20), steel, 2.14, 1.0, RD - 0.016, t).rotation.x = Math.PI/2;
+        add(room, rbox(0.13, 0.02, 0.022, 0.008), steel, 2.19, 1.0, RD - 0.036, t); } }
+
+    // ---------- living room furniture ----------
+    { const g = LIV.group, LS = {x:-3.35, z:0.5}, Z0 = -3, kids = () => g.children.filter(o => o.isMesh);
+      // TV on a walnut low board
+      kids().filter(o => o.position.x > -0.8 && o.position.x < -0.45 && Math.abs(o.position.z - LS.z) < 0.85 && o.position.y < 1.3 && o.material !== LIV.tvMat).forEach(kill);
+      add(g, B(0.42, 0.33, 1.6), walnut, -0.55, 0.265, LS.z);
+      [-1, 1].forEach(s => { add(g, B(0.008, 0.25, 0.76), walnut, -0.765, 0.265, LS.z + s*0.395); add(g, B(0.012, 0.012, 0.2), brass, -0.773, 0.36, LS.z + s*0.395); });
+      add(g, B(0.006, 0.3, 0.012), blackMetal, -0.766, 0.265, LS.z);
+      [[-0.17,-0.74],[0.17,-0.74],[-0.17,0.74],[0.17,0.74]].forEach(([dx, dz]) => add(g, new THREE.CylinderGeometry(0.012, 0.012, 0.1, 8), blackMetal, -0.55 + dx, 0.05, LS.z + dz));
+      add(g, rbox(0.09, 0.065, 0.78, 0.015), std({color:0x2a2a2e, map:FAB, roughness:0.9}), -0.66, 0.465, LS.z);
+      add(g, B(0.2, 0.01, 0.3), blackMetal, -0.5, 0.437, LS.z); add(g, B(0.03, 0.1, 0.06), blackMetal, -0.5, 0.49, LS.z);
+      add(g, rbox(0.03, 0.63, 1.1, 0.006), std({color:0x18181b, metalness:0.4, roughness:0.35, envMapIntensity:0.8}), -0.52, 0.86, LS.z);
+      add(g, B(0.04, 0.35, 0.6), std({color:0x18181b, roughness:0.6}), -0.49, 0.86, LS.z);
+      g.children.forEach(o => { if (o.material === LIV.tvMat) o.position.x = -0.537; });
+      const gloss = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 0.58), std({color:0x000000, roughness:0.06, envMapIntensity:1.4, transparent:true, opacity:0.3, depthWrite:false}));
+      gloss.rotation.y = -Math.PI/2; gloss.position.set(-0.539, 0.86, LS.z); g.add(gloss);
+      add(g, new THREE.LatheGeometry([[0,0],[0.05,0],[0.06,0.05],[0.04,0.14],[0.025,0.18],[0.03,0.2]].map(([a, b]) => new THREE.Vector2(a, b)), 20), std({color:0xe8e2d8, roughness:0.25, envMapIntensity:1}), -0.55, 0.43, LS.z - 0.68);
+      [0, 1, 2].forEach(i => add(g, B(0.15, 0.025, 0.21), std({color:[0x7a8fa6, 0xc9b38f, 0x9c6b6b][i], roughness:0.8}), -0.56, 0.443 + i*0.026, LS.z + 0.66).rotation.y = i*0.15);
+      // kitchen: framed cabinet doors, steel, a stone top and a tiled wall
+      const sage = '#c9dccf', shDoor = std({map:tex(shakerTex(sage, 1, 1)), roughness:0.45, envMapIntensity:0.5});
+      kids().forEach(o => { const p = o.geometry.parameters || {}, c = colOf(o); if (!o.material.isMeshLambertMaterial) return;
+        if (c === 0xd8f3e8) o.material = shDoor;
+        else if (c === 0xe8c66a && p.width < 0.2){ o.material = steel; o.scale.set(1.6, 0.6, 0.8); }
+        else if (c === 0xc4ead9 && p.width > 2) o.material = std({color:sage, roughness:0.6});
+        else if (c === 0xfffaf3 && p.width > 2) o.material = std({map:tex(marbleTex(), 1, 0.3), roughness:0.22, envMapIntensity:0.9});
+        else if (c === 0x55506a) o.material = std({color:0x0d0d10, roughness:0.08, envMapIntensity:1.3});
+        else if (c === 0xfff1c4 && p.width > 1) o.material = std({map:tex(shakerTex(sage, 2, 1)), roughness:0.45});
+        else if (c === 0xffffff && Math.abs(o.position.x - 2.4) < 0.01 && o.position.y > 1.8) o.material = steel;
+        else if (c === 0xffd6e0 && p.height > 1.5) o.material = std({color:0xf4d3da, roughness:0.32, envMapIntensity:0.9});
+        else if (c === 0xf2b6c8) o.material = std({color:0xcfa9b3, roughness:0.4});
+        else if (c === 0xffb3c6 && o.geometry.type === 'CylinderGeometry' && p.height > 0.1) o.material = std({color:0xe8a7b5, roughness:0.2, envMapIntensity:1}); });
+      add(g, new THREE.PlaneGeometry(2.45, 0.85), std({map:tex(SUBc, 4, 2.8), roughness:0.2, envMapIntensity:0.9}), 1.825, 1.35, Z0 + 0.012, c => c.z > Z0);
+      // dining set: oak with fabric seats
+      kids().forEach(o => { const p = o.position, gp = o.geometry.parameters || {}; if (Math.abs(p.x - 2.2) > 0.9 || Math.abs(p.z - 0.75) > 1.0 || p.y > 1.2 || !o.material.isMeshLambertMaterial) return;
+        if (o.geometry.type !== 'BoxGeometry'){ if (o.geometry.type === 'CylinderGeometry' || o.geometry.type === 'SphereGeometry') o.material = std({color:o.material.color, roughness:0.22, envMapIntensity:1}); return; }
+        o.material = gp.height === 0.05 && gp.width === 0.42 ? fabric(o.material.color.clone().lerp(new THREE.Color(0xd8d0c4), 0.45)) : oak; });
+      // pictures over the sofa, the floor lamp and the clock
+      let hue = 330; kids().forEach(o => { if (o.position.x > -3.9 || o.position.y < 1.5) return; const p = o.geometry.parameters || {};
+        if (p.height === 0.42) o.material = std({color:0x2b2420, roughness:0.5}); else if (p.height === 0.32){ o.material = std({map:tex(paintingTex(hue)), roughness:0.9}); hue = (hue + 110) % 360; } });
+      kids().forEach(o => { if (Math.abs(o.position.x + 3.45) < 0.01 && Math.abs(o.position.z + 1.2) < 0.01) o.material = o.geometry.type === 'ConeGeometry' ? std({color:0xf4eee4, map:FAB, roughness:0.95, side:THREE.DoubleSide}) : brass; });
+      const clk = g.children.find(o => o.isGroup && Math.abs(o.position.x - 3.97) < 0.01);
+      if (clk) clk.children.forEach(o => { if (o.isMesh && o.geometry.type === 'TorusGeometry') o.material = walnut; });
+      // a curtain rod over the window
+      const win = g.children.find(o => o.isGroup && Math.abs(o.position.x + 2.4) < 0.01 && o.position.y > 1.4);
+      if (win){ add(win, new THREE.CylinderGeometry(0.012, 0.012, 2.6, 10), brass, 0, 0.8, 0.15).rotation.z = Math.PI/2; [-1.32, 1.32].forEach(x => add(win, new THREE.SphereGeometry(0.028, 12, 8), brass, x, 0.8, 0.15)); }
+    }
+    // ---------- beds: soft fabric everywhere, satin trims ----------
+    bed.traverse(o => { if (!isLam(o)) return; const c = colOf(o);
+      o.material = (c === 0xe7c77d) ? brass : (c === 0xf3a9c3 || c === 0xd982a5) ? std({color:c, map:FAB, roughness:0.45, envMapIntensity:0.7}) : fabric(c); });
+    meshes(MASTER.group).forEach(o => { const p = o.position; if (!isLam(o) || Math.abs(p.x) > 2.0 || p.z > 0.85 || p.y > 1.7 || wallTest(o)) return; const c = colOf(o);
+      if (c === 0x2f2840 || c === 0x45395a) o.material = std({map:WALNUT, color:0x9a8a9a, roughness:0.5}); else if (c === 0xc9a96e) o.material = brass; else if (o.geometry.type === 'BoxGeometry' || o.geometry.type === 'SphereGeometry') o.material = fabric(c); });
+
+    // ---------- everything else: metals, wood, ceramics, a fine surface grain ----------
+    const wet = new Set([BATH.group, TOILET.group]);
+    const zoneOf = o => { for (let p = o; p; p = p.parent) if (wet.has(p)) return 'wet'; return ''; };
+    scene.traverse(o => { if (!o.isMesh || skip(o) || !o.material || Array.isArray(o.material)) return; const m = o.material;
+      if (m.isMeshBasicMaterial || m.isPointsMaterial){ m.toneMapped = false; return; }
+      if (!m.isMeshLambertMaterial || m.transparent || m.map) return;   // textured ones are done already
+      const c = colOf(o), gp = o.geometry.parameters || {};
+      if (c === 0xdfe6ea || c === 0xcfd9de) o.material = steel;
+      else if (c === 0xe8c66a || c === 0xe7c77d || c === 0xc9a96e) o.material = brass;
+      else if (c === 0xe3f3fd || c === 0xdff3fd) o.material = mirror;
+      else if (c === 0x2a1a3a && o.geometry.type === 'PlaneGeometry') o.material = std({color:0x3a2a4a, metalness:1, roughness:0.08, envMapIntensity:0.8});
+      else if (c === 0xfffaf3 && o.geometry.type === 'BoxGeometry') o.material = whiteOak;
+      else if (c === 0xf3c6d3 && o.geometry.type === 'BoxGeometry') o.material = oak;
+      else if ((c === 0xffffff || c === 0xfbfdff || c === 0xf4fbff) && zoneOf(o) === 'wet') o.material = ceramic;
+      else if (c === 0xffffff && o.geometry.type === 'BoxGeometry' && (gp.width || 0) < 3) o.material = satinWhite;
+      else if (c === 0x7fbf7f) o.material = std({color:0x6fae6a, roughness:0.55});
+      else if (c === 0xcfe8f5) o.material = std({color:0x9fb8c8, metalness:0.2, roughness:0.05, envMapIntensity:1.2});
+      else { m.map = GRAIN; m.needsUpdate = true; } });
+    // street ground: asphalt, paving, grass
+    { const asph = noiseTex(256, 150, 26, 0), pave = tileTex('#e6dfd4', '#b9b1a5', 4, 18), grass = noiseTex(256, 150, 70, 0);
+      street.traverse(o => { if (!o.isMesh || !flatY(o) || o.geometry.type !== 'PlaneGeometry') return; const p = o.geometry.parameters, c = colOf(o);
+        if (c === 0x6a6e76) o.material = soft({color:0x9a9ea6, map:tex(asph, p.width/3, p.height/3)});
+        else if (c === 0xe4ddd2) o.material = soft({map:tex(pave, p.width/1.6, p.height/1.6)});
+        else if (c === 0x8cc084) o.material = soft({color:0x96c48a, map:tex(grass, p.width/2, p.height/2)}); }); }
+    // characters keep their own anime colours
+    scene.traverse(o => { if (o.isMesh && o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.isMeshToonMaterial || m.isShaderMaterial || m.isSpriteMaterial) m.toneMapped = false; }); });
+    scene.traverse(o => { if (o.material && !Array.isArray(o.material)) o.material.needsUpdate = true; });
+  }
+  if (GFX_REAL){ try { applyRealGfx(); } catch(e){ console.error('gfx', e); } }
   function applyTime(){
     const s = paintSky(), dim = !!PLACES[place].dim; hemi.intensity = (0.35 + s.light*0.35)*(dim ? 0.22 : 1); sun.intensity = s.light*0.75*(dim ? 0.08 : 1);
     const lampV = s.name === 'night' ? 1.2 : s.name === 'evening' ? 0.5 : 0;
-    [lampLight, ...houseLamps].forEach(l => { l.intensity = lampV; });
+    if (GFX_REAL) renderer.toneMappingExposure = ({living:1.05, hall:0.92, room:0.92, genkan:0.95, bath:0.8, toilet:0.8, master:1.05, special:1.1, street:1.0})[place] || 1;
+    [lampLight, ...houseLamps].forEach(l => { l.intensity = lampV*(GFX_REAL ? 1.15 : 1); });
     if (LIV.setClock) LIV.setClock(new Date());
     const bg = place === 'street' ? s.bg : dim ? 0x1d1726 : (s.name === 'night' ? 0x2a2440 : 0xf6e9ee);
     scene.background = new THREE.Color(bg); scene.fog = place === 'street' ? new THREE.Fog(bg, 30, 70) : null;
@@ -2330,6 +2605,7 @@ body.zen .poseMoveBar{display:none !important}
     const nail = new THREE.MeshToonMaterial({color:0xffd2d0, gradientMap:grad});
     const cloth = new THREE.MeshToonMaterial({color:0xf4f2f8, gradientMap:gradS});
     const cuff = new THREE.MeshToonMaterial({color:0xdcd8e6, gradientMap:gradS});
+    if (GFX_REAL) [skin, nail, cloth, cuff].forEach(m => { m.toneMapped = false; });
     // outline: the back faces pushed out along the normals (the "inverted hull" MToon uses)
     const outlineMat = (color, w) => { const m = new THREE.MeshBasicMaterial({color, side:THREE.BackSide});
       m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += normalize(normal) * ' + w.toFixed(5) + ';'); };
@@ -8638,6 +8914,9 @@ body.zen .poseMoveBar{display:none !important}
   function setZen(on){ document.body.classList.toggle('zen', on); setMore(false); requestAnimationFrame(updateViewOffset); }
   $('hideUiBtn').onclick = () => { setZen(true); toast('右下の目のボタンで元に戻せます'); };
   $('zenExit').onclick = () => setZen(false);
+  // 画質: switching rebuilds the rooms, so the page reloads (characters are kept in storage)
+  $('gfxBtn').textContent = GFX_REAL ? '🖼 画質：リアル → いつもの' : '🖼 画質：いつもの → リアル';
+  $('gfxBtn').onclick = () => { store.set('gfxReal', !GFX_REAL); toast(GFX_REAL ? 'いつもの画質にもどすね' : 'リアル画質にするね'); setTimeout(() => location.reload(), 500); };
   addEventListener('orientationchange', () => setTimeout(updateViewOffset, 200));
   // Close buttons / tapping outside closes the shop and motion windows
   document.addEventListener('click', e => {
