@@ -4006,6 +4006,11 @@ body.zen .poseMoveBar{display:none !important}
   // ---------- 主観モード: lying in bed together (添い寝) — hug, kiss and talk while you lie side by side ----------
   const BED_LINES = ['ふふ、となりにいると落ちつく…','あったかいね','ねえ、もうちょっとお話しよ？','…ねむくなってきちゃった','こうしてるの、すき','えへへ、ちかいね','こっち見てるの、ばれてるよ？'];
   const BED_HUG_LINES = ['ぎゅー…あったかい','このまま朝までこうしてたい','…しあわせ','もっとくっついて？','心臓の音、きこえちゃう…'];
+  // ways to cuddle in bed: how close she comes, where her arm goes, what she says
+  const BED_CUDDLE = {
+    hug:  {label:'ぎゅってする',     near:0.2,  eye:0.16, down:0,    start:['ぎゅー…','えへへ、つかまえた','あったかい…'], lines:BED_HUG_LINES},
+    legs: {label:'足をからめる',     near:0.24, eye:0.16, down:0.04, start:['あし、からめちゃお','つめたくない？えへへ','…ほどけないね'], lines:['あしまでくっついてる…','このままうごけないね','ぽかぽかしてきた']},
+    snug: {label:'ピタッとくっつく', near:0.3,  eye:0.13, down:0.13, start:['ピタッ♪','肩、かりるね','すきまゼロ…'], lines:['いいにおいする…','このまま寝ちゃいそう','…はなれたくない','とくとく聞こえる']}};
   const bedHere = () => PLACES[place] && PLACES[place].bed;
   const bedLier = B => chars.find(o => o.place === place && o.mode === 'lie' && o.bedSlot && o.bedSlot.bed === B && !o.anim && !o.poseActive);
   // a body under your side of the quilt (blanket-local coordinates)
@@ -4024,11 +4029,11 @@ body.zen .poseMoveBar{display:none !important}
   }
   function povBedJoin(c){
     const Bd = pov.bed, t = clock.elapsedTime; Bd.c = c; Bd.look = true; Bd.t0 = t;
-    c.povBed = {roll:0, baseX:c.pos.x, side:Math.sign(Bd.slot.lane - c.bedSlot.lane) || 1};
+    c.povBed = {roll:0, baseX:c.pos.x, baseZ:c.pos.z, side:Math.sign(Bd.slot.lane - c.bedSlot.lane) || 1, kind:null, kw:0};
     if (!c.sleeping){ c.faceHold = {f:'relaxed', until:t + 9999}; c.happyUntil = t + 3; say(pick(['いらっしゃい♪','えへへ、いっしょに寝よ','ちかいね…','ふふ、きちゃった？']), 1800, c); }
     if (t - (pov.love.get(c) ?? -99) > 6){ pov.love.set(c, t); affection++; store.set('affection', affection); showStats(); }
   }
-  function povBedLeaveHer(c){ if (!c || !c.povBed) return; c.pos.x = c.povBed.baseX; c.povBed = null; c.faceHold = null; povIkOff(c); }
+  function povBedLeaveHer(c){ if (!c || !c.povBed) return; c.pos.x = c.povBed.baseX; c.pos.z = c.povBed.baseZ; c.povBed = null; c.faceHold = null; povIkOff(c); }
   function povBedEnd(silent){
     const Bd = pov.bed; if (!Bd) return;
     if (pov.kiss) povKissEnd(true);
@@ -4037,10 +4042,11 @@ body.zen .poseMoveBar{display:none !important}
     if (c && !silent && !c.sleeping) say(pick(['もう起きるの？','またいっしょに寝ようね','いってらっしゃい']), 1600, c);
     const A = Bd.B.access; if (povOk(A.x, A.z)){ pov.x = A.x; pov.z = A.z; } pov.pitch = -10*D; pov.body = pov.yaw;
   }
-  function povBedHug(){
-    const Bd = pov.bed, c = Bd && Bd.c; if (!c) return; const t = clock.elapsedTime;
+  function povBedHug(kind){
+    const Bd = pov.bed, c = Bd && Bd.c; if (!c) return; const t = clock.elapsedTime; kind = BED_CUDDLE[kind] ? kind : 'hug';
     if (c.sleeping){ c.sleeping = false; c.sleepWanted = false; }
-    Bd.hug = {t0:t}; Bd.look = true; Bd.t0 = t; Bd.sayAt = t + 1.2; c.faceHold = {f:'relaxed', until:t + 9999}; c.happyUntil = t + 2;
+    if (Bd.hug && Bd.hug.kind !== kind && c.ik) povIkOff(c);
+    Bd.hug = {t0:t, kind}; Bd.lastKind = kind; Bd.look = true; Bd.t0 = t; Bd.sayAt = t + 8; say(pick(BED_CUDDLE[kind].start), 1800, c); c.faceHold = {f:'relaxed', until:t + 9999}; c.happyUntil = t + 2;
     if (t - (pov.love.get(c) ?? -99) > 6){ pov.love.set(c, t); affection++; store.set('affection', affection); showStats(); }
   }
   function povBedHugEnd(){ const Bd = pov.bed; if (!Bd || !Bd.hug) return; Bd.hug = null; if (Bd.c) povIkOff(Bd.c); }
@@ -4056,29 +4062,31 @@ body.zen .poseMoveBar{display:none !important}
     const c = Bd.c;
     Bd.hugW += ((Bd.hug ? 1 : 0) - Bd.hugW)*Math.min(1, dt*3);
     const side = c ? c.povBed.side*-1 : 0;           // from you toward her
-    Bd.eye.set(s.lane + side*0.16*Bd.hugW, B.box.top + 0.3 - 0.03*Bd.hugW, B.lieZ - 0.6);
+    const CU = BED_CUDDLE[Bd.lastKind || 'hug'];
+    Bd.eye.set(s.lane + side*CU.eye*Bd.hugW, B.box.top + 0.3 - 0.03*Bd.hugW, B.lieZ - 0.6);
     pov.x = Bd.eye.x; pov.z = Bd.eye.z;
     if (!c){ if (Bd.look){ pov.yaw += wrap(0 - pov.yaw)*Math.min(1, dt*4); pov.pitch += (60*D - pov.pitch)*Math.min(1, dt*4); if (t - Bd.t0 > 0.8) Bd.look = false; } return; }
     c.modeUntil = Math.max(c.modeUntil || 0, t + 5); c.nextIdea = Math.max(c.nextIdea || 0, t + 3);
     const R = c.povBed;
     // she turns toward you (a little), or rolls onto her side and moves close for a hug
     R.roll += ((Bd.hug ? 1 : c.sleeping ? 0 : 0.3) - R.roll)*Math.min(1, dt*2.5);
-    c.pos.x = R.baseX + R.side*0.2*Bd.hugW;
-    // her arm goes round you while you hug
-    const sd = R.side > 0 ? 'left' : 'right';
+    c.pos.x = R.baseX + R.side*CU.near*Bd.hugW; c.pos.z = R.baseZ + CU.down*Bd.hugW;
+    R.kind = Bd.lastKind || null; R.kw = Bd.hugW;
+    // her upper arm (the one on top once she's on her side) goes round you — or across your chest when she snuggles in
+    const sd = R.side < 0 ? 'left' : 'right';
     if (Bd.hug && Bd.hugW > 0.5){
-      if (!c.ik || !c.ik[sd] || !c.ik[sd].pov){ c.ik = c.ik || {};
-        c.ik[sd] = {keep:true, pov:true, w:0, target:() => { const E = Bd.eye; return new THREE.Vector3(E.x - side*0.16, E.y - 0.16, E.z + 0.3); }}; }
+      if (!c.ik || !c.ik[sd] || !c.ik[sd].pov){ c.ik = c.ik || {}; const kind = Bd.hug.kind;
+        c.ik[sd] = {keep:true, pov:true, w:0, target:() => { const E = Bd.eye; return kind === 'snug' ? new THREE.Vector3(E.x - side*0.02, E.y - 0.19, E.z + 0.34) : new THREE.Vector3(E.x - side*0.16, E.y - 0.16, E.z + 0.3); }}; }
     } else if (c.ik && c.ik[sd] && c.ik[sd].pov) c.ik[sd].on = false;
     // look at her face first, then you can look around
     const head = nodeW(c, 'head');
     if (Bd.look && head){ const dx = head.x - Bd.eye.x, dz = head.z - Bd.eye.z, h = Math.hypot(dx, dz), a = t - Bd.t0 < 0.6 ? 1 : Math.min(1, dt*4);
       pov.yaw += wrap(Math.atan2(-dx, -dz) - pov.yaw)*a; pov.pitch += (Math.atan2(head.y + 0.02 - Bd.eye.y, h) - pov.pitch)*a; if (t - Bd.t0 > 1.2) Bd.look = false; }
-    if (t > Bd.sayAt && !c.sleeping && !pov.kiss){ Bd.sayAt = t + 12 + Math.random()*8; say(pick(Bd.hug ? BED_HUG_LINES : BED_LINES), 2400, c); }
+    if (t > Bd.sayAt && !c.sleeping && !pov.kiss){ Bd.sayAt = t + 12 + Math.random()*8; say(pick(Bd.hug ? BED_CUDDLE[Bd.hug.kind].lines : BED_LINES), 2400, c); }
   }
   // what the AI is told while you two are in bed
   function povBedCtx(c){ if (!pov || !pov.bed || pov.bed.c !== c) return '';
-    return pov.bed.hug ? '／ユーザーと同じベッドで添い寝中で、ぎゅっと抱き合っている' : '／ユーザーと同じベッドで添い寝中（すぐ隣で寝転んで顔を見合わせている）'; }
+    return pov.bed.hug ? '／ユーザーと同じベッドの同じ毛布で添い寝中で、' + ({hug:'ぎゅっと抱き合っている', legs:'足をからめてくっついている', snug:'ピタッとくっついて肩に頭をのせている'})[pov.bed.hug.kind] : '／ユーザーと同じベッドで添い寝中（すぐ隣で寝転んで顔を見合わせている）'; }
   function povUpdateActs(best, t){
     const L = [];
     if (pov.hug){ povSetActs([]); return; }
@@ -4086,7 +4094,9 @@ body.zen .poseMoveBar{display:none !important}
     if (pov.lap){ const lc = pov.lap.c, okK = lc && !lc.anim && !lc.poseActive && lc.place === place;
       povSetActs((okK ? [{label:'キスする', fn:() => povKissStart(lc, true)}] : []).concat([{label:'起きる', fn:povLapEnd, sub:true}])); return; }
     if (pov.bed){ const bc = pov.bed.c, BL = [];
-      if (bc){ BL.push(pov.bed.hug ? {label:'ハグをやめる', fn:povBedHugEnd} : {label:'ぎゅってする', fn:povBedHug});
+      if (bc){ const cur = pov.bed.hug && pov.bed.hug.kind;
+        for (const k in BED_CUDDLE) if (k !== cur) BL.push({label:BED_CUDDLE[k].label, fn:() => povBedHug(k)});
+        if (cur) BL.push({label:'すこし離れる', fn:povBedHugEnd, sub:true});
         BL.push({label:'キスする', fn:() => { if (bc.sleeping){ bc.sleeping = false; bc.sleepWanted = false; } povKissStart(bc, 'bed'); }});
         BL.push({label:'顔を見る', fn:() => { pov.bed.look = true; pov.bed.t0 = clock.elapsedTime; }, sub:true}); }
       else { const inv = chars.find(o => o.place === place && povFree(o) && o.mode !== 'sit'); if (inv) BL.push({label:inv.name + 'をよぶ', fn:() => povBedInvite(inv)}); }
@@ -6914,16 +6924,16 @@ body.zen .poseMoveBar{display:none !important}
   const BLK_BONES = [['upperChest','hips',0.2],['chest','hips',0.2],['hips','leftUpperLeg',0.16],['hips','rightUpperLeg',0.16],['leftUpperLeg','leftLowerLeg',0.1],['rightUpperLeg','rightLowerLeg',0.1],
     ['leftLowerLeg','leftFoot',0.065],['rightLowerLeg','rightFoot',0.065],['leftFoot','leftToes',0.06],['rightFoot','rightToes',0.06],
     ['leftUpperArm','leftLowerArm',0.05],['leftLowerArm','leftHand',0.045],['rightUpperArm','rightLowerArm',0.05],['rightLowerArm','rightHand',0.045]];
-  function blanketMat(col){ if (blkMats[col]) return blkMats[col];
+  function blanketMat(col, rx){ rx = rx || 1; const key = col + ':' + rx; if (blkMats[key]) return blkMats[key];
     const c = document.createElement('canvas'); c.width = 256; c.height = 512; const x = c.getContext('2d'); x.fillStyle = '#' + new THREE.Color(col).getHexString(); x.fillRect(0, 0, 256, 512);
     for (let i = -512; i < 600; i += 46){ [['rgba(255,255,255,0.32)', 0], ['rgba(0,0,0,0.13)', 2]].forEach(([st, o]) => { x.strokeStyle = st; x.lineWidth = 2; x.setLineDash([6, 4]);
       x.beginPath(); x.moveTo(i + o, 60); x.lineTo(i + 452 + o, 512); x.stroke(); x.beginPath(); x.moveTo(i + 452 + o, 60); x.lineTo(i + o, 512); x.stroke(); }); }
     x.setLineDash([]); x.fillStyle = '#fbf7f2'; x.fillRect(0, 0, 256, 58); x.fillStyle = 'rgba(0,0,0,0.14)'; x.fillRect(0, 56, 256, 4);
     let seed = 9; const id = x.getImageData(0, 0, 256, 512), d = id.data; for (let i = 0; i < d.length; i += 4){ seed = (seed*16807) % 2147483647; const n = (seed/2147483647 - 0.5)*16; d[i] += n; d[i+1] += n; d[i+2] += n; } x.putImageData(id, 0, 0);
-    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 2;
-    return blkMats[col] = new THREE.MeshLambertMaterial({map:t, side:THREE.DoubleSide}); }
-  function makeRealBlanket(col){ const geo = new THREE.PlaneGeometry(BLK_W, BLK_Z1 - BLK_Z0, 22, 44); geo.rotateX(-Math.PI/2); geo.translate(0, 0, (BLK_Z0 + BLK_Z1)/2);
-    const m = new THREE.Mesh(geo, blanketMat(col)); m.castShadow = m.receiveShadow = true; m.userData.blk = {base:Float32Array.from(geo.attributes.position.array)}; shapeBlanket(m, null); return m; }
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 2; t.wrapS = THREE.RepeatWrapping; t.repeat.x = rx;
+    return blkMats[key] = new THREE.MeshLambertMaterial({map:t, side:THREE.DoubleSide}); }
+  function makeRealBlanket(col, w){ w = w || BLK_W; const geo = new THREE.PlaneGeometry(w, BLK_Z1 - BLK_Z0, Math.round(22*w/BLK_W), 44); geo.rotateX(-Math.PI/2); geo.translate(0, 0, (BLK_Z0 + BLK_Z1)/2);
+    const m = new THREE.Mesh(geo, blanketMat(col, Math.round(w/BLK_W))); m.castShadow = m.receiveShadow = true; m.userData.blk = {base:Float32Array.from(geo.attributes.position.array)}; shapeBlanket(m, null); return m; }
   function shapeBlanket(m, c, extra){ const pa = m.geometry.attributes.position, base = m.userData.blk.base, segs = extra ? extra.slice() : [];
     if (c && c.vrm){ m.updateMatrixWorld(); const hum = c.vrm.humanoid, P = {};
       const get = n => { if (n in P) return P[n]; const node = hum.getRawBoneNode ? hum.getRawBoneNode(n) : hum.getBoneNode(n); if (!node) return P[n] = null; node.getWorldPosition(_bv); return P[n] = m.worldToLocal(_bv.clone()); };
@@ -10522,7 +10532,7 @@ body.zen .poseMoveBar{display:none !important}
     const free = () => { if (c.mode === 'sit') standUp(c); softReset(c); if (pov && c.povWith) povSetWith(c, null); };
     if (controlled){ controlled = false; updateBar(); }
     const [kind, arg] = act.split(':');
-    if (pov && pov.bed && pov.bed.c === c){ if (kind === 'hug') povBedHug(); return; }   // in bed with you: stay right here
+    if (pov && pov.bed && pov.bed.c === c){ if (kind === 'hug' && !pov.bed.hug) povBedHug('hug'); return; }   // in bed with you: stay right here
     if (kind === 'go' || kind === 'out' || kind === 'home'){
       const where = kind === 'out' ? 'street' : kind === 'home' ? 'living' : arg;
       if (!PLACES[where] || where === place) return;
@@ -12749,7 +12759,11 @@ body.zen .poseMoveBar{display:none !important}
       T.head = [hd[0] + 30, hd[1] + c.povLap.yaw, hd[2] + c.povLap.tilt]; T.spine = [sp[0] + 16, sp[1], sp[2]]; T.chest = [chs[0] + 9, chs[1], chs[2]]; }
     if (c.povBed && !posing && c.mode === 'lie'){ const R = c.povBed, kissing = pov && pov.kiss && pov.kiss.c === c, r = Math.max(R.roll, kissing ? 0.8*pov.kiss.w : 0), sg = R.side*BED_ROLL_SIGN, hd = T.head || [0,0,0];
       R.rollZ = -R.side*BED_ROLL_SIGN*72*D*r; T.head = [hd[0], hd[1] + sg*BED_HEAD_SIGN*40*(1 - r*0.6)*(c.sleeping ? 0.3 : 1), hd[2]];
-      T.leftUpperLeg = [-38*r, 0, -3]; T.rightUpperLeg = [-38*r, 0, 3]; T.leftLowerLeg = [4 + 62*r, 0, 0]; T.rightLowerLeg = [4 + 62*r, 0, 0]; }
+      const top = R.side < 0 ? 'left' : 'right', bot = top === 'left' ? 'right' : 'left', zt = top === 'left' ? -1 : 1, kw = R.kw || 0;
+      const lg = R.kind === 'legs' ? kw : 0, sn = R.kind === 'snug' ? kw : 0;
+      T[top + 'UpperLeg'] = [-38*r - 34*lg - 14*sn, 0, zt*(3 + 6*lg)]; T[top + 'LowerLeg'] = [4 + 62*r - 30*lg, 0, 0];
+      T[bot + 'UpperLeg'] = [-30*r + 6*lg, 0, -zt*3]; T[bot + 'LowerLeg'] = [4 + 48*r, 0, 0];
+      if (sn){ const h2 = T.head; T.head = [h2[0] + 16*sn, h2[1], h2[2] - R.side*BED_ROLL_SIGN*10*sn]; } }
     // (not while touching you or right in front of you: you look at her head there too, and the two would chase each other round)
     const povNearYou = pov && (Math.hypot(pov.x - c.pos.x, pov.z - c.pos.z) < 0.75 || (pov.pat && pov.pat.c === c) || (pov.hug && pov.hug.c === c) || (c.povWith && c.povWith.mode === 'hug'));
     if (POV_STARE && pov && !povNearYou && !c.povKiss && !c.povLap && !c.hiding && c.mode !== 'lie' && c.mode !== 'away'){
@@ -13155,6 +13169,17 @@ body.zen .poseMoveBar{display:none !important}
       CLOSET.doors.forEach(d => { d.pv.rotation.y = d.side*1.75*CLOSET.open; }); }
     for (const sl of bedSlots) if (sl.blanket){ const me = sl.by === POV_ME && pov && pov.bed && pov.bed.slot === sl; sl.blanket.visible = me || !!(sl.by && sl.by.mode === 'lie');
       if (GFX_REAL && sl.blanket.visible && sl.blanket.userData.blk){ if (me){ if (!sl.blanket.userData.me){ sl.blanket.userData.me = true; shapeBlanket(sl.blanket, null, POV_BED_BODY); } } else { sl.blanket.userData.me = false; if (sl.by.place === place) shapeBlanket(sl.blanket, sl.by); } } }
+    // in bed together (主観): one quilt over both of you
+    { const Bd = pov && pov.bed, B2 = Bd && Bd.c && Bd.c.bedSlot ? Bd.B : null;
+      for (const B of [ROOM_BED, MASTER.bed]){ const share = B === B2;
+        if (share && !B.shared){ const lanes = B.slots.map(sl => sl.lane), w = Math.abs(lanes[0] - lanes[1]) + 0.86, col = B === MASTER.bed ? 0x9a6a8c : 0xffc6da;
+          B.shared = GFX_REAL ? makeRealBlanket(col, w) : new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, 1.3), lam(col)); B.shared.castShadow = true; (B === MASTER.bed ? MASTER.group : room).add(B.shared); }
+        if (B.shared) B.shared.visible = share;
+        if (share){ const a = Bd.slot, b = Bd.c.bedSlot; if (a.blanket) a.blanket.visible = false; if (b.blanket) b.blanket.visible = false;
+          const cx = (a.lane + b.lane)/2;
+          if (B.shared.userData.blk){ B.shared.position.set(cx, B.box.top + 0.06, B.lieZ); const off = a.lane - cx;
+            shapeBlanket(B.shared, Bd.c, POV_BED_BODY.map(v => v.isVector3 ? v.clone().setX(v.x + off) : v)); }
+          else B.shared.position.set(cx, B.box.top + 0.14, B.lieZ + 0.5); } } }
     for (const B of [ROOM_BED, MASTER.bed]){ const lier = chars.find(x => x.onBed === B && x.mode === 'lie' && !x.bedSlot);
       if (!B.freeBlanket && GFX_REAL){ B.freeBlanket = makeRealBlanket(B === MASTER.bed ? 0x9a6a8c : 0xffc6da); (B === MASTER.bed ? MASTER.group : room).add(B.freeBlanket); }
       if (!B.freeBlanket){ B.freeBlanket = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.12, 1.3), lam(B === MASTER.bed ? 0x9a6a8c : 0xffc6da)); B.freeBlanket.castShadow = true; (B === MASTER.bed ? MASTER.group : room).add(B.freeBlanket); }
