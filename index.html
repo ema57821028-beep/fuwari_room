@@ -7753,45 +7753,6 @@ body.zen .poseMoveBar{display:none !important}
     if (typeof renderSliders === 'function') renderSliders(); refreshPoseRelease();
   }
 
-  // ---- 大好きホールド: face-to-face cling pose, using the existing pose and arm-IK system ----
-  function applyDaisukiHold(){
-    const pair = pairMembers(); if (!pair){ say('同じ部屋にもう1人呼んでね'); return; }
-    const [a,b] = pair; // selected character clings to the partner
-    [a,b].forEach(c => {
-      stopAnim(c); c.ik = null;
-      if (c.mode === 'sit') standUp(c); leaveBed(c); endSocial(c);
-      c.target = c.after = c.path = null; c.mode = 'idle'; c.faceTo = null;
-      const ps = poseStateFor(c); resetPose(ps); ps.face = 'happy'; c.poseActive = true;
-    });
-    const mx=(a.pos.x+b.pos.x)/2, mz=(a.pos.z+b.pos.z)/2;
-    const h=faceHeading(a.pos,b.pos), f={x:Math.sin(h),z:Math.cos(h)};
-    const gap=0.34;
-    a.pos.set(mx-f.x*gap/2,0,mz-f.z*gap/2);
-    b.pos.set(mx+f.x*gap/2,0,mz+f.z*gap/2);
-    a.heading=h; b.heading=h+Math.PI;
-    // Clinging character: thighs lifted forward and knees folded, like wrapping both legs around the waist.
-    const pa=poseStateFor(a), pb=poseStateFor(b);
-    setVal('lLeg','front',82,pa); setVal('rLeg','front',82,pa);
-    setVal('lLeg','open',18,pa); setVal('rLeg','open',18,pa);
-    setVal('lKnee','bend',112,pa); setVal('rKnee','bend',112,pa);
-    setVal('lAnkle','bend',-12,pa); setVal('rAnkle','bend',-12,pa);
-    setVal('back','chestLift',-8,pa);
-    // Both characters wrap their arms around the other's upper back/shoulder area.
-    a.ik = {
-      left:{keep:true,target:()=>onShoulder(b,'right'),pole:backPole,w:1},
-      right:{keep:true,target:()=>onShoulder(b,'left'),pole:backPole,w:1}
-    };
-    b.ik = {
-      left:{keep:true,target:()=>onShoulder(a,'right'),pole:backPole,w:1},
-      right:{keep:true,target:()=>onShoulder(a,'left'),pole:backPole,w:1}
-    };
-    a.target=b.target=null; a.after=b.after=null; a.path=b.path=null;
-    snapCam=false;
-    if (typeof renderSliders === 'function') renderSliders();
-    refreshPoseRelease();
-    say(`${a.name}が${b.name}にぎゅーっ！`,1800,a);
-  }
-
   // ---- みんなで えいえいおー！: circle up, hands in, "えいえい", everyone "おー！" ----
   let cheer = null;
   const CHEER = {ei: 'えいえい', oh: 'おー！'};
@@ -8406,7 +8367,6 @@ body.zen .poseMoveBar{display:none !important}
   [['肩を組む','hug'],['隣に並ぶ','side'],['向かい合う','face'],['背中合わせ','back']].forEach(([label,key])=>{
     const btn=document.createElement('button'); btn.className='small'; btn.textContent=label; btn.onclick=()=>applyPairLayout(key); pairPresetChips.appendChild(btn);
   });
-  { const btn=document.createElement('button'); btn.className='small'; btn.textContent='💞 大好きホールド'; btn.onclick=applyDaisukiHold; pairPresetChips.appendChild(btn); }
   { const btn=document.createElement('button'); btn.className='small'; btn.textContent='📣 みんなで えいえいおー！'; btn.onclick=()=>startCheer(); pairPresetChips.appendChild(btn); }
   document.getElementById('pairAlignBtn').onclick=()=>{
     const pair=pairMembers(); if(!pair){say('もう1人呼んでね');return;}
