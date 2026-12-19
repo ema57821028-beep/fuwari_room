@@ -3367,8 +3367,10 @@ body.zen .poseMoveBar{display:none !important}
       c.pos.y = w.y0 + lift*e + Math.sin(Math.PI*u)*0.12;
       c.heading += wrap(Math.atan2(-f.x, -f.z) - c.heading)*(u < 1 ? Math.min(1, dt*10) : 1);
       if (u > 0.45 && (!c.ik || !c.ik.left || !c.ik.left.pov)){ c.ik = c.ik || {};
-        const neck = sd => () => { const F = pFwd(), R = pRight(), eye = pov.h - pov.sitDrop; return new THREE.Vector3(pov.x - F.x*0.07 + R.x*0.07*sd, eye - 0.13, pov.z - F.z*0.07 + R.z*0.07*sd); };
-        c.ik.left = {keep:true, pov:true, w:0, target:neck(-1)}; c.ik.right = {keep:true, pov:true, w:0, target:neck(1)}; }
+        // facing you, her left hand is on YOUR right: each arm goes round its own side of your neck and the hands meet behind it
+        const neck = sd => () => { const F = pFwd(), R = pRight(), eye = pov.h - pov.sitDrop; return new THREE.Vector3(pov.x - F.x*0.1 + R.x*0.05*sd, eye - 0.17, pov.z - F.z*0.1 + R.z*0.05*sd); };
+        const wide = sd => cc => rightOf(cc).multiplyScalar(sd).add(new THREE.Vector3(0, 0.35, 0));   // elbows out to the sides, a little up
+        c.ik.left = {keep:true, pov:true, w:0, target:neck(1), pole:wide(-1)}; c.ik.right = {keep:true, pov:true, w:0, target:neck(-1), pole:wide(1)}; }
       c.nextIdea = Math.max(c.nextIdea, t + 3); c.modeUntil = Math.max(c.modeUntil || 0, t + 3);
       return false; }
     else { povSetWith(c, null); return false; }
