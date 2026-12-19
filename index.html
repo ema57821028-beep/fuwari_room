@@ -3173,7 +3173,7 @@ body.zen .poseMoveBar{display:none !important}
     pov.lean += ((pov.leanTo || 0) - pov.lean)*Math.min(1, dt*7);
     pov.sitDrop += ((pov.seat ? 0.45 : 0) - pov.sitDrop)*Math.min(1, dt*5);
     povArmsOff();
-    povHugTick(t, dt); povKissTick(t, dt); povStrokeTick(t, dt); povHoldArm(); povLapTick(t, dt); povBedTick(t, dt);
+    povHugTick(t, dt); povKoalaTick(t, dt); povKissTick(t, dt); povStrokeTick(t, dt); povHoldArm(); povLapTick(t, dt); povBedTick(t, dt);
     const P = pov.pat;
     if (P){
       const u = t - P.t0, head = P.c.vrm && P.c.vrm.humanoid.getNormalizedBoneNode('head');
@@ -3298,11 +3298,12 @@ body.zen .poseMoveBar{display:none !important}
   const povFree = c => c && c.place === place && !c.anim && !c.poseActive && !usingProp(c) && !c.pair && !c.ride && !c.hiding && c.mode !== 'away' && ['idle','walk','window','sit'].includes(c.mode);
   function povPrep(c){ if (c.mode === 'sit') standUp(c); if (c.social) endSocial(c); c.mode = 'idle'; c.target = null; c.path = null; c.after = null; c.faceTo = null; }
   function povIkOff(c){ if (c.ik) for (const sd of ['left','right']) if (c.ik[sd] && c.ik[sd].pov) c.ik[sd].on = false; }
-  function povSetWith(c, w){ povIkOff(c); c.povWith = w; if (!w && pov && pov.hold === c) pov.hold = null; if (!w && pov && pov.hug && pov.hug.c === c) pov.hug = null; }
+  function povSetWith(c, w){ povIkOff(c); if (c.povWith && c.povWith.mode === 'koala' && (!w || w.mode !== 'koala') && c.povWith.y0 !== undefined) c.pos.y = c.povWith.y0; c.povWith = w; if (!w && pov && pov.hold === c) pov.hold = null; if (!w && pov && pov.hug && pov.hug.c === c) pov.hug = null; }
   function povRelease(){
     chars.forEach(c => { if (c.povWith) povSetWith(c, null); });
     if (pov && pov.lap) povLapEnd(true);
     if (pov && pov.bed) povBedEnd(true);
+    if (pov && pov.koala) povKoalaEnd(true);
     if (pov && pov.kiss) povKissEnd(true);
     if (pov){ if (pov.seat){ if (pov.seat.by === POV_ME) pov.seat.by = null; pov.seat = null; } pov.hold = null; pov.hug = null; pov.pat = null; }
     povArmsOff(); povHand.visible = false; povArm.visible = false;
@@ -3314,6 +3315,7 @@ body.zen .poseMoveBar{display:none !important}
   // around while standing still doesn't turn it (until you look more than ~100° away). Whoever holds your
   // hand stays at your body's side, so you can turn your head to look at her without her walking off.
   const bFwd = () => new THREE.Vector3(-Math.sin(pov.body), 0, -Math.cos(pov.body));
+  const KOALA_FWD = 0.28, KOALA_DROP = 0.58;   // コアラ抱っこ: how far in front of you her hips are, and how far below your eyes
   const bRight = () => new THREE.Vector3(Math.cos(pov.body), 0, -Math.sin(pov.body));
   const nodeW = (c, n) => c.nodes && c.nodes[n] ? c.nodes[n].getWorldPosition(new THREE.Vector3()) : null;
   // second hand + arm (left), for hugs
@@ -3355,6 +3357,20 @@ body.zen .poseMoveBar{display:none !important}
       if (left < near || t - w.bestT > 2 || t - (w.t0 || t) > 10){ povSetWith(c, null); c.heading = stopTurn; c.nextIdea = t + 5; c.modeUntil = Math.max(c.modeUntil || 0, t + 5);
         say(pick(['なあに？','来たよ〜','呼んだ？']), 1800, c); return false; } }
     else if (w.mode === 'hug'){ tx = pov.x + f.x*0.22; tz = pov.z + f.z*0.22; near = 0.05; stopTurn = pHead() + Math.PI; }
+    else if (w.mode === 'koala'){   // コアラ抱っこ: she jumps up and clings to the front of you, arms round your neck, legs round your waist
+      const K = pov.koala; if (!K || K.c !== c){ povSetWith(c, null); return false; }
+      if (w.hy === undefined){ const hp = nodeW(c, 'hips'); w.hy = hp ? hp.y - c.pos.y : 0.85; w.y0 = c.pos.y; w.x0 = c.pos.x; w.z0 = c.pos.z; }
+      const u = Math.min(1, (t - K.t0)/0.6), e = u*u*(3 - 2*u); w.w = e;
+      const fx = pov.x + f.x*KOALA_FWD, fz = pov.z + f.z*KOALA_FWD;
+      c.pos.x = w.x0 + (fx - w.x0)*e; c.pos.z = w.z0 + (fz - w.z0)*e;
+      const lift = Math.max(0, pov.h - pov.sitDrop - KOALA_DROP - w.hy);
+      c.pos.y = w.y0 + lift*e + Math.sin(Math.PI*u)*0.12;
+      c.heading += wrap(Math.atan2(-f.x, -f.z) - c.heading)*(u < 1 ? Math.min(1, dt*10) : 1);
+      if (u > 0.45 && (!c.ik || !c.ik.left || !c.ik.left.pov)){ c.ik = c.ik || {};
+        const neck = sd => () => { const F = pFwd(), R = pRight(), eye = pov.h - pov.sitDrop; return new THREE.Vector3(pov.x - F.x*0.07 + R.x*0.07*sd, eye - 0.13, pov.z - F.z*0.07 + R.z*0.07*sd); };
+        c.ik.left = {keep:true, pov:true, w:0, target:neck(-1)}; c.ik.right = {keep:true, pov:true, w:0, target:neck(1)}; }
+      c.nextIdea = Math.max(c.nextIdea, t + 3); c.modeUntil = Math.max(c.modeUntil || 0, t + 3);
+      return false; }
     else { povSetWith(c, null); return false; }
     const dx = tx - c.pos.x, dz = tz - c.pos.z, d = Math.hypot(dx, dz);
     if (d > near){
@@ -3586,7 +3602,7 @@ body.zen .poseMoveBar{display:none !important}
     return best;
   }
   function povTouch(c, p){
-    if (!pov || c.place !== place || pov.kiss || pov.lap || pov.bed || pov.hug || pov.me) return false;
+    if (!pov || c.place !== place || pov.kiss || pov.lap || pov.bed || pov.koala || pov.hug || pov.me) return false;
     if (Math.hypot(c.pos.x - pov.x, c.pos.z - pov.z) > 1.8) return false;   // too far to touch: the usual tap
     if (c.poseActive && poseMode) return false;
     povUnpose(c);
@@ -3655,7 +3671,7 @@ body.zen .poseMoveBar{display:none !important}
     return {c:best.c, p:best.h.point.clone(), n:n.normalize()};
   }
   function povStrokeDown(e){
-    if (!pov || pov.kiss || pov.lap || pov.bed || pov.hug || pov.me || e.clientX < innerWidth*0.45) return false;
+    if (!pov || pov.kiss || pov.lap || pov.bed || pov.koala || pov.hug || pov.me || e.clientX < innerWidth*0.45) return false;
     const H = povStrokeHit(e.clientX, e.clientY); if (!H) return false;
     const c = H.c;
     if (Math.hypot(c.pos.x - pov.x, c.pos.z - pov.z) > 1.8 || c.anim || usingProp(c) || (c.poseActive && poseMode)) return false;
@@ -3884,6 +3900,31 @@ body.zen .poseMoveBar{display:none !important}
   }
   function povTouchLove(c, n){ const t = clock.elapsedTime; if (t - (c.touchLoveT || -99) < 2) return; c.touchLoveT = t; affection += n; store.set('affection', affection); showStats(); }
   function povHugStart(c){ if (pov.hold === c) pov.hold = null; povPrep(c); c.povWith = {mode:'hug'}; pov.hug = {c, start:clock.elapsedTime, t0:0}; }
+  // -- コアラ抱っこ --
+  function povKoalaStart(c){ if (pov.koala) povKoalaEnd(true); if (pov.hold === c) pov.hold = null; povPrep(c);
+    const t = clock.elapsedTime; c.mode = 'idle'; c.target = null; c.path = null;
+    c.povWith = {mode:'koala'}; pov.koala = {c, t0:t, sayAt:t + 6}; pov.body = pov.yaw;
+    say(pick(['えいっ！','だっこ〜♪','ぴょーん！']), 1400, c); c.happyUntil = t + 3; c.faceHold = {f:'happy', until:t + 1.5};
+    if (t - (pov.love.get(c) ?? -99) > 6){ pov.love.set(c, t); affection += 2; store.set('affection', affection); showStats(); } }
+  function povKoalaEnd(silent){ const K = pov && pov.koala; if (!K) return; const c = K.c, w = c.povWith; pov.koala = null;
+    if (pov.kiss && pov.kiss.c === c) povKissEnd(true);
+    if (w && w.mode === 'koala'){ const f = pFwd(); let x = pov.x + f.x*0.45, z = pov.z + f.z*0.45; if (!inBounds(x, z) || inObstacle(x, z)){ x = pov.x + f.x*0.3; z = pov.z + f.z*0.3; }
+      c.pos.set(x, w.y0 !== undefined ? w.y0 : 0, z); c.heading = Math.atan2(pov.x - x, pov.z - z); }
+    povSetWith(c, null); c.faceHold = null; c.nextIdea = clock.elapsedTime + 3;
+    if (!silent) say(pick(['よいしょっと','たのしかった〜','またしてね！']), 1600, c); }
+  const KOALA_LINES = ['えへへ、たかーい','おもくない…？','ずっとこうしてたいな','しっかりつかまってるね','このままおさんぽしよ？','かお、ちかいね…'];
+  function povKoalaTick(t, dt){ const K = pov.koala; if (!K) return; const c = K.c;
+    if (c.place !== place || !c.povWith || c.povWith.mode !== 'koala'){ pov.koala = null; return; }
+    pov.body = pov.yaw;
+    // your hands under her
+    const hp = nodeW(c, 'hips');
+    if (hp && !(pov.kiss && pov.kiss.c === c)){ const R = pRight(), F = pFwd(), base = hp.clone().addScaledVector(F, -0.02); base.y -= 0.1;
+      povPlaceArm(povHand, povArm, base.clone().addScaledVector(R, 0.11), 1, pov.yaw - 0.7, 0.6);
+      povPlaceArm(povHandL, povArmL, base.clone().addScaledVector(R, -0.11), -1, pov.yaw + 0.7, -0.6); }
+    // first, look up at her
+    if (t - K.t0 < 1.1){ const hd = nodeW(c, 'head'); if (hd){ const eye = pov.h - pov.sitDrop, dx = hd.x - pov.x, dz = hd.z - pov.z;
+      pov.pitch += (Math.atan2(hd.y + 0.08 - eye, Math.hypot(dx, dz)) - pov.pitch)*Math.min(1, dt*5); } }
+    if (t > K.sayAt && !pov.kiss){ K.sayAt = t + 10 + Math.random()*8; say(pick(KOALA_LINES), 2200, c); } }
   function povSit(seat){
     pov.seat = seat; seat.by = POV_ME; pov.x = seat.x; pov.z = seat.z; pov.yaw = -Math.PI/2; pov.body = pov.yaw; pov.pitch = -8*D;
     // the one with you (or the nearest who's free) comes and sits next to you
@@ -4111,12 +4152,14 @@ body.zen .poseMoveBar{display:none !important}
     if (t > Bd.sayAt && !c.sleeping && !pov.kiss){ Bd.sayAt = t + 12 + Math.random()*8; say(pick(Bd.quilt === 'cover' && Math.random() < 0.6 ? COVER_LINES : Bd.hug ? BED_CUDDLE[Bd.hug.kind].lines : BED_LINES), 2400, c); }
   }
   // what the AI is told while you two are in bed
-  function povBedCtx(c){ if (!pov || !pov.bed || pov.bed.c !== c) return '';
+  function povBedCtx(c){ if (pov && pov.koala && pov.koala.c === c) return '／ユーザーにコアラ抱っこされている（首に腕をまわして、足を腰に巻きつけてしがみついている。顔がすぐ近く）';
+    if (!pov || !pov.bed || pov.bed.c !== c) return '';
     if (pov.bed.quilt === 'cover') return '／ユーザーとふたりで布団を頭までかぶって、布団の中にもぐっている（顔がすぐ近く。小声のないしょ話の雰囲気）' + (pov.bed.hug ? '。くっついている' : '');
     return pov.bed.hug ? '／ユーザーと同じベッドの同じ毛布で添い寝中で、' + ({hug:'ぎゅっと抱き合っている', legs:'足をからめてくっついている', snug:'ピタッとくっついて肩に頭をのせている'})[pov.bed.hug.kind] : '／ユーザーと同じベッドで添い寝中（すぐ隣で寝転んで顔を見合わせている）'; }
   function povUpdateActs(best, t){
     const L = [];
     if (pov.hug){ povSetActs([]); return; }
+    if (pov.koala && !pov.kiss){ const kc = pov.koala.c; povSetActs([{label:'キスする', fn:() => povKissStart(kc)}, {label:'おろす', fn:() => povKoalaEnd(), sub:true}]); return; }
     if (pov.kiss){ povSetActs(pov.kiss.leaveT ? [] : [{label:'離れる', fn:() => { if (pov.kiss && !pov.kiss.leaveT) pov.kiss.leaveT = clock.elapsedTime; }}]); return; }
     if (pov.lap){ const lc = pov.lap.c, okK = lc && !lc.anim && !lc.poseActive && lc.place === place;
       povSetActs((okK ? [{label:'キスする', fn:() => povKissStart(lc, true)}] : []).concat([{label:'起きる', fn:povLapEnd, sub:true}])); return; }
@@ -4159,6 +4202,7 @@ body.zen .poseMoveBar{display:none !important}
       if (povFree(c) || (c.povWith && c.povWith.mode !== 'hug')){
         if (pov.hold !== c) L.push({label:'手をつなぐ', fn:() => povHoldStart(c)});
         L.push({label:'ハグする', fn:() => povHugStart(c)});
+        if (!c.anim && !c.poseActive && !usingProp(c) && c.mode !== 'sit' && c.mode !== 'lie' && !pov.seat) L.push({label:'コアラ抱っこ', fn:() => povKoalaStart(c)});
         if (c.povWith && c.povWith.mode === 'follow') L.push({label:'まっててね', fn:() => { povSetWith(c, null); say('うん、ここで待ってる', 1600, c); }, sub:true});
         else if (pov.hold !== c) L.push({label:'ついてきて', fn:() => povFollowStart(c), sub:true});
       }
@@ -6981,6 +7025,7 @@ body.zen .poseMoveBar{display:none !important}
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.12, 1.3), lam(col));
     m.position.set(slot.lane, B.box.top + 0.14, B.lieZ + 0.5); m.castShadow = m.receiveShadow = true; m.visible = false; grp.add(m); slot.blanket = m; }
   ROOM_BED.slots.forEach(sl => addBlanket(sl, room, 0xffc6da)); MASTER.bed.slots.forEach(sl => addBlanket(sl, MASTER.group, 0x9a6a8c));
+  const KOALA_LEG = [135, 45, 95, 55];   // thigh lift, thighs apart, knees bent, thighs turned in (ankles cross behind your back)
   const LIE_HIPS = -90, LIE_HEADING = 0, BED_ROLL_SIGN = 1, BED_HEAD_SIGN = 1;   // supine, head toward the headboard
   function goToBed(c){
     const B = PLACES[place].bed; if (!B) return false;
@@ -12787,6 +12832,10 @@ body.zen .poseMoveBar{display:none !important}
     const gaitW = (!posing && T._sway !== undefined) ? Math.min(1, c.speed) : 0, k = k0 + (1 - k0)*gaitW*0.85;   // prop motions are already smooth; follow them exactly so the rings stay put
     if (c.povLap && !posing && c.mode === 'sit'){ const hd = T.head || [0,0,0], sp = T.spine || [0,0,0], chs = T.chest || [0,0,0];
       T.head = [hd[0] + 30, hd[1] + c.povLap.yaw, hd[2] + c.povLap.tilt]; T.spine = [sp[0] + 16, sp[1], sp[2]]; T.chest = [chs[0] + 9, chs[1], chs[2]]; }
+    if (c.povWith && c.povWith.mode === 'koala' && !posing){ const w = c.povWith.w || 0, hd = T.head || [0,0,0], sp = T.spine || [0,0,0];
+      T.leftUpperLeg = [-KOALA_LEG[0]*w, KOALA_LEG[3]*w, KOALA_LEG[1]*w]; T.rightUpperLeg = [-KOALA_LEG[0]*w, -KOALA_LEG[3]*w, -KOALA_LEG[1]*w];
+      T.leftLowerLeg = [KOALA_LEG[2]*w, 0, 0]; T.rightLowerLeg = [KOALA_LEG[2]*w, 0, 0];
+      T.spine = [sp[0] - 4*w, sp[1], sp[2]]; T.head = [hd[0] + 16*w, hd[1], hd[2] + 6*w*Math.sin(t*0.7)]; }
     if (c.povBed && !posing && c.mode === 'lie'){ const R = c.povBed, kissing = pov && pov.kiss && pov.kiss.c === c, r = Math.max(R.roll, kissing ? 0.8*pov.kiss.w : 0), sg = R.side*BED_ROLL_SIGN, hd = T.head || [0,0,0];
       R.rollZ = -R.side*BED_ROLL_SIGN*72*D*r; T.head = [hd[0], hd[1] + sg*BED_HEAD_SIGN*40*(1 - r*0.6)*(c.sleeping ? 0.3 : 1), hd[2]];
       const top = R.side < 0 ? 'left' : 'right', bot = top === 'left' ? 'right' : 'left', zt = top === 'left' ? -1 : 1, kw = R.kw || 0;
