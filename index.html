@@ -3101,15 +3101,17 @@ body.zen .poseMoveBar{display:none !important}
   let povMeSway = store.get('povMeSway', 'off'); if (!POV_SWAYS.some(x => x[0] === povMeSway)) povMeSway = 'off';
   function povFrame(t, dt){
     povLookStickTick(dt);
-    povNearShow(pov.kiss ? 'kiss' : (pov.me && window.__pairSelf) ? (povMeView === 'free' ? 'orbit' : 'pair') : null);
+    const _soloMe = !!(pov.me && window.__pairSelf && window.__pairSelf.solo);
+    povNearShow(pov.kiss ? 'kiss' : (pov.me && window.__pairSelf) ? (povMeView === 'free' && !_soloMe ? 'orbit' : 'pair') : null);
+    if (_soloMe) povNearMode.hidden = true; else if (povNearCtx === 'pair' || povNearCtx === 'orbit') povNearMode.hidden = false;
     // 2人用モーションに自分で参加中: 体はモーションに任せて、見回すだけ
     if (pov.me){
       const G = window.__pairSelf;
-      if (!G || G.c.place !== place || pov.place !== place){ if (window.__pairOnPovEnd) window.__pairOnPovEnd(); }
+      if (!G || (G.solo ? G.place : G.c.place) !== place || pov.place !== place){ if (window.__pairOnPovEnd) window.__pairOnPovEnd(); }
       else {
         if (povKeys.has('arrowleft')) pov.yaw += dt*1.8;
         if (povKeys.has('arrowright')) pov.yaw -= dt*1.8;
-        if (povMeView === 'free'){
+        if (povMeView === 'free' && !G.solo){
           const O = pov.orbit || (pov.orbit = {pan:new THREE.Vector3(), ctr:null});
           let ix = povMv.x, iy = povMv.y, iz = 0;
           if (povKeys.has('w') || povKeys.has('arrowup')) iy -= 1;
@@ -3125,7 +3127,7 @@ body.zen .poseMoveBar{display:none !important}
         G.tick(dt);
         actionFn = null; actionBtn.hidden = true; povArmsOff(); povHand.visible = false; povArm.visible = false;
         const swL = (POV_SWAYS.find(x => x[0] === povMeSway) || POV_SWAYS[0])[1];
-        if (povMeView === 'free') povSetActs([{label:'元の位置に戻す', fn:() => { if (pov.orbit) pov.orbit.pan.set(0, 0, 0); pov.pitch = -14*D; }, sub:true},
+        if (povMeView === 'free' && !G.solo) povSetActs([{label:'元の位置に戻す', fn:() => { if (pov.orbit) pov.orbit.pan.set(0, 0, 0); pov.pitch = -14*D; }, sub:true},
           {label:'モーションをやめる', fn:() => window.__pairOnPovEnd && window.__pairOnPovEnd()}]);
         else povSetActs([{label:'正面を見る', fn:() => { pov.yaw = 0; pov.pitch = 0; if (pov.meCam) pov.meCam.qFace = null; }, sub:true},
           {label:'揺れ：' + swL, fn:() => { const i = POV_SWAYS.findIndex(x => x[0] === povMeSway), nx = POV_SWAYS[(i + 1) % POV_SWAYS.length];
@@ -3206,7 +3208,7 @@ body.zen .poseMoveBar{display:none !important}
       const G = window.__pairSelf, e = G.eye(), f = e.fwd;
       const now = performance.now(), M = pov.meCam || (pov.meCam = {t:now, pos:e.pos.clone(), yaw:null, pitch:0});
       const cdt = Math.min(0.1, Math.max(0, (now - M.t)/1000)); M.t = now;
-      if (povMeView === 'free'){
+      if (povMeView === 'free' && !G.solo){
         // circle round the point between the two of you (chest height), steadied so the motion doesn't shake it
         const fresh = !pov.orbit, O = pov.orbit || (pov.orbit = {pan:new THREE.Vector3(), ctr:null});
         const ch = G.c.nodes && G.c.nodes.head, hp = ch ? ch.getWorldPosition(new THREE.Vector3()) : e.pos.clone();
@@ -3235,7 +3237,7 @@ body.zen .poseMoveBar{display:none !important}
       const qHead = qLook(e.pos, f, e.up);
       if (!M.qFace){
         // start facing her face (upright)
-        const ch = G.c.nodes && G.c.nodes.head, hp = ch ? ch.getWorldPosition(new THREE.Vector3()) : null;
+        const ch = !G.solo && G.c.nodes && G.c.nodes.head, hp = G.solo ? (G.lookAt ? G.lookAt.clone() : null) : ch ? ch.getWorldPosition(new THREE.Vector3()) : null;
         let dir = hp ? new THREE.Vector3(hp.x - e.pos.x, hp.y + 0.04 - e.pos.y, hp.z - e.pos.z) : f.clone();
         if (dir.lengthSq() < 1e-6) dir = f.clone();
         dir.normalize(); if (Math.abs(dir.y) > 0.94){ dir.y = Math.sign(dir.y)*0.94; const hl = Math.hypot(dir.x, dir.z) || 1; const k = Math.sqrt(1 - 0.94*0.94)/hl; dir.x *= k; dir.z *= k; if (!isFinite(dir.x)){ dir.set(0, dir.y, -Math.sqrt(1 - 0.94*0.94)); } }
@@ -11693,7 +11695,7 @@ body.zen .poseMoveBar{display:none !important}
   const _srQ = new THREE.Quaternion(), _srQ2 = new THREE.Quaternion();
   function selfRigOff(){
     const G = window.__pairSelf; window.__pairSelf = null;
-    if (G){ try { G.mixer.stopAllAction(); } catch(e){} if (G.g.parent) G.g.parent.remove(G.g); }
+    if (G){ try { G.mixer.stopAllAction(); } catch(e){} if (G.g.parent) G.g.parent.remove(G.g); if (G.anchor && G.anchor.parent) G.anchor.parent.remove(G.anchor); }
   }
   function selfRestHips(c){
     const H = c.vrm.humanoid; let rp = null;
@@ -11708,7 +11710,7 @@ body.zen .poseMoveBar{display:none !important}
     try { return buildClip(c, m); }
     finally { saved.forEach(([n, q]) => n.quaternion.copy(q)); if (hn) hn.position.copy(hp); }
   }
-  function selfRigOn(c, key, m){
+  function selfRigOn(c, key, m, solo){   // solo: {x, z, heading, lookAt?, out?} = a 1-person VRMA played by you (主観者) at that spot
     selfRigOff();
     const H = c.vrm.humanoid, hn = H.getNormalizedBoneNode('hips'), headN = H.getNormalizedBoneNode('head');
     if (!hn || !headN) throw new Error('norig');
@@ -11717,7 +11719,16 @@ body.zen .poseMoveBar{display:none !important}
     const map = new Map(); a.forEach((x, i) => { if (b[i]) map.set(x.uuid, b[i]); });
     b.forEach((x, i) => { if (i > 0 || nr !== hn) x.quaternion.identity(); });
     { const gh = map.get(hn.uuid); if (gh) gh.position.copy(selfRestHips(c)); }
-    g.visible = false; nr.parent.add(g);
+    g.visible = false;
+    let anchor = null;
+    if (solo){
+      // your own spot in the room: same rig-to-body offset as on her, but placed where you are / facing where you face
+      c.group.updateMatrixWorld(true);
+      const rel = new THREE.Matrix4().copy(c.group.matrixWorld).invert().multiply(nr.parent.matrixWorld);
+      anchor = new THREE.Group(); anchor.matrixAutoUpdate = false;
+      anchor.matrix.compose(new THREE.Vector3(solo.x, 0, solo.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), solo.heading), new THREE.Vector3(1, 1, 1)).multiply(rel);
+      scene.add(anchor); anchor.updateMatrixWorld(true); anchor.add(g);
+    } else nr.parent.add(g);
     // build your role from her rig's clean rest pose, not from whatever pose she is in right now
     // (some motion files are retargeted relative to the current pose, which would bake her motion into yours)
     c.clipsSelf = c.clipsSelf || {}; if (!c.clipsSelf[key]) c.clipsSelf[key] = buildClipRest(c, m);
@@ -11734,11 +11745,19 @@ body.zen .poseMoveBar{display:none !important}
         g.parent.updateWorldMatrix(true, false); g.updateMatrixWorld(true);
         // how far the head has turned from the rig's rest pose, applied to the way she faces
         g.getWorldQuaternion(_srQ2); head.getWorldQuaternion(_srQ); _srQ.multiply(_srQ2.invert());
-        const fwd = new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading)).applyQuaternion(_srQ).normalize();
+        const hd = solo ? solo.heading : c.heading;
+        const fwd = new THREE.Vector3(Math.sin(hd), 0, Math.cos(hd)).applyQuaternion(_srQ).normalize();
         const up = new THREE.Vector3(0, 1, 0).applyQuaternion(_srQ);
         const pos = head.getWorldPosition(new THREE.Vector3()).addScaledVector(up, 0.07).addScaledVector(fwd, 0.08);
         return {pos, fwd, up};
       }};
+    if (solo){
+      G.solo = true; G.anchor = anchor; G.place = place; G.lookAt = solo.lookAt || null; G.out = solo.out || null;
+      G.tick(0);
+      // put the motion's hips (first frame) on your spot, so the file's own origin doesn't matter
+      g.updateMatrixWorld(true); const hp = hips.getWorldPosition(new THREE.Vector3());
+      anchor.matrix.premultiply(new THREE.Matrix4().makeTranslation(solo.x - hp.x, 0, solo.z - hp.z)); anchor.updateMatrixWorld(true);
+    }
     G.tick(0);
     window.__pairSelf = G;
     return G;
@@ -11746,7 +11765,9 @@ body.zen .poseMoveBar{display:none !important}
   // called from the first-person code when you leave the motion (button, room change, or leaving 主観モード)
   window.__pairOnPovEnd = povEnding => {
     const s = pairSession;
-    if (s && s.me) endSession(povEnding); else { selfRigOff(); if (pov) pov.me = false; }
+    if (s && s.me) endSession(povEnding);
+    else if (window.__pairSelf && window.__pairSelf.solo) selfStepOut(povEnding);
+    else { selfRigOff(); if (pov) pov.me = false; }
   };
   function selfStepOut(povEnding){
     const G = window.__pairSelf;
@@ -11755,7 +11776,9 @@ body.zen .poseMoveBar{display:none !important}
     selfRigOff();
     if (pov){ pov.me = false; pov.meCam = null; pov.yaw = 0; pov.pitch = -6*D; pov.place = place;
       if (!povEnding){
-        if (x !== null && povOk(x, z)){ pov.x = x; pov.z = z; const c = G.c; pov.yaw = Math.atan2(x - c.pos.x, z - c.pos.z); }
+        if (G && G.solo && G.out && povOk(G.out.x, G.out.z)){ pov.x = G.out.x; pov.z = G.out.z; pov.yaw = G.out.yaw != null ? G.out.yaw : pov.yaw; }
+        else if (x !== null && G && G.solo && povOk(x, z)){ pov.x = x; pov.z = z; }
+        else if (x !== null && povOk(x, z)){ pov.x = x; pov.z = z; const c = G.c; pov.yaw = Math.atan2(x - c.pos.x, z - c.pos.z); }
         else { povSpawn(); }
         pov.body = pov.yaw; povActsKey = '';
       } }
@@ -11794,6 +11817,34 @@ body.zen .poseMoveBar{display:none !important}
     const first = set.list.find(v => v.label === 'じっとする') || set.list[0];
     try { await playVariant(pairSession, first); if (partner) say(`${partner.name}といっしょだよ`, 1600, c); else if (me) say('えへへ、いっしょだね', 1600, c); }
     catch(e){ console.error(e); say('このモーションは再生できなかったよ', 2200); endSession(); }
+  }
+  // ---------- 1-person VRMA in 主観モード: played by you (主観者), not by a character ----------
+  // 透明ミラー motions (name or zip group contains ミラー / mirror) put you kneeling at the mirror in the special room.
+  const isMirrorMotion = label => /ミラー|mirror/i.test(label || '');
+  function playSelfMotion(key, m, label){
+    if (!pov) startPov();
+    if (!pov){ say('主観モードにできなかったよ', 2000); return false; }
+    const L = povLookList(), want = store.get('povLookName', null);
+    const c = L.find(x => x.name === want) || (sel && sel.vrm ? sel : L[0]);
+    if (!c){ say('動きを当てる体（VRM）がないよ', 2200); return false; }
+    if (pairSession) endSession(true);
+    if (window.__pairSelf) selfRigOff();
+    let spot = {x:pov.x, z:pov.z, heading:pov.yaw + Math.PI, out:{x:pov.x, z:pov.z, yaw:pov.yaw}};
+    const mp = SPECIAL_PROPS.find(p => p.id === 'mirror'), mroot = specialPropRoots.get('mirror');
+    if (isMirrorMotion(label) && place === 'special' && mp && mroot){
+      const pose = PROP_POSES.mirror[0], h = pose.hips, cy = Math.cos(mp.yaw), sy = Math.sin(mp.yaw);
+      const tip = mroot.userData.mouthTarget ? mroot.userData.mouthTarget.getWorldPosition(new THREE.Vector3()) : null;
+      spot = {x: mp.x + h[0]*cy + h[2]*sy, z: mp.z - h[0]*sy + h[2]*cy, heading: mp.yaw + (pose.yaw || 0), lookAt: tip,
+        out:{x:mp.standX, z:mp.standZ, yaw:Math.atan2(mp.standX - mp.x, mp.standZ - mp.z)}};
+      // the mirror is yours now: a character kneeling there steps back
+      chars.forEach(o => { if (o.propUse && o.propUse.id === 'mirror') endPropUse(o, true); });
+    } else if (isMirrorMotion(label) && place !== 'special') toast('透明ミラーは特別室にあるよ（今いる場所で再生するね）');
+    povRelease(); pov.me = true; pov.place = place; povActsKey = '';
+    pov.yaw = 0; pov.pitch = 0; pov.meCam = null; pov.orbit = null;
+    try { selfRigOn(c, key, m, spot); }
+    catch(e){ console.error(e); pov.me = false; say('このモーションは主観で再生できなかったよ', 2200); return false; }
+    toast('主観でモーション再生中（「モーションをやめる」で終わるよ）');
+    return true;
   }
   function endSession(povEnding){
     const s = pairSession; pairSession = null;
@@ -11962,6 +12013,7 @@ body.zen .poseMoveBar{display:none !important}
       const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = r.name;
       const play = document.createElement('button'); play.className = 'primary'; play.textContent = '▶ 再生';
       play.onclick = async () => { try { const m = await getMotion(r.key); if (!m) return;
+        if (pov){ $('motionModal').hidden = true; playSelfMotion(r.key, m, (r.group || '') + ' ' + r.name); return; }   // 主観モード: you play it
         (motionAll ? chars : [sel]).forEach(c => c && playMotion(c, r.key, m, motionLoop)); $('motionModal').hidden = true; }
         catch(e){ console.error(e); say('このモーションは再生できなかったよ', 2200); } };
       row.append(nm, play, delBtn(() => removeKeys([r.key]))); el.appendChild(row);
@@ -12102,7 +12154,8 @@ body.zen .poseMoveBar{display:none !important}
         const buf = await f.arrayBuffer(); const m = await parseVRMA(buf.slice(0)); const key = 'a' + Date.now() + Math.floor(Math.random()*1000);
         motions.set(key, m); await idb.put('motion:' + key, {name:f.name, buf});
         motionList.push(Object.assign({key, name: f.name.replace(/\.(vrma|glb)$/i, '').slice(0, 24)}, f.zipGroup ? {group: f.zipGroup} : {})); await idb.put('motions', motionList);
-        if (autoPlay){ const target = sel || chars[0]; if (target){ playMotion(target, key, m, motionLoop); say(`「${f.name}」を読み込んで再生中だよ`, 2200); } else { say('VRMAは保存できたけど、再生するキャラがいないよ', 2400); } }
+        if (autoPlay && pov){ playSelfMotion(key, m, (f.zipGroup || '') + ' ' + f.name); }
+        else if (autoPlay){ const target = sel || chars[0]; if (target){ playMotion(target, key, m, motionLoop); say(`「${f.name}」を読み込んで再生中だよ`, 2200); } else { say('VRMAは保存できたけど、再生するキャラがいないよ', 2400); } }
       } catch(err){ console.error(err); say(err && err.message === 'notvrma' ? `「${f.name}」はVRMAじゃないみたい` : `「${f.name}」は読み込めなかったよ`, 2600); }
     }
     renderMotions();
@@ -12801,7 +12854,7 @@ body.zen .poseMoveBar{display:none !important}
       if (c._gazeQ){ const hn = c.nodes && c.nodes.head; if (hn) hn.quaternion.multiply(c._gazeQ.invert()); c._gazeQ = null; }
       runAnim(c, dt);
       // look at you during a solo motion only: a 2-person motion's head poses belong to the pair (mount, waist hold …), so there only the eyes follow you
-      const inPair = !!(c.pair || (window.__pairSelf && window.__pairSelf.c === c));
+      const inPair = !!(c.pair || (window.__pairSelf && !window.__pairSelf.solo && window.__pairSelf.c === c));
       if (POV_STARE && pov && c.anim && !c.hiding && !inPair) povGazeAnim(c, dt); else if (c.povGaze) c.povGaze = null; if (!c.anim){ animate(c, t, dt, moving, running); return; } applyMotionFace(c, t, dt); applyPropGrip(c); c.vrm.update(dt); applyMirrorMouthMorphBoost(c); applyTongueMeshMorphs(c); return; }
     const editing = c.poseActive, onProp = usingProp(c);
     const N = c.nodes, posing = editing || onProp;
