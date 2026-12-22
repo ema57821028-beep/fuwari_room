@@ -9574,7 +9574,9 @@ body.zen .poseMoveBar{display:none !important}
       if (rec.panim && propAnimMode(item) !== 'off') setPropAnimOn(rec.panim, on);
       c._softServeLick = on;
       if (on){
-        if (c.poseActive) releasePose(c);
+        // Keep pose control active so the per-frame arm values are actually applied.
+        c.poseActive = true;
+        c.target = null; c.after = null;
         c._softServeLickStart = clock.elapsedTime;
         say('いっぱいペロペロしちゃうね！', 1800, c);
       } else {
