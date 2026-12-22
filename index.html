@@ -9511,7 +9511,7 @@ body.zen .poseMoveBar{display:none !important}
           const pts = [];
           for(let i=0;i<=100;i++){ const t=i/100, a=t*Math.PI*6.2, radius=.061*(1-t*.82); pts.push(new THREE.Vector3(Math.cos(a)*radius, .015+t*.235, Math.sin(a)*radius)); }
           const cream = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),160,.026,12,false),creamMat); g.add(cream);
-          const tip = new THREE.Mesh(new THREE.SphereGeometry(.025,20,16),creamMat); tip.position.set(0,.255,0); g.add(tip);
+          const tip = new THREE.Mesh(new THREE.SphereGeometry(.025,20,16),creamMat); tip.name = 'softServeTip'; tip.position.set(0,.255,0); g.add(tip);
           g.rotation.z = -.12; const holder = new THREE.Group(); holder.add(g); holder.scale.setScalar(.78);
           holder.userData.size = new THREE.Box3().setFromObject(holder).getSize(new THREE.Vector3()); holder._clips = []; return holder;
         }
@@ -9556,17 +9556,55 @@ body.zen .poseMoveBar{display:none !important}
     const item = propLib.find(x => x.id === rec.lib);
     return !!((rec.panim && propAnimMode(item) !== 'off' && rec.panim.on) || (item && item.softLick && c._softServeLick) || (item && item.motion && c.anim && c.anim.key === item.motion));
   }
+  // Bring the ice cream to the lips with a relaxed elbow instead of rotating the arm overhead.
+  function softServeHandTarget(c, side){
+    const rec = c._softServeRec, hand = c.nodes && c.nodes.rightHand;
+    if (!rec || !hand || !c._softServeLick) return null;
+    const L = lipsFrame(c); if (!L) return null;
+    hand.updateWorldMatrix(true, true); rec.obj.updateWorldMatrix(true, true);
+    const tip = rec.obj.getObjectByName('softServeTip');
+    const tipLocal = tip
+      ? hand.worldToLocal(tip.getWorldPosition(new THREE.Vector3()))
+      : new THREE.Vector3(0.02, 0.12, 0.06);
+    const offset = tipLocal.multiply(hand.getWorldScale(new THREE.Vector3()))
+      .applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()));
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(L.q).normalize();
+    const tipAtLips = L.pos.clone().addScaledVector(forward, 0.009).add(new THREE.Vector3(0, -0.012, 0));
+    const mouthWrist = tipAtLips.sub(offset);
+    const elapsed = clock.elapsedTime - (c._softServeLickStart || clock.elapsedTime);
+    const lift = smooth01((elapsed - 0.12) / 0.72);
+    const home = c._softServeHomeHand || hand.getWorldPosition(new THREE.Vector3());
+    const target = home.clone().lerp(mouthWrist, lift);
+    if (elapsed > 0.84) target.y += 0.0035 * Math.sin((elapsed - 0.84) * Math.PI * 2.4);
+    return target;
+  }
+  function softServeElbowPole(c, side){
+    return rightOf(c).multiplyScalar(0.9).add(new THREE.Vector3(0, -0.78, 0)).addScaledVector(fwdOf(c), -0.18);
+  }
+
   async function togglePropUse(c, rec){
     const item = propLib.find(x => x.id === rec.lib); if (!item) return;
     const on = !propUseOn(c, rec);
     if (item.softLick){
       if (on){
-        // Keep the prop in the right hand; animate the arm to bring it to the mouth.
-        if (!isHandKey(rec.target)) attachRec(c, rec, 'rightHand', null);
+        const hand = c.nodes && c.nodes.rightHand;
+        if (hand){ hand.updateWorldMatrix(true, true); c._softServeHomeHand = hand.getWorldPosition(new THREE.Vector3()).clone(); }
+        // Re-seat the treat in the right palm and calculate a real finger grip.
+        attachRec(c, rec, 'rightHand', {p:[0,-0.055,0.105],r:[-0.25,0,0],s:1});
+        c._softServeRec = rec;
         c._lickPoseBefore = snapshot(poseStateFor(c));
         c._lickPoseWasActive = !!c.poseActive;
         c.poseActive = true;
+        c.ik = c.ik || {};
+        c.ik.right = {target:softServeHandTarget, pole:softServeElbowPole, keep:true, w:0, softServe:true};
+        c._softServeMouthable = makeMouthable(rec.obj, {
+          mode:'hold', only:c, reach:0.075, priority:6,
+          shape:{aa:0.12, ih:0, ou:0.20, ee:0, oh:0.32}
+        });
       } else {
+        if (c.ik && c.ik.right && c.ik.right.softServe) c.ik.right.on = false;
+        if (c._softServeMouthable) unmakeMouthable(c._softServeMouthable);
+        c._softServeMouthable = null; c._softServeRec = null; c._softServeHomeHand = null;
         if (c._lickPoseBefore) restore(c._lickPoseBefore, poseStateFor(c));
         c.poseActive = !!c._lickPoseWasActive;
         c._lickPoseBefore = null;
@@ -9574,11 +9612,10 @@ body.zen .poseMoveBar{display:none !important}
       if (rec.panim && propAnimMode(item) !== 'off') setPropAnimOn(rec.panim, on);
       c._softServeLick = on;
       if (on){
-        // Keep pose control active so the per-frame arm values are actually applied.
         c.poseActive = true;
         c.target = null; c.after = null;
         c._softServeLickStart = clock.elapsedTime;
-        say('いっぱいペロペロしちゃうね！', 1800, c);
+        say('ソフトクリームを持って、ぱくっと食べるよ。', 1800, c);
       } else {
         const ps = poseStateFor(c);
         if (ps.tongue) ps.tongue = {out:0,curl:0,left:0,right:0,twist:0};
@@ -10384,7 +10421,7 @@ body.zen .poseMoveBar{display:none !important}
     let builtinsAdded = false;
     if (!propLib.some(x => x.id === 'builtin_softserve')) { propLib.unshift({id:'builtin_softserve', name:'🍦 ソフトクリーム', added:Date.now(), cat:'食べもの', anim:'off', softLick:true}); builtinsAdded = true; }
     const softItem = propLib.find(x => x.id === 'builtin_softserve'); if (softItem) softItem.softLick = true;
-    const purpleItem = propLib.find(x => x.id === 'builtin_purpleflex'); if (purpleItem) purpleItem.softLick = true;
+    const purpleItem = propLib.find(x => x.id === 'builtin_purpleflex'); if (purpleItem) delete purpleItem.softLick;
     if (!propLib.some(x => x.id === 'builtin_purpleflex')) { propLib.unshift({id:'builtin_purpleflex', name:'💜 パープル・フレキシブル', added:Date.now(), cat:'小道具', anim:'use', clip:0, softLick:true}); builtinsAdded = true; }
     if (builtinsAdded) savePropLib();
     const top = el('div', 'tnTop');
@@ -13231,21 +13268,14 @@ body.zen .poseMoveBar{display:none !important}
       if (c._softServeLick){
         const ps = poseStateFor(c);
         const elapsed = t - (c._softServeLickStart || t);
-        // First lift the right hand to the face, then keep it there while licking repeatedly.
-        const lift = Math.max(0, Math.min(1, elapsed / 1.15));
-        const smooth = lift * lift * (3 - 2 * lift);
-        const phase = (Math.max(0, elapsed - 1.15) * 2.8) % 1;
-        const lick = Math.pow(Math.max(0, Math.sin(phase * Math.PI * 2)), 1.35);
-        setVal('rArm','up', 72 * smooth, ps);
-        setVal('rArm','front', 48 * smooth, ps);
-        setVal('rArm','twist', 12 * smooth, ps);
-        setVal('rElbow','bend', 105 * smooth, ps);
-        setVal('rHand','up', 8 * smooth, ps);
+        // Small, relaxed tongue/head movement; the wrist is positioned by the mouth-following IK above.
+        const phase = Math.max(0, elapsed - 0.84) * Math.PI * 2 * 1.45;
+        const lick = Math.pow(Math.max(0, Math.sin(phase)), 1.2);
         if (!ps.tongue) ps.tongue = {out:0,curl:0,left:0,right:0,twist:0};
-        ps.tongue.out = elapsed > 1.15 ? 82 * lick : 0;
-        ps.tongue.curl = elapsed > 1.15 ? -22 * lick : 0;
+        ps.tongue.out = elapsed > 0.84 ? 38 * lick : 0;
+        ps.tongue.curl = elapsed > 0.84 ? -8 * lick : 0;
         ps.tongue.left = 0; ps.tongue.right = 0; ps.tongue.twist = 0;
-        setVal('head','nod', -4 - (elapsed > 1.15 ? 6 * lick : 0), ps);
+        setVal('head','nod', -1.5 - (elapsed > 0.84 ? 2.5 * lick : 0), ps);
       } else if (c._softServeLickWasOn){
         const ps = poseStateFor(c);
         if (ps.tongue) ps.tongue = {out:0,curl:0,left:0,right:0,twist:0};
