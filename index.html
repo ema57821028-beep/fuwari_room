@@ -9788,6 +9788,7 @@ body.zen .poseMoveBar{display:none !important}
     if (kind === 'give'){ S.mine = buildTube(); scene.add(S.mine); S.other = tubeHalf(false); S.other.visible = false; scene.add(S.other); }
     else { const R = tubeRecOf(a, o.rec); S.rec = R.rec; S.tmp = R.tmp; if (!S.tmp) saveHeld(a); if (kind !== 'solo'){ S.other = tubeHalf(false); S.other.visible = false; scene.add(S.other); } }
     tubeJoin(a); if (S.b) tubeJoin(S.b);
+    if (S.rec && S.rec.panim && propAnimMode(propLib.find(x => x.id === S.rec.lib)) !== 'off') setPropAnimOn(S.rec.panim, true);
     if (kind === 'solo'){ if (['idle','walk','window'].includes(a.mode)){ povPrep(a); a.faceCamera = false; if (!pov) a.heading = Math.atan2(camera.position.x - a.pos.x, camera.position.z - a.pos.z) + 0.3; } a.th.u = -0.9; a.th.whole = true; a.th.cycles = TUBE_EAT.solo; say('ポッキンアイス、ひとりじめ〜♪', 1500, a); }
     if (kind === 'pair'){
       // side by side facing the camera, the partner on the holder's left
@@ -9805,7 +9806,7 @@ body.zen .poseMoveBar{display:none !important}
     [S.a, S.b].forEach(c => { if (!c || !c.th) return; thDrop(c, 'right'); thDrop(c, 'left'); c.th = null;
       if (c.vrm.expressionManager) ['aa','ih','ou','ee','oh','tongue_out','Tongue_Out'].forEach(n => { try { c.vrm.expressionManager.setValue(n, 0); } catch(e){} }); });
     [S.mine, S.other].concat(S.parts.map(q => q.m)).forEach(o => { if (!o) return; if (o.parent) o.parent.remove(o); o.traverse(m => { if (m.geometry) m.geometry.dispose(); }); });
-    if (S.rec){ if (S.tmp) dropRec(S.a, S.rec); else { tubeWhole(S.rec.obj, true); } }
+    if (S.rec){ if (S.rec.panim && propAnimMode(propLib.find(x => x.id === S.rec.lib)) !== 'off') setPropAnimOn(S.rec.panim, false); if (S.tmp) dropRec(S.a, S.rec); else { tubeWhole(S.rec.obj, true); } }
     if (S.pov){ tubeHandR.visible = tubeHandL.visible = false; }
     renderPropQuick(true);
   }
@@ -10766,7 +10767,8 @@ body.zen .poseMoveBar{display:none !important}
     if (!propLib.some(x => x.id === 'builtin_tubeice')) { propLib.unshift({id:'builtin_tubeice', name:TUBE.name, added:Date.now(), cat:'食べもの', anim:'off', tube:true}); builtinsAdded = true; }
     const purpleItem = propLib.find(x => x.id === 'builtin_purpleflex');
     if (purpleItem && purpleItem.softLick){ delete purpleItem.softLick; builtinsAdded = true; }
-    if (!purpleItem) { propLib.unshift({id:'builtin_purpleflex', name:'💜 パープル・フレキシブル', added:Date.now(), cat:'小道具', anim:'use', clip:0}); builtinsAdded = true; }
+    if (!purpleItem) { propLib.unshift({id:'builtin_purpleflex', name:'💜 パープル・フレキシブル', added:Date.now(), cat:'小道具', anim:'use', clip:0, tube:true}); builtinsAdded = true; }
+    else if (!purpleItem.tube) { purpleItem.tube = true; builtinsAdded = true; }
     if (builtinsAdded) savePropLib();
     const top = el('div', 'tnTop');
     top.append(btn('＋ 3D素材を読み込む', 'primary small', () => $('propImportFile').click()));
