@@ -9704,7 +9704,7 @@ body.zen .poseMoveBar{display:none !important}
       tubeMats.ice = new THREE.MeshStandardMaterial({map:tx, color:0xffead8, roughness:.58});
       // Plain translucent warm-clear wrapper: no printed label or branding.
       tubeMats.shell = new THREE.MeshStandardMaterial({color:0xf4dfcf, roughness:.16, transparent:true, opacity:.32, depthWrite:false, side:THREE.DoubleSide, emissive:0x241711}); }
-    const prof = d => [[.0001, 0], [.0052 - d, 0], [.0055 - d, .006], [.0115 - d, .017], [.0128 - d, .026], [.0128 - d, L - .014], [.0112 - d, L - .005], [.006 - d, L - d], [.0001, L - d]].map(a => new THREE.Vector2(Math.max(.0001, (a[0] + d)*TUBE.fat - d), a[1]));
+    const prof = d => [[.0122 - d, 0], [.0128 - d, .004], [.0128 - d, .012], [.0128 - d, .026], [.0128 - d, L - .014], [.0118 - d, L - .005], [.0075 - d, L - .0015], [.0001, L - d]].map(a => new THREE.Vector2(Math.max(.0001, (a[0] + d)*TUBE.fat - d), a[1]));
     const sg = new THREE.LatheGeometry(prof(0), 22), ig = new THREE.LatheGeometry(prof(.0016), 18);
     if (!upper){ sg.rotateX(Math.PI); ig.rotateX(Math.PI); }
     // the juice shrinks toward the end it is sucked from: the neck for the lower half, the nozzle for the upper one
