@@ -9843,10 +9843,12 @@ body.zen .poseMoveBar{display:none !important}
     H.mouth.oh = open*(0.62 - 0.2*deep); H.mouth.ou = deep*(0.3 + 0.18*pulse); H.mouth.aa = open*(1 - deep)*0.3 + munch*0.24*(0.5 - 0.5*Math.cos(p*Math.PI*2*2.8));
     // Fast, repeated licking: a smooth in-and-out tongue pulse, synchronized to the faster eating tempo.
     if (melt){
-      const lickPhase = v * Math.PI * 2 * 4.2;
-      const lick = 0.5 + 0.5*Math.sin(lickPhase);
-      H.tongue.out = 100 * Math.pow(lick, 0.72);
-      H.tongue.curl = -38 + 48*lick;
+      // Independent fast cycles: tongue extension stays within 40–90%;
+      // tip pitch sweeps -40–40% at a slightly different rate for a compound motion.
+      const outWave = 0.5 + 0.5*Math.sin(v * Math.PI * 2 * 4.8);
+      const tipWave = 0.5 + 0.5*Math.sin(v * Math.PI * 2 * 6.1 + Math.PI * 0.38);
+      H.tongue.out = 40 + 50*outWave;
+      H.tongue.curl = -40 + 80*tipWave;
       H.tongue.left = 0; H.tongue.right = 0; H.tongue.twist = 0;
       H.mouth.aa = Math.max(H.mouth.aa, 0.12 + 0.16*lick);
       H.mouth.oh = Math.max(H.mouth.oh, 0.28 + 0.20*lick);
@@ -13142,7 +13144,7 @@ body.zen .poseMoveBar{display:none !important}
     // The mirror's tongue is intentionally driven frame-by-frame so its fast
     // motion is not damped by the general pose-slider smoothing.
     const mirrorMotionActive = !!(c.transparentMirrorActive && c.propUse && c.propUse.id === 'mirror' && c.propUse.motion);
-    const k = mirrorMotionActive ? 1 : 1 - Math.pow(0.001, Math.min(0.05, Math.max(0, dt)));
+    const k = (mirrorMotionActive || !!c.th) ? 1 : 1 - Math.pow(0.001, Math.min(0.05, Math.max(0, dt)));
     for (const key of ['out','curl','left','right','twist']){
       c.tongueWeights[key] += ((Number(target[key]) || 0)/100 - c.tongueWeights[key]) * k;
     }
