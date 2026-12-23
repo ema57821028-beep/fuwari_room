@@ -9783,7 +9783,7 @@ body.zen .poseMoveBar{display:none !important}
     o = o || {}; tubeStop();
     try { const AC = window.AudioContext || window.webkitAudioContext; if (AC){ tubeAC = tubeAC || new AC(); if (tubeAC.state === 'suspended') tubeAC.resume(); } } catch(e){}
     if (!tubeOk(a) || (o.b && !tubeOk(o.b))){ say('いまは食べられないから、あとでね', 1800, a); return; }
-    const S = {kind, a, b:o.b || null, pov: kind === 'get' || kind === 'give', t0:clock.elapsedTime, u:0, phase: kind === 'pair' ? 'walk' : kind === 'solo' ? 'eat' : 'snap', parts:[], done:{}};
+    const S = {kind, a, b:o.b || null, melt:!!o.melt, pov: kind === 'get' || kind === 'give', t0:clock.elapsedTime, u:0, phase: kind === 'pair' ? 'walk' : kind === 'solo' ? 'eat' : 'snap', parts:[], done:{}};
     if (S.pov){ if (a.povWith) povSetWith(a, null); if (pov.hold === a) pov.hold = null; pov.pat = null; pov.leanTo = 0; povPrep(a); a.faceCamera = false; }
     if (S.b){ [a, S.b].forEach(c => { povPrep(c); c.faceCamera = false; }); }
     if (kind === 'give'){ S.mine = buildTube(); scene.add(S.mine); S.other = tubeHalf(false); S.other.visible = false; scene.add(S.other); }
@@ -9825,7 +9825,7 @@ body.zen .poseMoveBar{display:none !important}
   function tubeSnapPose(center, fwd, right, th, sep){ const cs = Math.cos(th), sn = Math.sin(th);
     return {right:{p:center.clone().addScaledVector(right, sep), A:right.clone().multiplyScalar(-cs).addScaledVector(UP, sn), F:fwd.clone().addScaledVector(UP, 0.25), y:0, k:9},
             left:{p:center.clone().addScaledVector(right, -sep), A:right.clone().multiplyScalar(cs).addScaledVector(UP, sn), F:fwd.clone().addScaledVector(UP, 0.25), y:0, k:9}}; }
-  function tubeEat(c, obj, dt, t, share){      // returns true when it is finished
+  function tubeEat(c, obj, dt, t, share, melt){      // returns true when it is finished
     const H = c.th, S = thHand(c, 'right'), E = TUBE_EAT; H.u += dt; const v = H.u, n = Math.floor(v/E.cyc), p = v - n*E.cyc, fwd = fwdOf(c), right = rightOf(c), top = H.whole ? TUBE.top : 0;
     c.nodes.head.updateWorldMatrix(true, false); const lips = c.nodes.head.localToWorld(H.lips.clone());
     if (v >= H.cycles*E.cyc) return true;
@@ -9835,7 +9835,9 @@ body.zen .poseMoveBar{display:none !important}
       if (out > 0.5){ c.faceHold = {f:'relaxed', until:t + 0.15}; if (H.said !== n && p > 3.05){ H.said = n; if (n < H.cycles - 1 && (!share || (n + share)%2)) say((share ? TUBE_SAY2 : TUBE_SAY)[(n + (share ? 0 : 0))%4], 1500, c); } } }
     const pulse = 0.5 + 0.5*Math.sin(p*Math.PI*2*1.7), deep = smooth01((suck - .5)*2), munch = v >= 0 && p > 3.05 ? Math.sin(Math.PI*Math.min(1, (p - 3.05)/1.25)) : 0;
     const open = Math.min(1, suck*2.2), lvl = smooth01(suck*1.6);      // the mouth opens first, then closes round the tube
-    H.mouth.oh = open*(0.62 - 0.2*deep); H.mouth.ou = deep*(0.3 + 0.18*pulse); H.mouth.aa = open*(1 - deep)*0.3 + munch*0.24*(0.5 - 0.5*Math.cos(p*Math.PI*2*2.8)); H.nod = -2*suck + 3*munch;
+    H.mouth.oh = open*(0.62 - 0.2*deep); H.mouth.ou = deep*(0.3 + 0.18*pulse); H.mouth.aa = open*(1 - deep)*0.3 + munch*0.24*(0.5 - 0.5*Math.cos(p*Math.PI*2*2.8));
+    // Separate "melt" variation: keep the tube at the lips while the head makes a clear, rhythmic forward/back motion.
+    H.nod = melt ? (-5*suck + 11*Math.sin((p/E.cyc)*Math.PI*2*1.25)*smooth01(p/0.35)*(1-smooth01((p-2.75)/0.35))) : (-2*suck + 3*munch);
     const ax = UP.clone().multiplyScalar(0.8 - 0.62*lvl).addScaledVector(fwd, -0.72 - 0.26*lvl).addScaledVector(right, 0.1).normalize(); H.lookOn = suck < 0.4 ? 1 : 0.15;
     S.want = {p:lips.addScaledVector(fwd, gap).addScaledVector(UP, dy).addScaledVector(ax, TUBE.deep*deep), A:ax, F:tubeFist(ax, right), y:top, k:13};
     return false; }
@@ -9909,7 +9911,7 @@ body.zen .poseMoveBar{display:none !important}
       who.forEach(c => { c.th.lookOn = 1; });
       if (u > 4.6){ S.phase = 'eat'; S.u = 0; if (giverPov) tubeHandL.visible = false; who.forEach((c, i) => { c.th.u = -.5 - i*.7; c.th.whole = false; c.th.cycles = TUBE_EAT.half; }); if (S.pov) S.myU = -1.2; if (S.kind !== 'give') say('いただきまーす！', 1200, a); }
     } else {
-      let left = 0; who.forEach((c, i) => { if (c.th.fin) return; const obj = c === b || S.kind === 'give' ? S.other : S.rec.obj; if (tubeEat(c, obj, dt, t, S.kind === 'solo' ? 0 : i + 1)){ c.th.fin = true; c.th.mouth.ou = c.th.mouth.oh = 0; c.th.nod = 0; } else left++; });
+      let left = 0; who.forEach((c, i) => { if (c.th.fin) return; const obj = c === b || S.kind === 'give' ? S.other : S.rec.obj; if (tubeEat(c, obj, dt, t, S.kind === 'solo' ? 0 : i + 1, S.melt)){ c.th.fin = true; c.th.mouth.ou = c.th.mouth.oh = 0; c.th.nod = 0; } else left++; });
       if (S.pov) tubeMyEat(S, dt);
       if (!left && (!S.pov || S.myU > TUBE_EAT.half*TUBE_EAT.cyc)){ const k = S.kind; a.happyUntil = t + 2.5; if (b) b.happyUntil = t + 2.5; tubeStop();
         say(k === 'solo' ? 'ぷはぁ、ごちそうさま！' : 'ごちそうさま！また半分こしようね', 2400, a); if (b) setTimeout(() => say('うんっ、おいしかったね！', 2000, b), 900); return; }
@@ -9954,6 +9956,8 @@ body.zen .poseMoveBar{display:none !important}
       b.setAttribute('aria-label', (r.name || '小道具') + (on ? 'をとめる' : 'を使う'));
       b.onclick = e => { e.stopPropagation(); togglePropUse(c, r); }; propQuick.appendChild(b);
       if (r.tube && !on){ b.textContent = '🍇 ひとりで食べる  ▶';
+        const melt = document.createElement('button'); melt.type = 'button'; melt.textContent = '🍇 くわえて頭を前後に動かして食べる  ▶';
+        melt.onclick = e => { e.stopPropagation(); tubeStart('solo', c, {rec:r, melt:true}); }; propQuick.appendChild(melt);
         if (mate){ const m = document.createElement('button'); m.type = 'button'; m.textContent = '🍇 ' + mate.name + 'と半分こ  ▶'; m.onclick = e => { e.stopPropagation(); tubeStart('pair', c, {rec:r, b:mate}); }; propQuick.appendChild(m); } } });
   }
   const recPose = r => ({target:r.target, p:r.obj.position.toArray().map(v => +v.toFixed(4)), r:[r.obj.rotation.x, r.obj.rotation.y, r.obj.rotation.z].map(v => +v.toFixed(4)),
