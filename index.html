@@ -9847,7 +9847,15 @@ body.zen .poseMoveBar{display:none !important}
     H.nod = melt ? 0 : (-2*suck + 3*munch);
     H.bodyPitch = melt ? (13*Math.sin(v*Math.PI*2*0.62)) : 0;
     const ax = UP.clone().multiplyScalar(0.8 - 0.62*lvl).addScaledVector(fwd, -0.72 - 0.26*lvl).addScaledVector(right, 0.1).normalize(); H.lookOn = suck < 0.4 ? 1 : 0.15;
-    S.want = {p:lips.addScaledVector(fwd, gap).addScaledVector(UP, dy).addScaledVector(ax, TUBE.deep*deep), A:ax, F:tubeFist(ax, right), y:top, k:melt ? 55 : 13};
+    // Independent rapid hand tremor for the melt variation: much faster than the torso rhythm.
+    // Keep the amplitude tiny so the ice remains at the lips while the wrist makes quick, fine movements.
+    const handBuzz = melt ? Math.sin(v * Math.PI * 2 * 8.5) : 0;
+    const handFlick = melt ? Math.sin(v * Math.PI * 2 * 11.0 + 0.7) : 0;
+    const handPoint = lips.addScaledVector(fwd, gap + handBuzz*0.0055)
+      .addScaledVector(UP, dy + handFlick*0.0035)
+      .addScaledVector(ax, TUBE.deep*deep);
+    const handAxis = melt ? ax.clone().addScaledVector(fwd, handBuzz*0.055).addScaledVector(UP, handFlick*0.025).normalize() : ax;
+    S.want = {p:handPoint, A:handAxis, F:tubeFist(handAxis, right), y:top, k:melt ? 55 : 13};
     return false; }
   // your own two hands in 主観モード: closed fists (the shared arms are borrowed while nothing else uses them)
   const tubeHandR = povBody.makeHand();
