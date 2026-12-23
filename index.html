@@ -9850,8 +9850,8 @@ body.zen .poseMoveBar{display:none !important}
       H.tongue.out = 40 + 50*outWave;
       H.tongue.curl = -40 + 80*tipWave;
       H.tongue.left = 0; H.tongue.right = 0; H.tongue.twist = 0;
-      H.mouth.aa = Math.max(H.mouth.aa, 0.12 + 0.16*lick);
-      H.mouth.oh = Math.max(H.mouth.oh, 0.28 + 0.20*lick);
+      H.mouth.aa = Math.max(H.mouth.aa, 0.12 + 0.16*outWave);
+      H.mouth.oh = Math.max(H.mouth.oh, 0.28 + 0.20*outWave);
     } else {
       H.tongue.out = 0; H.tongue.curl = 0;
       H.tongue.left = 0; H.tongue.right = 0; H.tongue.twist = 0;
