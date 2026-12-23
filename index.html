@@ -9828,16 +9828,23 @@ body.zen .poseMoveBar{display:none !important}
   function tubeEat(c, obj, dt, t, share, melt){      // returns true when it is finished
     const H = c.th, S = thHand(c, 'right'), E = TUBE_EAT; H.u += dt; const v = H.u, n = Math.floor(v/E.cyc), p = v - n*E.cyc, fwd = fwdOf(c), right = rightOf(c), top = H.whole ? TUBE.top : 0;
     c.nodes.head.updateWorldMatrix(true, false); const lips = c.nodes.head.localToWorld(H.lips.clone());
-    if (v >= H.cycles*E.cyc) return true;
+    // The melt variation is a sustained hold: it does not finish or eject the ice automatically.
+    if (!melt && v >= H.cycles*E.cyc) return true;
     let gap = .09, dy = -.06, suck = 0;
-    if (v >= 0){ const inn = smooth01(p/0.8), out = smooth01((p - 2.7)/0.4); suck = inn*(1 - out); gap = .09*(1 - smooth01(suck*1.8)); dy = -.06*(1 - smooth01(suck*1.8)) - .003*suck;
+    if (melt){
+      suck = 1; gap = 0.008; dy = -0.055;
+      // Keep the prop visibly present; let it shorten very gradually rather than disappearing after one bite.
+      const lv = Math.max(0.72, 1 - v/150); tubeLevel(obj, lv, H.whole);
+    } else if (v >= 0){ const inn = smooth01(p/0.8), out = smooth01((p - 2.7)/0.4); suck = inn*(1 - out); gap = .09*(1 - smooth01(suck*1.8)); dy = -.06*(1 - smooth01(suck*1.8)) - .003*suck;
       const lv = 1 - (n + smooth01((p - 0.5)/2.2))/H.cycles; tubeLevel(obj, Math.max(0, lv), H.whole);
       if (out > 0.5){ c.faceHold = {f:'relaxed', until:t + 0.15}; if (H.said !== n && p > 3.05){ H.said = n; if (n < H.cycles - 1 && (!share || (n + share)%2)) say((share ? TUBE_SAY2 : TUBE_SAY)[(n + (share ? 0 : 0))%4], 1500, c); } } }
     const pulse = 0.5 + 0.5*Math.sin(p*Math.PI*2*1.7), deep = smooth01((suck - .5)*2), munch = v >= 0 && p > 3.05 ? Math.sin(Math.PI*Math.min(1, (p - 3.05)/1.25)) : 0;
     const open = Math.min(1, suck*2.2), lvl = smooth01(suck*1.6);      // the mouth opens first, then closes round the tube
     H.mouth.oh = open*(0.62 - 0.2*deep); H.mouth.ou = deep*(0.3 + 0.18*pulse); H.mouth.aa = open*(1 - deep)*0.3 + munch*0.24*(0.5 - 0.5*Math.cos(p*Math.PI*2*2.8));
     // Separate "melt" variation: keep the tube at the lips while the head makes a clear, rhythmic forward/back motion.
-    H.nod = melt ? (-5*suck + 11*Math.sin((p/E.cyc)*Math.PI*2*1.25)*smooth01(p/0.35)*(1-smooth01((p-2.75)/0.35))) : (-2*suck + 3*munch);
+    // T.head is expressed in degrees; use a much larger pitch swing so it is clearly visible.
+    // Smooth continuous forward/back movement while the mouth and hand keep the ice at the lips.
+    H.nod = melt ? (24*Math.sin(v*Math.PI*2*0.72)) : (-2*suck + 3*munch);
     const ax = UP.clone().multiplyScalar(0.8 - 0.62*lvl).addScaledVector(fwd, -0.72 - 0.26*lvl).addScaledVector(right, 0.1).normalize(); H.lookOn = suck < 0.4 ? 1 : 0.15;
     S.want = {p:lips.addScaledVector(fwd, gap).addScaledVector(UP, dy).addScaledVector(ax, TUBE.deep*deep), A:ax, F:tubeFist(ax, right), y:top, k:13};
     return false; }
