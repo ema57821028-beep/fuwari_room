@@ -9832,9 +9832,9 @@ body.zen .poseMoveBar{display:none !important}
     if (!melt && v >= H.cycles*E.cyc) return true;
     let gap = .09, dy = -.06, suck = 0;
     if (melt){
-      suck = 1; gap = 0.008; dy = -0.055;
-      // Keep the prop visibly present; let it shorten very gradually rather than disappearing after one bite.
-      const lv = Math.max(0.72, 1 - v/150); tubeLevel(obj, lv, H.whole);
+      suck = 1; gap = 0.0; dy = 0.0;
+      // Keep the ice end directly at the lip point while the torso moves; preserve almost all of its length.
+      const lv = Math.max(0.88, 1 - v/240); tubeLevel(obj, lv, H.whole);
     } else if (v >= 0){ const inn = smooth01(p/0.8), out = smooth01((p - 2.7)/0.4); suck = inn*(1 - out); gap = .09*(1 - smooth01(suck*1.8)); dy = -.06*(1 - smooth01(suck*1.8)) - .003*suck;
       const lv = 1 - (n + smooth01((p - 0.5)/2.2))/H.cycles; tubeLevel(obj, Math.max(0, lv), H.whole);
       if (out > 0.5){ c.faceHold = {f:'relaxed', until:t + 0.15}; if (H.said !== n && p > 3.05){ H.said = n; if (n < H.cycles - 1 && (!share || (n + share)%2)) say((share ? TUBE_SAY2 : TUBE_SAY)[(n + (share ? 0 : 0))%4], 1500, c); } } }
@@ -9842,9 +9842,10 @@ body.zen .poseMoveBar{display:none !important}
     const open = Math.min(1, suck*2.2), lvl = smooth01(suck*1.6);      // the mouth opens first, then closes round the tube
     H.mouth.oh = open*(0.62 - 0.2*deep); H.mouth.ou = deep*(0.3 + 0.18*pulse); H.mouth.aa = open*(1 - deep)*0.3 + munch*0.24*(0.5 - 0.5*Math.cos(p*Math.PI*2*2.8));
     // Separate "melt" variation: keep the tube at the lips while the head makes a clear, rhythmic forward/back motion.
-    // T.head is expressed in degrees; use a much larger pitch swing so it is clearly visible.
-    // Smooth continuous forward/back movement while the mouth and hand keep the ice at the lips.
-    H.nod = melt ? (24*Math.sin(v*Math.PI*2*0.72)) : (-2*suck + 3*munch);
+    // The requested movement is a torso lean, not a neck nod. Keep the head nearly steady
+    // and drive the spine/chest together in the character pose pass below.
+    H.nod = melt ? 0 : (-2*suck + 3*munch);
+    H.bodyPitch = melt ? (13*Math.sin(v*Math.PI*2*0.62)) : 0;
     const ax = UP.clone().multiplyScalar(0.8 - 0.62*lvl).addScaledVector(fwd, -0.72 - 0.26*lvl).addScaledVector(right, 0.1).normalize(); H.lookOn = suck < 0.4 ? 1 : 0.15;
     S.want = {p:lips.addScaledVector(fwd, gap).addScaledVector(UP, dy).addScaledVector(ax, TUBE.deep*deep), A:ax, F:tubeFist(ax, right), y:top, k:13};
     return false; }
@@ -13270,7 +13271,14 @@ body.zen .poseMoveBar{display:none !important}
     if (!posing && c.mode === 'window'){ T.head = [-12,0,0]; T.leftUpperArm = [0,-40,-60]; T.rightUpperArm = [0,40,60]; T.leftLowerArm = [0,-70,0]; T.rightLowerArm = [0,70,0]; }
     if (!posing && t < c.happyUntil && c.mode !== 'sit' && c.speed < 0.3) T.head = [0, 0, Math.sin(t*6)*6];
     if (!posing && c.eating) eatTick(c, t, T);
-    if (c.th && !posing){ const h = T.head || [0, 0, 0]; T.head = [h[0] + (c.th.nodS || 0), h[1] + (c.th.yaw || 0), h[2]]; }
+    if (c.th && !posing){
+      const h = T.head || [0, 0, 0]; T.head = [h[0] + (c.th.nodS || 0), h[1] + (c.th.yaw || 0), h[2]];
+      // Popkin "melt" variation: lean the upper body from the spine/shoulders.
+      // Spine supplies the main hinge; chest adds a smaller follow-through. Head stays aligned.
+      const bp = c.th.bodyPitch || 0, sp = T.spine || [0, 0, 0], ch = T.chest || [0, 0, 0];
+      T.spine = [sp[0] + bp, sp[1], sp[2]];
+      T.chest = [ch[0] + bp*0.42, ch[1], ch[2]];
+    }
     if (c.iceEat){ if (posing) stopIce(c); else iceTick(c, t, dt, T); }
     const k0 = (onProp && c.propUse.motion) ? 1 : 1 - Math.pow(0.002, dt);
     const gaitW = (!posing && T._sway !== undefined) ? Math.min(1, c.speed) : 0, k = k0 + (1 - k0)*gaitW*0.85;   // prop motions are already smooth; follow them exactly so the rings stay put
