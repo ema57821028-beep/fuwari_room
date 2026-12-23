@@ -9763,9 +9763,14 @@ body.zen .poseMoveBar{display:none !important}
       if (ik && ik.th && S.wq) hand.quaternion.slerp(hand.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(S.wq), Math.min(1, ik.w));
       S.grip += ((W.open ? 0.25 : 1) - S.grip)*Math.min(1, dt*9);
       const rig = fingerRig(c, side);
-      // Purple Flex is thicker than the built-in ice prop: close the thumb and
-      // all four fingers fully around its shaft instead of using the loose ice grip.
-      if (rig) rig.forEach((js, i) => js && setFinger(js, (c.th && c.th.purpleFlex ? [1.52, 1.62, 1.62, 1.56, 1.46][i] : [0.62, 0.88, 0.92, 0.92, 0.88][i])*S.grip));
+      // Purple Flex: use the actual mesh-contact solution, not a fixed curl.
+      // Each finger stops just before its bones intersect the prop surface.
+      if (rig) rig.forEach((js, i) => {
+        if (!js) return;
+        const contact = c.th && c.th.purpleFlex && c.th.purpleGrip && c.th.purpleGrip[i] != null;
+        const amount = contact ? c.th.purpleGrip[i] : (c.th && c.th.purpleFlex ? [1.52, 1.62, 1.62, 1.56, 1.46][i] : [0.62, 0.88, 0.92, 0.92, 0.88][i]);
+        setFinger(js, amount * S.grip);
+      });
     } }
 
   // ---- the session: solo | pair (two characters) | get (she shares hers with you) | give (you share yours) ----
@@ -9802,7 +9807,13 @@ body.zen .poseMoveBar{display:none !important}
     else { const R = tubeRecOf(a, o.rec); S.rec = R.rec; S.tmp = R.tmp; if (!S.tmp) saveHeld(a); if (kind !== 'solo'){ S.other = tubeHalf(false); S.other.visible = false; scene.add(S.other); } }
     tubeJoin(a); if (S.b) tubeJoin(S.b);
     // Mark the purple prop so its grip can use a tighter finger curl.
-    if (S.rec && S.rec.lib === 'builtin_purpleflex') a.th.purpleFlex = true;
+    if (S.rec && S.rec.lib === 'builtin_purpleflex') {
+      a.th.purpleFlex = true;
+      // Calculate a real finger-to-mesh contact grip in the attached hand pose.
+      // Keep the solved per-finger curl for the whole motion instead of guessing angles.
+      solveGrip(a, S.rec, true);
+      a.th.purpleGrip = S.rec.grip ? S.rec.grip.slice() : null;
+    }
     // Keep the GLB's morph clip paused while held: the hand/arm solver owns the prop motion.
     if (S.rec && S.rec.panim) setPropAnimOn(S.rec.panim, false);
     if (kind === 'solo'){ if (['idle','walk','window'].includes(a.mode)){ povPrep(a); a.faceCamera = false; if (!pov) a.heading = Math.atan2(camera.position.x - a.pos.x, camera.position.z - a.pos.z) + 0.3; } a.th.u = -0.9; a.th.whole = true; a.th.cycles = TUBE_EAT.solo; say('ポッキンアイス、ひとりじめ〜♪', 1500, a); }
@@ -10348,11 +10359,11 @@ body.zen .poseMoveBar{display:none !important}
   function setFinger(joints, t){ joints.forEach(j => j.n.quaternion.setFromAxisAngle(j.axis, j.max*t)); }
   const gripRay = new THREE.Raycaster();
   // curl every finger step by step and stop just before it would enter the prop
-  function solveGrip(c, rec){
+  function solveGrip(c, rec, forceContact){
     rec.grip = null;
     const side = rec.target === 'leftHand' ? 'left' : rec.target === 'rightHand' ? 'right' : null; if (!side) return;
     const rig = fingerRig(c, side), hand = c.nodes[side + 'Hand']; if (!rig || !hand) return;
-    if (rec.obj.position.y > 0.01) return;   // on the back of the hand: just stuck there, no grip
+    if (!forceContact && rec.obj.position.y > 0.01) return;   // skip back-of-hand props unless contact grip is explicitly requested
     const meshes = []; rec.obj.traverse(o => { if (o.isMesh) meshes.push(o); }); if (!meshes.length) return;
     const saved = rig.map(js => js && js.map(j => j.n.quaternion.clone()));
     const A = new THREE.Vector3(), B = new THREE.Vector3(), D = new THREE.Vector3();
