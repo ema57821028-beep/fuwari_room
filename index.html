@@ -9765,7 +9765,7 @@ body.zen .poseMoveBar{display:none !important}
       const rig = fingerRig(c, side);
       // Purple Flex is thicker than the built-in ice prop: close the thumb and
       // all four fingers fully around its shaft instead of using the loose ice grip.
-      if (rig) rig.forEach((js, i) => js && setFinger(js, (c.th && c.th.purpleFlex ? [1.38, 1.48, 1.48, 1.42, 1.32][i] : [0.62, 0.88, 0.92, 0.92, 0.88][i])*S.grip));
+      if (rig) rig.forEach((js, i) => js && setFinger(js, (c.th && c.th.purpleFlex ? [1.52, 1.62, 1.62, 1.56, 1.46][i] : [0.62, 0.88, 0.92, 0.92, 0.88][i])*S.grip));
     } }
 
   // ---- the session: solo | pair (two characters) | get (she shares hers with you) | give (you share yours) ----
@@ -9848,7 +9848,7 @@ body.zen .poseMoveBar{display:none !important}
     if (!melt && v >= H.cycles*E.cyc) return true;
     let gap = .09, dy = -.06, suck = 0;
     if (melt){
-      suck = 1; gap = -0.012; dy = -0.034;
+      suck = 1; gap = -0.050; dy = -0.028;
       // Keep the ice end fractionally inside the lip line and preserve its full length throughout the hold.
       tubeLevel(obj, 1, H.whole);
     } else if (v >= 0){ const inn = smooth01(p/0.8), out = smooth01((p - 2.7)/0.4); suck = inn*(1 - out); gap = .09*(1 - smooth01(suck*1.8)); dy = -.06*(1 - smooth01(suck*1.8)) - .003*suck;
