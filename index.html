@@ -9765,7 +9765,7 @@ body.zen .poseMoveBar{display:none !important}
       const rig = fingerRig(c, side);
       // Purple Flex is thicker than the built-in ice prop: close the thumb and
       // all four fingers fully around its shaft instead of using the loose ice grip.
-      if (rig) rig.forEach((js, i) => js && setFinger(js, (c.th && c.th.purpleFlex ? [1.08, 1.12, 1.12, 1.08, 1.02][i] : [0.62, 0.88, 0.92, 0.92, 0.88][i])*S.grip));
+      if (rig) rig.forEach((js, i) => js && setFinger(js, (c.th && c.th.purpleFlex ? [1.38, 1.48, 1.48, 1.42, 1.32][i] : [0.62, 0.88, 0.92, 0.92, 0.88][i])*S.grip));
     } }
 
   // ---- the session: solo | pair (two characters) | get (she shares hers with you) | give (you share yours) ----
@@ -9888,7 +9888,7 @@ body.zen .poseMoveBar{display:none !important}
     // Move the hand/grip outward by half its length so its mouth-end tip,
     // rather than the middle of the prop, meets the lips without entering the face.
     if (S && tubeS && tubeS.rec && tubeS.rec.lib === 'builtin_purpleflex') {
-      handPoint.addScaledVector(ax, -0.086);
+      handPoint.addScaledVector(ax, -0.030);
     }
     const handAxis = melt ? ax.clone().addScaledVector(fwd, handStroke*0.12).normalize() : ax;
     S.want = {p:handPoint, A:handAxis, F:tubeFist(handAxis, right), y:top, k:melt ? 32 : 13};
