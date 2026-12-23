@@ -9687,7 +9687,7 @@ body.zen .poseMoveBar{display:none !important}
     const wrist = spot.sub(off), home = c.group.localToWorld(e.home.clone());
     const mid = Math.sin(Math.PI*e.rise)*0.07;
     // Lift the hand and the held Popkin ice together by 3 cm.
-    return c._iceLast = home.lerp(wrist, e.rise).addScaledVector(fwd, mid).addScaledVector(up, 0.08);
+    return c._iceLast = home.lerp(wrist, e.rise).addScaledVector(fwd, mid).addScaledVector(up, 0.02);
   }
   function iceHand(c){       // after the arm IK: turn the hand so the cone stands up
     const e = c.iceEat, hand = c.nodes.rightHand; if (!e || !c.ik || !c.ik.right || !c.ik.right.ice) return;
@@ -10388,7 +10388,7 @@ body.zen .poseMoveBar{display:none !important}
     let touched = 0;
     rig.forEach(js => {
       if (!js){ grip.push(0); return; }
-      let t = 0.9, hit = false;
+      let t = 0.48, hit = false;
       for (let k = 1; k <= STEPS; k++){
         const tt = k/STEPS; setFinger(js, tt); hand.updateMatrixWorld(true);
         const pts = js.map(j => j.n.getWorldPosition(new THREE.Vector3()));
@@ -10398,7 +10398,7 @@ body.zen .poseMoveBar{display:none !important}
         if (h){ t = Math.max(0, (k - 2)/STEPS); hit = true; break; }   // one step back: the bone runs through the middle of the finger
       }
       if (hit) touched++;
-      grip.push(t);
+      grip.push(Math.min(t, js === rig[0] ? 0.68 : 0.82));
     });
     rig.forEach((js, i) => js && js.forEach((j, k) => j.n.quaternion.copy(saved[i][k]))); hand.updateMatrixWorld(true);
     if (touched) rec.grip = grip;   // no finger reached the prop: it is not really in the hand
