@@ -9611,13 +9611,18 @@ body.zen .poseMoveBar{display:none !important}
     if (c.th) tubeStop(); if (c.iceEat) stopIce(c);
     if (c.th || c.mode === 'lie' || c.mode === 'bedmove' || c.eating || c.mode === 'brush' || c.mode === 'wash' || c.mode === 'cook' || c.mode === 'ride' || usingProp(c)){ say('いまは食べられないから、あとでね', 1800, c); return false; }
     if (c.anim) stopAnim(c); if (c.poseActive) releasePose(c);
-    attachRec(c, rec, 'rightHand', iceHoldPose(c, rec)); iceGrip(c, rec); saveHeld(c);
-    c.group.updateMatrixWorld(true);
+    attachRec(c, rec, 'rightHand', iceHoldPose(c, rec));
+    // Use the actual ice mesh for per-finger contact, just like Purple Flex.
+    solveGrip(c, rec, true);
+    if (!rec.grip) iceGrip(c, rec); // safe fallback for unusual meshes/rigs
+    saveHeld(c); c.group.updateMatrixWorld(true);
     const hand = c.nodes.rightHand;
     const e = c.iceEat = {rec, nodes:c.nodes, u:0, rise:0, round:-1, level:1, said:-1, lips:iceLips(c), cream:rec.obj.getObjectByName('iceCream'),
       home:c.group.worldToLocal(hand.getWorldPosition(new THREE.Vector3())), homeQ:hand.quaternion.clone(), Q:new THREE.Quaternion(),
       mouth:{aa:0, ih:0, ou:0, ee:0, oh:0}, tongue:{out:0, curl:0, left:0, right:0, twist:0}, gap:.1, y:.6, nod:0, tilt:0, own:null};
     if (!iceHasTongue(c)){ e.own = iceMakeTongue(); c.nodes.head.add(e.own); }
+    if (e.cream) { makeMouthable(e.cream, {mode:'hold', only:c, reach:0.095, scale:1.0, priority:35,
+      shape:{aa:0.58, oh:0.28, ou:0.14, ee:0, ih:0}}); e.mouthTarget = e.cream; }
     iceLevel(e, 1);
     c.ik = c.ik || {}; c.ik.right = {target:iceWrist, keep:true, w:0, ice:true};
     if (c.mode === 'idle' || c.mode === 'walk'){ c.mode = 'idle'; c.target = null; c.path = null; c.after = null; c.faceCamera = false; c.faceTo = null; if (!pov) c.heading = Math.atan2(camera.position.x - c.pos.x, camera.position.z - c.pos.z) + 0.35; }
@@ -9625,6 +9630,7 @@ body.zen .poseMoveBar{display:none !important}
   }
   function stopIce(c){
     const e = c.iceEat; if (!e) return; c.iceEat = null;
+    if (e.mouthTarget) unmakeMouthable(e.mouthTarget);
     if (c.ik && c.ik.right && c.ik.right.ice) c.ik.right.on = false;
     if (e.own){ if (e.own.parent) e.own.parent.remove(e.own); e.own.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); }); }
     if (c.vrm.expressionManager) ['aa','ih','ou','ee','oh'].forEach(n => { try { c.vrm.expressionManager.setValue(n, 0); } catch(_){} });
@@ -9643,12 +9649,12 @@ body.zen .poseMoveBar{display:none !important}
       if (p < 3.3){                                   // ぺろ、ぺろ、ぺろ
         const near = S(p/0.5), lp = Math.max(0, p - 0.45)/0.95, k = Math.min(2, Math.floor(lp)), q = Math.min(1, lp - k), env = p < 0.45 ? 0 : Math.sin(Math.PI*q)**0.7;
         out = env; curl = -25 + 95*S(q); aa = 0.42*env;
-        gap = .085 + (.0135 - .085)*near + .012*(1 - env)*near;
+        gap = .085 + (-.012 - .085)*near + .012*(1 - env)*near;
         y = .75 + (.22 + .62*S(q) - .75)*near*(p < 0.45 ? 1 : 1);
         nod = (6 - 15*S(q))*env; tilt = (k - 1)*5*env;
       } else if (p < 4.35){                           // ぱくっ
         const a = S((p - 3.3)/0.55), shut = S((p - 3.88)/0.2), back = S((p - 4.1)/0.25);
-        y = .84 + .1*a; gap = .031 - .037*a + .06*back; aa = 0.85*a*(1 - shut); ou = 0.35*shut*(1 - back); nod = 7*a*(1 - back);
+        y = .84 + .1*a; gap = .006 - .055*a + .06*back; aa = 0.85*a*(1 - shut); ou = 0.35*shut*(1 - back); nod = 7*a*(1 - back);
       } else {                                        // もぐもぐ
         const q = (p - 4.35)/(ICE.roundDur - 4.35), w = Math.sin(Math.PI*Math.min(1, q*1.1));
         gap = .054 + .046*S(q*3) - .015*S((q - .8)/.2); y = .85 - .1*S(q);
@@ -9680,7 +9686,8 @@ body.zen .poseMoveBar{display:none !important}
     const off = new THREE.Vector3(0, h, 0).multiplyScalar(s).applyQuaternion(ob.quaternion).add(ob.position).multiplyScalar(sc).applyQuaternion(e.Q);
     const wrist = spot.sub(off), home = c.group.localToWorld(e.home.clone());
     const mid = Math.sin(Math.PI*e.rise)*0.07;
-    return c._iceLast = home.lerp(wrist, e.rise).addScaledVector(fwd, mid);
+    // Lift the hand and the held Popkin ice together by 3 cm.
+    return c._iceLast = home.lerp(wrist, e.rise).addScaledVector(fwd, mid).addScaledVector(up, 0.03);
   }
   function iceHand(c){       // after the arm IK: turn the hand so the cone stands up
     const e = c.iceEat, hand = c.nodes.rightHand; if (!e || !c.ik || !c.ik.right || !c.ik.right.ice) return;
@@ -9866,7 +9873,7 @@ body.zen .poseMoveBar{display:none !important}
     if (!melt && v >= H.cycles*E.cyc) return true;
     let gap = .09, dy = -.06, suck = 0;
     if (melt){
-      suck = 1; gap = -0.074; dy = -0.026;
+      suck = 1; gap = -0.092; dy = -0.026;
       // Keep the ice end fractionally inside the lip line and preserve its full length throughout the hold.
       tubeLevel(obj, 1, H.whole);
     } else if (v >= 0){ const inn = smooth01(p/0.8), out = smooth01((p - 2.7)/0.4); suck = inn*(1 - out); gap = .09*(1 - smooth01(suck*1.8)); dy = -.06*(1 - smooth01(suck*1.8)) - .003*suck;
@@ -9907,6 +9914,8 @@ body.zen .poseMoveBar{display:none !important}
     // rather than the middle of the prop, meets the lips without entering the face.
     if (S && tubeS && tubeS.rec && tubeS.rec.lib === 'builtin_purpleflex') {
       handPoint.addScaledVector(ax, -0.030);
+      // Shift the held prop and hand together 3 cm toward the avatar's right.
+      handPoint.addScaledVector(right, 0.03);
     }
     const handAxis = melt ? ax.clone().addScaledVector(fwd, handStroke*0.12).normalize() : ax;
     S.want = {p:handPoint, A:handAxis, F:tubeFist(handAxis, right), y:top, k:melt ? 32 : 13};
