@@ -9762,7 +9762,10 @@ body.zen .poseMoveBar{display:none !important}
       const ik = c.ik && c.ik[side], hand = c.nodes[side + 'Hand'];
       if (ik && ik.th && S.wq) hand.quaternion.slerp(hand.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(S.wq), Math.min(1, ik.w));
       S.grip += ((W.open ? 0.25 : 1) - S.grip)*Math.min(1, dt*9);
-      const rig = fingerRig(c, side); if (rig) rig.forEach((js, i) => js && setFinger(js, [0.62, 0.88, 0.92, 0.92, 0.88][i]*S.grip));
+      const rig = fingerRig(c, side);
+      // Purple Flex is thicker than the built-in ice prop: close the thumb and
+      // all four fingers fully around its shaft instead of using the loose ice grip.
+      if (rig) rig.forEach((js, i) => js && setFinger(js, (c.th && c.th.purpleFlex ? [1.08, 1.12, 1.12, 1.08, 1.02][i] : [0.62, 0.88, 0.92, 0.92, 0.88][i])*S.grip));
     } }
 
   // ---- the session: solo | pair (two characters) | get (she shares hers with you) | give (you share yours) ----
@@ -9798,6 +9801,8 @@ body.zen .poseMoveBar{display:none !important}
     if (kind === 'give'){ S.mine = buildTube(); scene.add(S.mine); S.other = tubeHalf(false); S.other.visible = false; scene.add(S.other); }
     else { const R = tubeRecOf(a, o.rec); S.rec = R.rec; S.tmp = R.tmp; if (!S.tmp) saveHeld(a); if (kind !== 'solo'){ S.other = tubeHalf(false); S.other.visible = false; scene.add(S.other); } }
     tubeJoin(a); if (S.b) tubeJoin(S.b);
+    // Mark the purple prop so its grip can use a tighter finger curl.
+    if (S.rec && S.rec.lib === 'builtin_purpleflex') a.th.purpleFlex = true;
     // Keep the GLB's morph clip paused while held: the hand/arm solver owns the prop motion.
     if (S.rec && S.rec.panim) setPropAnimOn(S.rec.panim, false);
     if (kind === 'solo'){ if (['idle','walk','window'].includes(a.mode)){ povPrep(a); a.faceCamera = false; if (!pov) a.heading = Math.atan2(camera.position.x - a.pos.x, camera.position.z - a.pos.z) + 0.3; } a.th.u = -0.9; a.th.whole = true; a.th.cycles = TUBE_EAT.solo; say('ポッキンアイス、ひとりじめ〜♪', 1500, a); }
@@ -9843,7 +9848,7 @@ body.zen .poseMoveBar{display:none !important}
     if (!melt && v >= H.cycles*E.cyc) return true;
     let gap = .09, dy = -.06, suck = 0;
     if (melt){
-      suck = 1; gap = -0.012; dy = -0.008;
+      suck = 1; gap = -0.012; dy = -0.034;
       // Keep the ice end fractionally inside the lip line and preserve its full length throughout the hold.
       tubeLevel(obj, 1, H.whole);
     } else if (v >= 0){ const inn = smooth01(p/0.8), out = smooth01((p - 2.7)/0.4); suck = inn*(1 - out); gap = .09*(1 - smooth01(suck*1.8)); dy = -.06*(1 - smooth01(suck*1.8)) - .003*suck;
@@ -9879,6 +9884,12 @@ body.zen .poseMoveBar{display:none !important}
     const handPoint = lips.addScaledVector(fwd, gap + handStroke*0.024)
       .addScaledVector(UP, dy)
       .addScaledVector(ax, TUBE.deep*deep);
+    // The purple-flex mesh is 0.172 m long and is centered in the grip.
+    // Move the hand/grip outward by half its length so its mouth-end tip,
+    // rather than the middle of the prop, meets the lips without entering the face.
+    if (S && tubeS && tubeS.rec && tubeS.rec.lib === 'builtin_purpleflex') {
+      handPoint.addScaledVector(ax, -0.086);
+    }
     const handAxis = melt ? ax.clone().addScaledVector(fwd, handStroke*0.12).normalize() : ax;
     S.want = {p:handPoint, A:handAxis, F:tubeFist(handAxis, right), y:top, k:melt ? 32 : 13};
     return false; }
