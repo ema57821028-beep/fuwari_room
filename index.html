@@ -9691,7 +9691,7 @@ body.zen .poseMoveBar{display:none !important}
   // ==== 🍇 ポッキンアイス: a frozen juice tube. Alone: sucked whole. Together: snapped in the middle and shared
   //      (two characters, or a character and you in 主観モード, either way round) ====
   // Model: origin = the thin neck in the middle, +Y up. The lower half hangs below it, the upper half stands on it.
-  const TUBE = {len:.1, top:.111, grip:-.052, name:'🍇 ポッキンアイス（ぶどう）'};
+  const TUBE = {len:.1, top:.111, grip:-.083, fat:1.3, deep:.05, name:'🍇 ポッキンアイス（ぶどう）'};
   const tubeMats = {};
   function tubeHalf(upper){
     const L = TUBE.len, g = new THREE.Group();
@@ -9706,18 +9706,18 @@ body.zen .poseMoveBar{display:none !important}
         [[-20, 34], [0, 34], [20, 34], [-10, 52], [10, 52], [0, 70]].forEach(([dx, y]) => { l.beginPath(); l.arc(ox + 64 + dx, y + 8, 11, 0, 7); l.fill(); }); l.fillStyle = '#58b368'; l.fillRect(ox + 61, 16, 6, 16); }
       const lt = new THREE.CanvasTexture(lc); lt.encoding = THREE.sRGBEncoding; tubeMats.label = new THREE.MeshStandardMaterial({map:lt, color:0xd8d4dc, roughness:.6});
       tubeMats.shell = new THREE.MeshStandardMaterial({color:0xeadcff, roughness:.12, transparent:true, opacity:.4, depthWrite:false, side:THREE.DoubleSide, emissive:0x2a2036}); }
-    const prof = d => [[.0001, 0], [.0052 - d, 0], [.0055 - d, .006], [.0115 - d, .017], [.0128 - d, .026], [.0128 - d, L - .014], [.0112 - d, L - .005], [.006 - d, L - d], [.0001, L - d]].map(a => new THREE.Vector2(Math.max(.0001, a[0]), a[1]));
+    const prof = d => [[.0001, 0], [.0052 - d, 0], [.0055 - d, .006], [.0115 - d, .017], [.0128 - d, .026], [.0128 - d, L - .014], [.0112 - d, L - .005], [.006 - d, L - d], [.0001, L - d]].map(a => new THREE.Vector2(Math.max(.0001, (a[0] + d)*TUBE.fat - d), a[1]));
     const sg = new THREE.LatheGeometry(prof(0), 22), ig = new THREE.LatheGeometry(prof(.0016), 18);
     if (!upper){ sg.rotateX(Math.PI); ig.rotateX(Math.PI); }
     // the juice shrinks toward the end it is sucked from: the neck for the lower half, the nozzle for the upper one
     const j = new THREE.Group(), jm = new THREE.Mesh(ig, tubeMats.ice); j.name = upper ? 'juiceTop' : 'juice'; if (upper){ j.position.y = L; jm.position.y = -L; } j.add(jm); g.add(j);
     const sh = new THREE.Mesh(sg, tubeMats.shell); sh.renderOrder = 2; g.add(sh);
-    const lb = new THREE.Mesh(new THREE.CylinderGeometry(.0131, .0131, .034, 24, 1, true), tubeMats.label); lb.position.y = (upper ? 1 : -1)*(upper ? .052 : .056); g.add(lb);
-    if (upper){ const nz = new THREE.Mesh(new THREE.CylinderGeometry(.0036, .0058, .014, 14), tubeMats.ice); nz.position.y = L + .005; nz.renderOrder = 2; g.add(nz); }
-    else { const tab = new THREE.Mesh(new THREE.BoxGeometry(.013, .009, .0016), tubeMats.shell); tab.position.y = -L - .003; g.add(tab); }
+    const lb = new THREE.Mesh(new THREE.CylinderGeometry(.0131*TUBE.fat, .0131*TUBE.fat, .028, 28, 1, true), tubeMats.label); lb.position.y = (upper ? 1 : -1)*.041; g.add(lb);
+    if (upper){ const nz = new THREE.Mesh(new THREE.CylinderGeometry(.0036*TUBE.fat, .0058*TUBE.fat, .014, 16), tubeMats.ice); nz.position.y = L + .005; nz.renderOrder = 2; g.add(nz); }
+    else { const tab = new THREE.Mesh(new THREE.BoxGeometry(.013*TUBE.fat, .009, .0016), tubeMats.shell); tab.position.y = -L - .003; g.add(tab); }
     g.name = upper ? 'tubeTop' : 'tubeBottom'; return g;
   }
-  function buildTube(){ const h = new THREE.Group(); h.add(tubeHalf(false), tubeHalf(true)); h.userData.size = new THREE.Vector3(.026, .22, .026); h._clips = []; return h; }
+  function buildTube(){ const h = new THREE.Group(); h.add(tubeHalf(false), tubeHalf(true)); h.userData.size = new THREE.Vector3(.034, .22, .034); h._clips = []; return h; }
   // level 1 … 0; a whole tube empties from the bottom up
   function tubeLevel(o, v, whole){
     const set = (n, k) => { const j = o.getObjectByName(n); if (j){ j.visible = k > 0.02; j.scale.y = Math.max(0.02, k); } };
@@ -9733,7 +9733,7 @@ body.zen .poseMoveBar{display:none !important}
     return {F, Z}; }
   function thHold(c, side){
     const {F, Z} = thAxes(c, side), mid = c.nodes[side + 'MiddleProximal'], p = mid ? mid.position.clone().multiplyScalar(0.86) : F.clone().multiplyScalar(0.07);
-    p.y -= 0.025; p.addScaledVector(Z, -TUBE.grip - 0.008);
+    p.y -= 0.012 + 0.0128*TUBE.fat; p.addScaledVector(Z, -TUBE.grip - 0.008);
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), Z), r = new THREE.Euler().setFromQuaternion(q);
     return {pos:p, q, p:p.toArray(), r:[r.x, r.y, r.z], s:1}; }
   const thBasis = (a, b) => new THREE.Matrix4().makeBasis(a, new THREE.Vector3().crossVectors(b, a), b);
@@ -9763,7 +9763,7 @@ body.zen .poseMoveBar{display:none !important}
       const ik = c.ik && c.ik[side], hand = c.nodes[side + 'Hand'];
       if (ik && ik.th && S.wq) hand.quaternion.slerp(hand.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(S.wq), Math.min(1, ik.w));
       S.grip += ((W.open ? 0.25 : 1) - S.grip)*Math.min(1, dt*9);
-      const rig = fingerRig(c, side); if (rig) rig.forEach((js, i) => js && setFinger(js, [0.42, 0.66, 0.7, 0.74, 0.78][i]*S.grip));
+      const rig = fingerRig(c, side); if (rig) rig.forEach((js, i) => js && setFinger(js, [0.4, 0.6, 0.64, 0.68, 0.72][i]*S.grip));
     } }
 
   // ---- the session: solo | pair (two characters) | get (she shares hers with you) | give (you share yours) ----
@@ -9815,6 +9815,8 @@ body.zen .poseMoveBar{display:none !important}
       const s = A.createBufferSource(), g = A.createGain(); g.gain.value = 0.35*(typeof voiceVol === 'number' ? voiceVol : 80)/100; s.buffer = n; s.connect(g); g.connect(A.destination); s.start(); } catch(e){} }
   function tubeCrumbs(S, at){ for (let i = 0; i < 9; i++){ const m = new THREE.Mesh(new THREE.OctahedronGeometry(.0022 + Math.random()*.0022), tubeMats.ice); m.position.copy(at); scene.add(m);
       S.parts.push({m, v:new THREE.Vector3((Math.random() - .5)*.7, .3 + Math.random()*.6, (Math.random() - .5)*.7), t:0}); } }
+  // a natural fist round the tube: thumb toward the mouth end, palm facing in, back of the hand to the outside
+  const tubeFist = (A, right) => new THREE.Vector3().crossVectors(A, right).normalize().addScaledVector(right, -0.35);
   const camAxis = v => v.applyQuaternion(camera.quaternion);
   const UP = new THREE.Vector3(0, 1, 0);
   const headW = c => c.nodes.head.getWorldPosition(new THREE.Vector3());
@@ -9828,12 +9830,14 @@ body.zen .poseMoveBar{display:none !important}
     c.nodes.head.updateWorldMatrix(true, false); const lips = c.nodes.head.localToWorld(H.lips.clone());
     if (v >= H.cycles*E.cyc) return true;
     let gap = .09, dy = -.06, suck = 0;
-    if (v >= 0){ const inn = smooth01(p/0.45), out = smooth01((p - 2.7)/0.4); suck = inn*(1 - out); gap = .09 - .096*suck; dy = -.06*(1 - suck) + (H.whole ? .005 : .002)*suck;
+    if (v >= 0){ const inn = smooth01(p/0.8), out = smooth01((p - 2.7)/0.4); suck = inn*(1 - out); gap = .09*(1 - smooth01(suck*1.8)); dy = -.06*(1 - smooth01(suck*1.8)) - .003*suck;
       const lv = 1 - (n + smooth01((p - 0.5)/2.2))/H.cycles; tubeLevel(obj, Math.max(0, lv), H.whole);
       if (out > 0.5){ c.faceHold = {f:'relaxed', until:t + 0.15}; if (H.said !== n && p > 3.05){ H.said = n; if (n < H.cycles - 1 && (!share || (n + share)%2)) say((share ? TUBE_SAY2 : TUBE_SAY)[(n + (share ? 0 : 0))%4], 1500, c); } } }
-    const pulse = 0.5 + 0.5*Math.sin(p*Math.PI*2*1.7);
-    H.mouth.ou = suck*(0.62 + 0.3*pulse); H.mouth.oh = suck*0.12*(1 - pulse); H.mouth.aa = 0; H.nod = -5*suck; H.lookOn = suck < 0.4 ? 1 : 0.15;
-    S.want = {p:lips.addScaledVector(fwd, gap).addScaledVector(UP, dy), A:UP.clone().multiplyScalar(0.8).addScaledVector(fwd, -0.72).addScaledVector(right, 0.1), F:right.clone().multiplyScalar(-0.8).addScaledVector(fwd, 0.4), y:top, k:13};
+    const pulse = 0.5 + 0.5*Math.sin(p*Math.PI*2*1.7), deep = smooth01((suck - .5)*2), munch = v >= 0 && p > 3.05 ? Math.sin(Math.PI*Math.min(1, (p - 3.05)/1.25)) : 0;
+    const open = Math.min(1, suck*2.2), lvl = smooth01(suck*1.6);      // the mouth opens first, then closes round the tube
+    H.mouth.oh = open*(0.62 - 0.2*deep); H.mouth.ou = deep*(0.3 + 0.18*pulse); H.mouth.aa = open*(1 - deep)*0.3 + munch*0.24*(0.5 - 0.5*Math.cos(p*Math.PI*2*2.8)); H.nod = -2*suck + 3*munch;
+    const ax = UP.clone().multiplyScalar(0.8 - 0.62*lvl).addScaledVector(fwd, -0.72 - 0.26*lvl).addScaledVector(right, 0.1).normalize(); H.lookOn = suck < 0.4 ? 1 : 0.15;
+    S.want = {p:lips.addScaledVector(fwd, gap).addScaledVector(UP, dy).addScaledVector(ax, TUBE.deep*deep), A:ax, F:tubeFist(ax, right), y:top, k:13};
     return false; }
   // your own two hands in 主観モード: closed fists (the shared arms are borrowed while nothing else uses them)
   const tubeHandR = povBody.makeHand();
@@ -9849,7 +9853,7 @@ body.zen .poseMoveBar{display:none !important}
     let M = tubeMe[side]; if (!M || M.s !== tubeS) M = tubeMe[side] = {s:tubeS, p:pl.clone().add(new THREE.Vector3(L ? -.12 : .12, -.35, .1)), q:ql.clone()};
     const k = 1 - Math.exp(-dt*(want.k || 7)); M.p.lerp(pl, k); M.q.slerp(ql, k);
     const wp = M.p.clone().applyQuaternion(camera.quaternion).add(camera.position), wq = camera.quaternion.clone().multiply(M.q);
-    hand.quaternion.copy(wq); hand.position.copy(wp).sub(new THREE.Vector3(0, -.021, -.046).applyQuaternion(wq)); hand.visible = true; hand.updateMatrixWorld();
+    hand.quaternion.copy(wq); hand.position.copy(wp).sub(new THREE.Vector3(0, -.0248, -.047).applyQuaternion(wq)); hand.visible = true; hand.updateMatrixWorld();
     if (obj){ const ax = new THREE.Vector3(L ? 1 : -1, 0, 0).applyQuaternion(wq); obj.quaternion.setFromUnitVectors(UP, ax); obj.position.copy(wp).addScaledVector(ax, -TUBE.grip); obj.visible = true; }
     const wrist = new THREE.Vector3(0, 0, .05).applyMatrix4(hand.matrixWorld), eye = pov.h - pov.sitDrop + pov.lean;
     const sh = new THREE.Vector3(pov.x, eye - .38, pov.z).addScaledVector(pRight(), L ? -.22 : .22).addScaledVector(pFwd(), .02), dir = sh.sub(wrist), len = dir.length();
@@ -9858,8 +9862,9 @@ body.zen .poseMoveBar{display:none !important}
     const E = TUBE_EAT, v = S.myU = (S.myU === undefined ? -1.6 : S.myU) + dt, n = Math.floor(v/E.cyc), p = v - n*E.cyc, obj = S.kind === 'give' ? S.mine : S.other;
     const suck = v < 0 || n >= E.half ? 0 : smooth01(p/0.45)*(1 - smooth01((p - 2.7)/0.4)), f = camAxis(new THREE.Vector3(0, 0, -1)), u = camAxis(new THREE.Vector3(0, 1, 0)), r = camAxis(new THREE.Vector3(1, 0, 0));
     if (v >= 0) tubeLevel(obj, n >= E.half ? 0 : Math.max(0, 1 - (n + smooth01((p - 0.5)/2.2))/E.half), false);
-    const at = camera.position.clone().addScaledVector(f, .34 - .16*suck).addScaledVector(u, -.085 + .03*suck).addScaledVector(r, .07*(1 - suck));
-    tubeMyHand('right', obj, {p:at, A:u.clone().multiplyScalar(.85).addScaledVector(f, -.25 - .5*suck), F:r.clone().multiplyScalar(-.55).addScaledVector(f, .75), k:8}, dt); }
+    const at = camera.position.clone().addScaledVector(f, .34 - .235*suck).addScaledVector(u, -.085 + .022*suck).addScaledVector(r, .07*(1 - suck));
+    const ax = u.clone().multiplyScalar(.85 - .5*suck).addScaledVector(f, -.25 - .65*suck).normalize();
+    tubeMyHand('right', obj, {p:at, A:ax, F:tubeFist(ax, r), k:8}, dt); }
 
   function tubeTick(t, dt){       // once per frame, before the characters are animated
     const S = tubeS; if (!S) return; const {a, b} = S, who = b ? [a, b] : [a];
@@ -9890,12 +9895,12 @@ body.zen .poseMoveBar{display:none !important}
       const hoWant = (f, r, sg) => ({p:ho.clone(), A:hoA, F:f.clone().multiplyScalar(.9).addScaledVector(r, .35*sg), y:0, k:6});
       if (G){ const R = thHand(a, 'right'); R.want = P.right;
         if (u > .15 && !taken){ const Lh = thHand(a, 'left'); Lh.want = give ? hoWant(fwdOf(a), right, 1) : P.left; if (!broke) Lh.want.open = u < .6; }
-        if (give) R.want = {p:center.clone().addScaledVector(right, .06), A:UP.clone().addScaledVector(right, -.2), F:right.clone().multiplyScalar(-.7).addScaledVector(fwd, .7), y:0};
+        if (give) R.want = {p:center.clone().addScaledVector(right, .06), A:UP.clone().addScaledVector(right, -.2), F:tubeFist(UP, right), y:0};
         if (give) once('giv', () => say('はい、半分どうぞ！', 1600, a)); }
       else { tubeMyHand('right', S.mine, give ? {p:center.clone().addScaledVector(right, .09), A:UP.clone(), F:fwd.clone().addScaledVector(right, -.5)} : P.right, dt);
         if (!taken) tubeMyHand('left', broke ? S.other : null, give ? hoWant(fwd, right, 1) : P.left, dt); }
       if (recv && u > 2.5){ const R = thHand(recv, 'right'); if (!taken) R.want = Object.assign(hoWant(fwdOf(recv), rightOf(recv), -1), {open:u < 3.25, k:5});
-        else R.want = {p:headW(recv).addScaledVector(fwdOf(recv), .24).addScaledVector(UP, -.17), A:UP.clone().addScaledVector(fwdOf(recv), -.4), F:rightOf(recv).multiplyScalar(-.8).addScaledVector(fwdOf(recv), .4), y:0}; }
+        else R.want = {p:headW(recv).addScaledVector(fwdOf(recv), .24).addScaledVector(UP, -.17), A:UP.clone().addScaledVector(fwdOf(recv), -.4), F:tubeFist(UP, rightOf(recv)), y:0}; }
       if (recvPov && u > 2.6) tubeMyHand('right', taken ? S.other : null, taken ? {p:camera.position.clone().addScaledVector(camAxis(new THREE.Vector3(0, 0, -1)), .34).addScaledVector(camAxis(new THREE.Vector3(0, 1, 0)), -.105).addScaledVector(camAxis(new THREE.Vector3(1, 0, 0)), .085), A:UP.clone(), F:pFwd().addScaledVector(pRight(), -.6)}
           : Object.assign(hoWant(pFwd(), pRight(), -1), {p:ho.clone().addScaledVector(UP, -.004)}), dt);
       if (taken) once('take', () => { if (G) thDrop(a, 'left');
