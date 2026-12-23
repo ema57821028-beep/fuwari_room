@@ -9687,7 +9687,7 @@ body.zen .poseMoveBar{display:none !important}
     const wrist = spot.sub(off), home = c.group.localToWorld(e.home.clone());
     const mid = Math.sin(Math.PI*e.rise)*0.07;
     // Lift the hand and the held Popkin ice together by 3 cm.
-    return c._iceLast = home.lerp(wrist, e.rise).addScaledVector(fwd, mid).addScaledVector(up, 0.03);
+    return c._iceLast = home.lerp(wrist, e.rise).addScaledVector(fwd, mid).addScaledVector(up, 0.08);
   }
   function iceHand(c){       // after the arm IK: turn the hand so the cone stands up
     const e = c.iceEat, hand = c.nodes.rightHand; if (!e || !c.ik || !c.ik.right || !c.ik.right.ice) return;
@@ -9915,7 +9915,7 @@ body.zen .poseMoveBar{display:none !important}
     if (S && tubeS && tubeS.rec && tubeS.rec.lib === 'builtin_purpleflex') {
       handPoint.addScaledVector(ax, -0.030);
       // Shift the held prop and hand together 3 cm toward the avatar's right.
-      handPoint.addScaledVector(right, 0.03);
+      handPoint.addScaledVector(right, 0.03).addScaledVector(UP, 0.02);
     }
     const handAxis = melt ? ax.clone().addScaledVector(fwd, handStroke*0.12).normalize() : ax;
     S.want = {p:handPoint, A:handAxis, F:tubeFist(handAxis, right), y:top, k:melt ? 32 : 13};
