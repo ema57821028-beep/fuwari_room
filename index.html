@@ -9773,7 +9773,7 @@ body.zen .poseMoveBar{display:none !important}
   const TUBE_SAY2 = ['半分こって、なんかいいよね', 'いっしょに食べるとおいしいね', 'ぶどう味、あたりだね！', 'また半分こしようね'];
   const tubeOk = c => c && c.vrm && c.nodes.head && c.nodes.rightHand && c.nodes.leftHand && c.place === place && !c.anim && !c.poseActive && !usingProp(c) && !c.hiding && !c.eating && !c.iceEat && !['away','lie','bedmove','ride','brush','wash','cook','bath','shower','wc','hide'].includes(c.mode);
   const tubePartner = c => chars.filter(o => o !== c && povFree(o) && tubeOk(o) && !o.busy && !(pov && o.povWith)).sort((a, b) => Math.hypot(a.pos.x - c.pos.x, a.pos.z - c.pos.z) - Math.hypot(b.pos.x - c.pos.x, b.pos.z - c.pos.z))[0] || null;
-  function tubeJoin(c){ c.th = {nodes:c.nodes, side:{}, mouth:{aa:0, ih:0, ou:0, ee:0, oh:0}, lips:iceLips(c), look:null, lookW:0, u:-1, nod:0, said:-1}; return c.th; }
+  function tubeJoin(c){ c.th = {nodes:c.nodes, side:{}, mouth:{aa:0, ih:0, ou:0, ee:0, oh:0}, tongue:{out:0, curl:0, left:0, right:0, twist:0}, lips:iceLips(c), look:null, lookW:0, u:-1, nod:0, said:-1}; return c.th; }
   function tubeRecOf(c, rec){
     if (!rec) rec = (c.props || []).find(r => r.tube);
     let tmp = false;
@@ -9804,7 +9804,7 @@ body.zen .poseMoveBar{display:none !important}
   function tubeStop(){
     const S = tubeS; if (!S) return; tubeS = null; (S.hid || []).forEach(o => { o.visible = true; });
     [S.a, S.b].forEach(c => { if (!c || !c.th) return; thDrop(c, 'right'); thDrop(c, 'left'); c.th = null;
-      if (c.vrm.expressionManager) ['aa','ih','ou','ee','oh'].forEach(n => { try { c.vrm.expressionManager.setValue(n, 0); } catch(e){} }); });
+      if (c.vrm.expressionManager) ['aa','ih','ou','ee','oh','tongue_out','Tongue_Out'].forEach(n => { try { c.vrm.expressionManager.setValue(n, 0); } catch(e){} }); });
     [S.mine, S.other].concat(S.parts.map(q => q.m)).forEach(o => { if (!o) return; if (o.parent) o.parent.remove(o); o.traverse(m => { if (m.geometry) m.geometry.dispose(); }); });
     if (S.rec){ if (S.tmp) dropRec(S.a, S.rec); else { tubeWhole(S.rec.obj, true); } }
     if (S.pov){ tubeHandR.visible = tubeHandL.visible = false; }
@@ -9841,6 +9841,19 @@ body.zen .poseMoveBar{display:none !important}
     const pulse = 0.5 + 0.5*Math.sin(p*Math.PI*2*1.7), deep = smooth01((suck - .5)*2), munch = v >= 0 && p > 3.05 ? Math.sin(Math.PI*Math.min(1, (p - 3.05)/1.25)) : 0;
     const open = Math.min(1, suck*2.2), lvl = smooth01(suck*1.6);      // the mouth opens first, then closes round the tube
     H.mouth.oh = open*(0.62 - 0.2*deep); H.mouth.ou = deep*(0.3 + 0.18*pulse); H.mouth.aa = open*(1 - deep)*0.3 + munch*0.24*(0.5 - 0.5*Math.cos(p*Math.PI*2*2.8));
+    // Fast, repeated licking: a smooth in-and-out tongue pulse, synchronized to the faster eating tempo.
+    if (melt){
+      const lickPhase = v * Math.PI * 2 * 4.2;
+      const lick = 0.5 + 0.5*Math.sin(lickPhase);
+      H.tongue.out = 100 * Math.pow(lick, 0.72);
+      H.tongue.curl = -38 + 48*lick;
+      H.tongue.left = 0; H.tongue.right = 0; H.tongue.twist = 0;
+      H.mouth.aa = Math.max(H.mouth.aa, 0.12 + 0.16*lick);
+      H.mouth.oh = Math.max(H.mouth.oh, 0.28 + 0.20*lick);
+    } else {
+      H.tongue.out = 0; H.tongue.curl = 0;
+      H.tongue.left = 0; H.tongue.right = 0; H.tongue.twist = 0;
+    }
     // Separate "melt" variation: keep the tube at the lips while the head makes a clear, rhythmic forward/back motion.
     // The requested movement is a torso lean, not a neck nod. Keep the head nearly steady
     // and drive the spine/chest together in the character pose pass below.
@@ -13464,7 +13477,7 @@ body.zen .poseMoveBar{display:none !important}
         });
       }
     }
-    if (c.iceEat) setTongueExpressions(c, {tongue:c.iceEat.tongue}, dt, true); else setTongueExpressions(c, ps, dt, posing);
+    if (c.th) setTongueExpressions(c, {tongue:c.th.tongue || {out:0, curl:0, left:0, right:0, twist:0}}, dt, true); else if (c.iceEat) setTongueExpressions(c, {tongue:c.iceEat.tongue}, dt, true); else setTongueExpressions(c, ps, dt, posing);
     // Manual eye sliders take control during pose editing; restore camera tracking outside pose mode.
     if (c.vrm.lookAt) c.vrm.lookAt.target = ((POV_STARE && pov) || !posing) ? camera : (ps.gaze === 'camera' ? camera : null);
     applyPropGrip(c);
