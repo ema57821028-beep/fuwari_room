@@ -9691,7 +9691,7 @@ body.zen .poseMoveBar{display:none !important}
   // ==== 🍇 ポッキンアイス: a frozen juice tube. Alone: sucked whole. Together: snapped in the middle and shared
   //      (two characters, or a character and you in 主観モード, either way round) ====
   // Model: origin = the thin neck in the middle, +Y up. The lower half hangs below it, the upper half stands on it.
-  const TUBE = {len:.1, top:.111, grip:-.083, fat:1.3, deep:.05, name:'🍇 ポッキンアイス（ぶどう）'};
+  const TUBE = {len:.1, top:.086, grip:-.083, fat:1.3, deep:.05, name:'🍇 ポッキンアイス（ぶどう）'};
   const tubeMats = {};
   function tubeHalf(upper){
     const L = TUBE.len, g = new THREE.Group();
@@ -9762,7 +9762,7 @@ body.zen .poseMoveBar{display:none !important}
       const ik = c.ik && c.ik[side], hand = c.nodes[side + 'Hand'];
       if (ik && ik.th && S.wq) hand.quaternion.slerp(hand.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(S.wq), Math.min(1, ik.w));
       S.grip += ((W.open ? 0.25 : 1) - S.grip)*Math.min(1, dt*9);
-      const rig = fingerRig(c, side); if (rig) rig.forEach((js, i) => js && setFinger(js, [0.4, 0.6, 0.64, 0.68, 0.72][i]*S.grip));
+      const rig = fingerRig(c, side); if (rig) rig.forEach((js, i) => js && setFinger(js, [0.62, 0.88, 0.92, 0.92, 0.88][i]*S.grip));
     } }
 
   // ---- the session: solo | pair (two characters) | get (she shares hers with you) | give (you share yours) ----
@@ -9798,7 +9798,8 @@ body.zen .poseMoveBar{display:none !important}
     if (kind === 'give'){ S.mine = buildTube(); scene.add(S.mine); S.other = tubeHalf(false); S.other.visible = false; scene.add(S.other); }
     else { const R = tubeRecOf(a, o.rec); S.rec = R.rec; S.tmp = R.tmp; if (!S.tmp) saveHeld(a); if (kind !== 'solo'){ S.other = tubeHalf(false); S.other.visible = false; scene.add(S.other); } }
     tubeJoin(a); if (S.b) tubeJoin(S.b);
-    if (S.rec && S.rec.panim && propAnimMode(propLib.find(x => x.id === S.rec.lib)) !== 'off') setPropAnimOn(S.rec.panim, true);
+    // Keep the GLB's morph clip paused while held: the hand/arm solver owns the prop motion.
+    if (S.rec && S.rec.panim) setPropAnimOn(S.rec.panim, false);
     if (kind === 'solo'){ if (['idle','walk','window'].includes(a.mode)){ povPrep(a); a.faceCamera = false; if (!pov) a.heading = Math.atan2(camera.position.x - a.pos.x, camera.position.z - a.pos.z) + 0.3; } a.th.u = -0.9; a.th.whole = true; a.th.cycles = TUBE_EAT.solo; say('ポッキンアイス、ひとりじめ〜♪', 1500, a); }
     if (kind === 'pair'){
       // side by side facing the camera, the partner on the holder's left
