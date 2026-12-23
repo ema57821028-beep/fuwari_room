@@ -9777,6 +9777,16 @@ body.zen .poseMoveBar{display:none !important}
     if (!rec) rec = (c.props || []).find(r => r.tube);
     let tmp = false;
     if (!rec){ rec = {name:TUBE.name, target:'rightHand', obj:new THREE.Group(), grip:null, tube:true}; rec.obj.add(buildTube()); rec.obj.userData.isProp = true; c.props.push(rec); tmp = true; }
+    // The built-in purple flex GLB is authored along local +Z (0..~0.172 m),
+    // while the tube hand solver expects the prop's long axis along local +Y.
+    // Rotate its model child into the tube axis and center the shaft in the palm
+    // so the fingers close around the middle rather than holding empty space.
+    if (rec.lib === 'builtin_purpleflex' && rec.obj.children[0]) {
+      const model = rec.obj.children[0];
+      model.rotation.set(-Math.PI / 2, 0, 0);
+      model.position.set(0, -0.086, 0);
+      model.updateMatrix();
+    }
     attachRec(c, rec, 'rightHand', thHold(c, 'right')); rec.grip = null; tubeWhole(rec.obj, true); return {rec, tmp}; }
   function tubeStart(kind, a, o){
     o = o || {}; tubeStop();
