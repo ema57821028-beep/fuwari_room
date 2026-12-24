@@ -9609,19 +9609,6 @@ body.zen .poseMoveBar{display:none !important}
       renderPropsTab(); renderPropQuick(true); return;
     }
     if (rec.panim && propAnimMode(item) !== 'off') setPropAnimOn(rec.panim, on);
-      c._softServeLick = on;
-      if (on){
-        c.poseActive = true;
-        c.target = null; c.after = null;
-        c._softServeLickStart = clock.elapsedTime;
-        say('ソフトクリームを持って、ぱくっと食べるよ。', 1800, c);
-      } else {
-        const ps = poseStateFor(c);
-        if (ps.tongue) ps.tongue = {out:0,curl:0,left:0,right:0,twist:0};
-      }
-      renderPropsTab(); renderPropQuick(true); return;
-    }
-    if (rec.panim && propAnimMode(item) !== 'off') setPropAnimOn(rec.panim, on);
     if (item.motion){
       if (on){ const m = await getMotion(item.motion);
         if (m){ if (c.poseActive) releasePose(c); playMotion(c, item.motion, m, motionLoop); }
