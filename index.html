@@ -9687,7 +9687,7 @@ body.zen .poseMoveBar{display:none !important}
     const wrist = spot.sub(off), home = c.group.localToWorld(e.home.clone());
     const mid = Math.sin(Math.PI*e.rise)*0.07;
     // Lift the hand and the held Popkin ice together by 3 cm.
-    return c._iceLast = home.lerp(wrist, e.rise).addScaledVector(fwd, mid).addScaledVector(up, 0.02);
+    return c._iceLast = home.lerp(wrist, e.rise).addScaledVector(fwd, mid).addScaledVector(up, 0.07);
   }
   function iceHand(c){       // after the arm IK: turn the hand so the cone stands up
     const e = c.iceEat, hand = c.nodes.rightHand; if (!e || !c.ik || !c.ik.right || !c.ik.right.ice) return;
