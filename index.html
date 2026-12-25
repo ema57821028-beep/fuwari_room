@@ -9914,59 +9914,12 @@ body.zen .poseMoveBar{display:none !important}
     // rather than the middle of the prop, meets the lips without entering the face.
     if (S && tubeS && tubeS.rec && tubeS.rec.lib === 'builtin_purpleflex') {
       handPoint.addScaledVector(ax, -0.030);
-      // Keep the existing model-specific grip offset; final lip contact is solved below.
+      // Shift the held prop and hand together 3 cm toward the avatar's right.
       handPoint.addScaledVector(right, 0.03).addScaledVector(UP, 0.02);
-    }
-    // Apply the measured post-pose contact correction in head-local space. This
-    // follows the avatar's actual head transform instead of relying on a guessed gap.
-    if (H.contactOffsetHead) {
-      const head = c.nodes.head, origin = head.localToWorld(new THREE.Vector3());
-      const corrected = head.localToWorld(H.contactOffsetHead.clone());
-      handPoint.add(corrected.sub(origin));
     }
     const handAxis = melt ? ax.clone().addScaledVector(fwd, handStroke*0.12).normalize() : ax;
     S.want = {p:handPoint, A:handAxis, F:tubeFist(handAxis, right), y:top, k:melt ? 32 : 13};
     return false; }
-  // After the character pose, arm IK and VRM update, measure the real prop tip
-  // against the current lip point. The resulting head-local correction is consumed
-  // by tubeEat on the next frame, so torso/head motion and contact use the same pose.
-  function tubeContactTick(){
-    const S = tubeS; if (!S || !S.melt || !S.rec || !S.rec.obj) return;
-    const c = S.a, H = c && c.th, head = c && c.nodes && c.nodes.head, obj = S.rec.obj;
-    if (!H || !head || !obj || !obj.visible) return;
-    try {
-      head.updateWorldMatrix(true, false); obj.updateWorldMatrix(true, true);
-      const localBox = new THREE.Box3(); localBox.makeEmpty();
-      const invObj = obj.matrixWorld.clone().invert();
-      obj.traverse(mesh => {
-        if (!mesh.isMesh || !mesh.geometry) return;
-        const g = mesh.geometry; if (!g.boundingBox) g.computeBoundingBox();
-        if (!g.boundingBox || g.boundingBox.isEmpty()) return;
-        mesh.updateWorldMatrix(true, false);
-        const b = g.boundingBox;
-        for (let ix = 0; ix < 2; ix++) for (let iy = 0; iy < 2; iy++) for (let iz = 0; iz < 2; iz++) {
-          const corner = new THREE.Vector3(ix ? b.max.x : b.min.x, iy ? b.max.y : b.min.y, iz ? b.max.z : b.min.z);
-          corner.applyMatrix4(mesh.matrixWorld).applyMatrix4(invObj); localBox.expandByPoint(corner);
-        }
-      });
-      if (localBox.isEmpty()) return;
-      const size = localBox.getSize(new THREE.Vector3());
-      const axisIndex = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
-      const axis = new THREE.Vector3(axisIndex === 0 ? 1 : 0, axisIndex === 1 ? 1 : 0, axisIndex === 2 ? 1 : 0);
-      const center = localBox.getCenter(new THREE.Vector3());
-      const half = size.getComponent(axisIndex) * 0.5;
-      const p0 = obj.localToWorld(center.clone().addScaledVector(axis, -half));
-      const p1 = obj.localToWorld(center.clone().addScaledVector(axis, half));
-      const lips = head.localToWorld(H.lips.clone());
-      const tip = p0.distanceToSquared(lips) <= p1.distanceToSquared(lips) ? p0 : p1;
-      const errorHead = head.worldToLocal(lips.clone()).sub(head.worldToLocal(tip.clone()));
-      // Limit a single correction step so an unusual model scale cannot snap the hand.
-      if (errorHead.length() > 0.075) errorHead.setLength(0.075);
-      H.contactOffsetHead = H.contactOffsetHead || new THREE.Vector3();
-      H.contactOffsetHead.addScaledVector(errorHead, 0.68);
-    } catch(e) { console.warn('tube lip contact', e); }
-  }
-
   // your own two hands in 主観モード: closed fists (the shared arms are borrowed while nothing else uses them)
   const tubeHandR = povBody.makeHand();
   tubeHandR.children.slice(1, 5).forEach((f, i) => { f.rotation.x = -1.0; f.children[1].rotation.x = -1.75; f.rotation.y *= 0.3; f.position.y -= 0.002; });
@@ -13720,8 +13673,6 @@ body.zen .poseMoveBar{display:none !important}
         c.group.rotation.z = th; c.group.position.x += Math.sin(th)*R.hy; c.group.position.y += R.hy*(1 - Math.cos(th)) + 0.05*Math.abs(Math.sin(th)); }
       animate(c, t, dt, moving, running);
     });
-    // Character bones and VRM world matrices are now current for this frame.
-    tubeContactTick();
 
     // context actions for the selected character
     let act = null, label = ''; const c = sel;
